@@ -2,7 +2,7 @@
 
 outputs/maps/2026-12-29_Rainfall-trends-for-the-water-briefing/2026-12-29_Kenya_rainfall_MAM_trend-per-decade_1981-2025.png
 
-The names of the 87-map collection in outputs/publication/ and of the result files (.nc) are fixed and are not made here.
+The names of the map collection in outputs/publication/ and of the result files (.nc) are fixed and are not made here.
 """
 from __future__ import annotations
 

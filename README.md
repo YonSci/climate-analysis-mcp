@@ -187,7 +187,7 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 - **Early years:** CHIRPS uses ERA5 rainfall for all of 1981 and about half of 1982 and 1984. Repeat important rainfall trends from 1985.
 - **Daily rainfall is less certain than totals**, because CHIRPS splits five-day totals with ERA5. This affects dry spells and heavy rain.
 - **Rainy seasons have fixed months** for each region, so results can jump where the months change.
-- **Mean temperature** from ERA5 is tested on made-up data only; a full real download has not been checked yet.
+- **Mean temperature** comes from ERA5, maximum and minimum from AgERA5. ERA5 warms faster than the middle of the two: 0.33 against 0.28 °C per decade for Africa in 1981-2025, with the largest gap found in the Congo Basin (0.38 against 0.24). Name the source with every temperature trend.
 - **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
 
 ## Data and terms

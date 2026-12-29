@@ -1,7 +1,7 @@
 """Publication maps of Africa: fixed page, one style, print and screen exports, caption and metadata.
 
     python -m climate.publication reference            the four reference maps
-    python -m climate.publication all                  the whole collection (about 85 maps)
+    python -m climate.publication all                  the whole collection (99 maps)
     python -m climate.publication FILE.nc VARIABLE     one map; add --years 2011 2025 for an index
 
 Files go to outputs/publication/. The standard maps in outputs/maps/ are not touched.
@@ -41,7 +41,7 @@ def collection() -> list[tuple]:
                                      "max_severity", "events", "mean", "latest")]
     out += [(DRY1.format("main"), v, None) for v in ("zone", "longest", "longest_slope_per_decade", "seasons_with_15", "seasons_with_15_change", "spells_10")]
     out += [(DRY1.format("second"), v, None) for v in ("zone", "longest", "longest_change", "longest_slope_per_decade", "seasons_with_15")]
-    for q in ("rainfall", "tmax", "tmin"):
+    for q in ("rainfall", "tmax", "tmin", "tmean"):
         for s in ("annual", "MAM", "JJAS", "OND", "DJF"):
             out += [(VAR.format(q, s, 1981), v, None) for v in ("mean", "slope_per_decade")]
             if q == "rainfall":

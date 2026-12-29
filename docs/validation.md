@@ -57,3 +57,15 @@ GPCC fills cells without gauges with neighbouring values and the long-term mean,
 Both show drought in Gabon, DRC and Angola and a wet year in Mozambique, Malawi and South Africa. They disagree on Zambia and South Sudan, so neither result is established there. Congo has gauges on only 20 % of its area and is not compared.
 
 **Temperature and SPEI-12**, recalculated with separate code at 9 places (`tests/audit_temperature.py`): TXx, TXge35, seasonal means and trends are identical, SPEI-12 agrees within 0.01, and the mean number of warm-spell days within 1 day. AgERA5 has not been compared with station data. It shows cooling of Tmax on the coast around Luanda, against the surroundings; this is not verified and may be a fault of the reanalysis.
+
+**Mean temperature (ERA5 monthly means)**, all 45 years 1981-2025. Means, changes and trends for the year, June-September and December-February agree with separate code at 9 places (`tests/audit_tmean.py`). Means and changes for the year and all four seasons were also recalculated in all 41,777 land cells and are identical.
+
+Against the middle of AgERA5 Tmax and Tmin, annual values, Africa:
+
+| | ERA5 mean of all hours | AgERA5 (Tmax + Tmin) / 2 | Spatial correlation |
+|---|---|---|---|
+| Mean 1981-2010 | 24.13 degC | 24.19 degC | 0.977 |
+| Change, 2011-2025 minus 1981-2010 | +0.72 degC | +0.61 degC | 0.878 |
+| Trend 1981-2025, per decade | +0.33 degC | +0.28 degC | 0.900 |
+
+The trends are close in the Sahara (0.46 and 0.45), the Sahel (0.32 and 0.30) and southern Africa (0.21 and 0.19), and further apart in the Congo Basin (0.38 and 0.24) and East Africa (0.30 and 0.21); these are simple means of the cells in boxes. The two are different quantities, and AgERA5 is itself made from ERA5, so this is not an independent check. The cause of the gap has not been studied, and neither has been compared with station data.

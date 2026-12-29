@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from climate import regions
 
-SITES = {"Niamey": (13.51, 2.11), "Khartoum": (15.50, 32.56), "Addis Ababa": (9.03, 38.74), "Kisangani": (0.52, 25.20), "Nairobi": (-1.29, 36.82),
+SITES = {"Niamey": (13.51, 2.11), "Khartoum": (15.55, 32.56), "Addis Ababa": (9.03, 38.74), "Kisangani": (0.52, 25.20), "Nairobi": (-1.29, 36.82),
          "Lusaka": (-15.39, 28.32), "Beira": (-19.84, 34.84), "Aswan": (24.09, 32.90), "Bloemfontein": (-29.09, 26.16)}
 YEARS = range(1981, 2026)
 OUT = ROOT / "outputs/variability/africa"

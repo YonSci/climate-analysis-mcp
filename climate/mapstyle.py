@@ -290,7 +290,7 @@ def describe(ds, da, variable: str, years) -> Product:
     what = "Seasonal totals" if season != "annual" else "Annual totals"
     seen = p.period.split(" minus ")[0]
     if variable in ("mean", "mean_recent"):
-        p.title, p.key = f"Mean {s} {q}", f"{'Rainfall' if rain else 'Temperature'} ({unit}{per})"
+        p.title, p.key = f"Mean {s} {q.removeprefix('mean ')}", f"{'Rainfall' if rain else 'Temperature'} ({unit}{per})"
         p.subtitle = f"{seen} · {what if rain else DEFINITION[subject]}"
     elif variable == "std":
         p.title, p.key, p.subtitle = f"Year-to-year variation of {s} {q}", f"Standard deviation ({unit})", f"{seen} · Standard deviation of the yearly values"

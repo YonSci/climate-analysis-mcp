@@ -123,7 +123,7 @@ A calculation runs in the background. A country usually takes from seconds to a 
 - **Dry spells and heavy rain:** daily CHIRPS amounts are estimates, so these are less certain than monthly and annual totals.
 - **Cooling on the coast around Luanda** may be a fault in AgERA5.
 - **Temperature** has not been compared with station records.
-- **Mean temperature** is the mean of all hours (ERA5), not the middle of maximum and minimum (AgERA5).
+- **Mean temperature** is the mean of all hours (ERA5), not the middle of maximum and minimum (AgERA5). It shows faster warming, mostly in the Congo Basin and East Africa, so do not mix the two sources in one comparison.
 
 More detail: [docs/validation.md](docs/validation.md) and [docs/methods.md](docs/methods.md).
 
