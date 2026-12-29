@@ -68,7 +68,27 @@ flowchart LR
 
 ## How it is built
 
-Python 3.13, with the official MCP Python SDK. Main packages: xarray and NumPy for the grids, xclim and SciPy for indices and statistics, GeoPandas and Shapely for countries, Matplotlib for maps, Jinja2 and python-docx for reports. Exact versions are in `requirements.txt` and `requirements.lock`.
+### Technology
+
+The program is written in **Python 3.13**. It has no database and no web server: data and results are files on your computer.
+
+| Part | Technology | Used for |
+|---|---|---|
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twelve tools an assistant can call |
+| **Checked input** | Pydantic | Options of a report request; wrong values are refused |
+| **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
+| **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
+| **Climate science** | xclim, SciPy, pymannkendall; own code for monthly SPI-12, rainy-season dry spells and grid trends | Indices, drought and trend tests |
+| **Geography** | GeoPandas, Shapely, PyProj | Countries, area weights, map projection |
+| **Maps and charts** | Matplotlib, Pillow, Source Sans 3 | PNG, PDF, SVG and WebP |
+| **Reports** | Jinja2 and HTML/CSS; Edge or Chrome without a window for PDF; python-docx for Word; pypdf, pypdfium2 and lxml to check the files | PDF, HTML and Word editions |
+| **Background work** | Python subprocesses and process pools, psutil | Long jobs in parallel, within the free memory |
+| **Settings** | YAML, JSON | Country groups, references, job and report records |
+| **Tests** | pytest, GitHub Actions | Automated tests on Windows and Linux |
+
+Exact versions are in `requirements.txt` and `requirements.lock`. The AI model is not part of the program: any assistant that supports MCP brings its own.
+
+### Structure
 
 | File | Purpose |
 |---|---|

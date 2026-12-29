@@ -82,7 +82,13 @@ def cancel(job_id: str) -> dict:
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(j["pid"]), "/T", "/F"], capture_output=True)
     else:
-        os.killpg(os.getpgid(j["pid"]), 15)
+        try:
+            if os.getpgid(j["pid"]) == j["pid"]:         # a job leads its own group, with its workers in it
+                os.killpg(j["pid"], 15)
+            else:                                        # a group shared with other programs must not be stopped
+                os.kill(j["pid"], 15)
+        except ProcessLookupError:                       # it has just ended
+            pass
     time.sleep(0.5)
     j = _read(job_id)
     if j["state"] == "running":
