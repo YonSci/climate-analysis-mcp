@@ -69,3 +69,5 @@ Against the middle of AgERA5 Tmax and Tmin, annual values, Africa:
 | Trend 1981-2025, per decade | +0.33 degC | +0.28 degC | 0.900 |
 
 The trends are close in the Sahara (0.46 and 0.45), the Sahel (0.32 and 0.30) and southern Africa (0.21 and 0.19), and further apart in the Congo Basin (0.38 and 0.24) and East Africa (0.30 and 0.21); these are simple means of the cells in boxes. The two are different quantities, and AgERA5 is itself made from ERA5, so this is not an independent check. The cause of the gap has not been studied, and neither has been compared with station data.
+
+**SPI over 1 to 48 months**, recalculated with separate code (SciPy's gamma fit, plain loops) at 8 places for all seven lengths (`tests/audit_spi.py`): shares of months, number, length and severity of events, lowest, mean and latest values and the yearly values of one month agree. In 2011-2025 the share of months at -1 or lower is 15.7 % for SPI-1 and 22.1 % for SPI-48 (about 16 % is expected without a change); much of the increase at long lengths lies in the Congo Basin, where the CHIRPS drying is not established.

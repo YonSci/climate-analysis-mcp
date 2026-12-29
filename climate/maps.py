@@ -11,7 +11,7 @@ import numpy as np
 import xarray as xr
 from shapely.geometry import LineString, Polygon
 
-from . import __version__, names as naming, rainy_season, regions
+from . import __version__, drought, names as naming, rainy_season, regions
 from .config import ARID_MM, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM
 
 ALBERS = "ESRI:102022"      # Africa Albers Equal Area Conic
@@ -24,6 +24,7 @@ HOT = ["#1c5a9c", "#6a9fd4", "#bdd5ec", "#e9e9e6", "#f3c0ae", "#d9745b", "#9e2a1
 BASE = f"{BASELINE[0][:4]}-{BASELINE[1][:4]}"
 ARID = f"mean annual rainfall below {ARID_MM:.0f} mm"
 ARID_SEASON = f"mean rainfall below {ARID_MM:.0f} mm a year or {SEASON_MM:.0f} mm in the season"
+DRY_SEASON = f"dry season in these months, or mean annual rainfall below {ARID_MM:.0f} mm"
 CHIRPS = "Rainfall: CHIRPS v3.0 final, daily RNL product, 0.25° (doi:10.15780/G2JQ0P)."
 ERA5 = "Temperature: ERA5 monthly means, 0.25° (doi:10.24381/cds.f17050d7)."
 AGERA5 = "Temperature: AgERA5 v2.0, averaged to 0.25° (doi:10.24381/cds.6c68c9bb)."
@@ -69,6 +70,7 @@ DROUGHT = {
     "longest_drought": ([0.5, 3, 6, 9, 12, 18, 24, 36, 48, 60], DRY), "longest_event": ([0.5, 6, 12, 18, 24, 36, 48, 60, 84, 120], DRY),
     "max_severity": ([0.5, 10, 20, 30, 40, 50, 75, 100, 150], DRY),
     "events": ([0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5], DRY), "mean": (None, WET), "latest": (None, WET)}
+EVENTS_SHORT = [0.5, 3.5, 6.5, 9.5, 12.5, 15.5, 18.5]                    # below 12 months there are many more events
 SEASON = {"annual": "annual", "MAM": "March-May", "JJAS": "June-September", "FMAM": "February-May", "ONDJ": "October-January", "OND": "October-December", "DJF": "December-February"}
 SPI_CLASS = [-2, -1.5, -1, 1, 1.5, 2]                                  # usual drought and wetness classes, one year or month
 SPI_MEAN = [-1.25, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1.25]          # averages over years are much closer to zero
@@ -128,28 +130,36 @@ def _style(ds, da, variable, years):
         elif variable not in ("SPI12", "PRCPTOT"):
             source += SPLIT
         return f"{region}: {name}", sub if variable in ("SPI12", "SPEI12") else f"{sub}. {when}", lev, ramp, why, source
-    if subject == "SPI12":
+    n = drought.scale_of(subject)
+    if n and variable == subject:                   # one month of every year
+        y0, y1 = years
+        months = drought.window(n, ds.attrs["month"])
+        name = f"SPI-{n} for {months} {y0}" if y0 == y1 else f"Mean SPI-{n} for {months}, {y0}-{y1}"
+        return f"{region}: {name}", f"Rainfall of the {'month' if n == 1 else f'{n} months'}, standardised against {BASE}", SPI_CLASS if y0 == y1 else SPI_MEAN, WET, DRY_SEASON if n < 12 else ARID, source
+    if n:
+        short = f"SPI-{n}"
         lev, ramp = DROUGHT[variable]
         lev = lev or (SPI_CLASS if variable == "latest" else SPI_MEAN)
-        name, sub = da.attrs["long_name"], f"{season}, all months. SPI-12 relative to {BASE}"
+        name, sub = da.attrs["long_name"], f"{season}, all months. {short} relative to {BASE}"
         if variable in LIMIT:
-            name, sub = name, f"Share of months with SPI-12 of {LIMIT[variable]}, {season}"
+            name, sub = name, f"Share of months with {short} of {LIMIT[variable]}, {season}"
         elif variable == "change_pct_months_le_1":
-            name, sub = "Change in the share of months in drought", f"Months with SPI-12 of {LIMIT['pct_months_le_1']}, {season} compared with {BASE}"
-            source += " The baseline has 349 months, because the first 12-month total ends in December 1981."
+            name, sub = "Change in the share of months in drought", f"Months with {short} of {LIMIT['pct_months_le_1']}, {season} compared with {BASE}"
+            source += f" The baseline has {361 - n} months, because the first {n}-month total ends in {drought.MONTHS[(n - 1) % 12]} {1981 + (n - 1) // 12}." if n >= 12 else " Months in the dry season do not count."
         elif variable == "events":
-            sub = f"{season}. An event is an unbroken spell of SPI-12 below 0 that reaches -1"
+            lev = EVENTS_SHORT if n < 12 else lev
+            sub = f"{season}. An event is an unbroken spell of {short} below 0 that reaches -1"
         elif variable in ("longest_event", "max_severity", "longest_event_mean", "longest_event_minimum"):
-            what = {"longest_event": "First to last month with SPI-12 below 0", "max_severity": "Sum of SPI-12 below 0, sign reversed"}.get(variable, "SPI-12 during the event")
+            what = {"longest_event": f"First to last month with {short} below 0", "max_severity": f"Sum of {short} below 0, sign reversed"}.get(variable, f"{short} during the event")
             sub = f"{what}, in events that reach -1 in {season}"
         elif variable in ("minimum", "minimum_year"):
-            sub = f"{season}. SPI-12 relative to {BASE}" + ("; 30 years can not grade values below -3" if variable == "minimum" else "")
+            sub = f"{season}. {short} relative to {BASE}" + ("; 30 years can not grade values below -3" if variable == "minimum" else "")
             lev = [2013, 2015, 2017, 2019, 2021, 2023] if variable == "minimum_year" else lev
         elif variable == "longest_drought":
             sub = f"{season}. Shorter than the drought event, which also includes months between -1 and 0"
         elif variable == "latest":
             sub = f"Relative to {BASE}"
-        return f"{region}: {name}", sub, lev, ramp, ARID, source
+        return f"{region}: {name}", sub, lev, ramp, DRY_SEASON if n < 12 and variable == "latest" else ARID, source
     if subject == "dry_spells":
         order = {"main": "main rainy season", "second": "second rainy season"}[season]
         why = f"no {order}, or less than {rainy_season.MIN_SEASON_MM:.0f} mm in it"
@@ -193,11 +203,12 @@ def _file_name(p, ds, da, variable, years) -> str:
     """Name in the publication collection: region, subject and the period shown (not the period of the data archive)."""
     if years:
         what, when = variable, f"{years[0]}" if years[0] == years[1] else f"mean_{years[0]}-{years[1]}"
+        what += f"_{drought.MONTHS[ds.attrs['month'] - 1]}" if ds.attrs.get("month") else ""
         what += "".join(re.findall(r"_(?:from|wet)[\d-]+", p.stem))
-    elif ds.attrs.get("variable") == "SPI12":
-        what, when = f"SPI12_{variable}", ds.attrs["season"]
+    elif drought.scale_of(ds.attrs.get("variable")):
+        what, when = f"{ds.attrs['variable']}_{variable}", ds.attrs["season"]
         if variable == "latest":
-            what, when = "SPI12_December", ds.attrs["season"][-4:]
+            what, when = f"{ds.attrs['variable']}_December", ds.attrs["season"][-4:]
     else:
         what = f"{ds.attrs.get('variable', p.stem)}_{ds.attrs.get('season', '')}{''.join(re.findall(r'_from[0-9]+', p.stem))}_{variable}"
         what += "_original" if p.stem.endswith("_original") and variable.startswith("slope") else ""
@@ -372,16 +383,16 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     for s in ax.spines.values():
         s.set(color="#c9c8c3", lw=0.6)
     cb = fig.colorbar(im, ax=ax, shrink=0.8, extend="both", ticks=lev, pad=0.015, spacing="uniform")
-    cb.ax.set_yticklabels([f"{t:,.10g}" for t in lev]) if variable != "events" else cb.set_ticks([(a + b) / 2 for a, b in zip(lev, lev[1:])], labels=[f"{(a + b) / 2:.0f}" for a, b in zip(lev, lev[1:])])
+    cb.ax.set_yticklabels([f"{t:,.10g}" for t in lev]) if variable != "events" else cb.set_ticks([(a + b) / 2 for a, b in zip(lev, lev[1:])], labels=[f"{a + 0.5:.0f}" if b - a == 1 else f"{a + 0.5:.0f}-{b - 0.5:.0f}" for a, b in zip(lev, lev[1:])])
     if div and 0 not in lev and lev[0] < 0 < lev[-1]:               # name the middle of the near-zero class
         cb.set_ticks([*lev, 0], labels=[*(f"{t:,.10g}" for t in lev), "0"])
     if variable != "events":
-        counts = ds.attrs.get("variable") == "SPI12" and lev[0] == 0.5
+        counts = bool(drought.scale_of(ds.attrs.get("variable"))) and lev[0] == 0.5
         top = "whole year" if variable == "CDD" and lev[-1] == 365 else f"{lev[-1]:,.10g} or more"
         for y, t, va in ((1.065, top, "bottom"), (-0.065, "none" if counts else f"below {lev[0]:,.10g}", "top")):
             cb.ax.text(0.5, y, t, transform=cb.ax.transAxes, ha="center", va=va, fontsize=8, color="#3d3d3a")
     else:
-        for y, t, va in ((1.065, "7 or more", "bottom"), (-0.065, "0", "top")):
+        for y, t, va in ((1.065, f"{lev[-1] + 0.5:.0f} or more", "bottom"), (-0.065, "0", "top")):
             cb.ax.text(0.5, y, t, transform=cb.ax.transAxes, ha="center", va=va, fontsize=8, color="#3d3d3a")
     u = da.attrs.get("units", "")
     if variable in ("PRCPTOT", "R95p") or u == "mm" and ds.attrs.get("season") == "annual":

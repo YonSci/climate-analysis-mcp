@@ -22,8 +22,8 @@ import xarray as xr
 from shapely import segmentize, unary_union
 from shapely.geometry import LineString, Polygon, box
 
-from . import captions, mapstyle as st, maps, regions
-from .config import BOUNDARIES, DATA, DISCLAIMER, OUTPUTS, RES
+from . import captions, drought, mapstyle as st, maps, regions
+from .config import BOUNDARIES, DATA, DISCLAIMER, NOT_MAPPED, OUTPUTS, RES
 
 FOLDER = OUTPUTS / "publication"
 IDX, DRY1 = "indices/africa/{}_1981_2025.nc", "rainy_season/africa/dry_spells_{}_1981_2025.nc"
@@ -150,7 +150,7 @@ def layers(path, variable: str, years=None) -> Layers:
         raise ValueError("The publication style is made for results of the whole continent (region Africa). Use the standard style for other regions.")
     with xr.open_dataset(path) as f:
         ds = f.load()
-    if variable not in ds.data_vars or variable in ("p_value", "significant", "cv_change_significant", "season_rain"):
+    if variable not in ds.data_vars or variable in NOT_MAPPED:
         raise ValueError(f"{variable!r} can not be mapped from {path.name}.")
     da = ds[variable]
     if "time" in da.dims:
@@ -491,7 +491,8 @@ def name_of(L: Layers, years) -> str:
         years = years or (int(da.time.dt.year[0]), int(da.time.dt.year[-1]))
     name = maps._file_name(L.path, L.ds, da, L.variable, years)
     # The mean of all months would get the same name as the mean of the December values (index file)
-    return name.replace("SPI12_mean_", "SPI12_monthly_mean_") if L.ds.attrs.get("variable") == "SPI12" and L.variable == "mean" else name
+    v = L.ds.attrs.get("variable")
+    return name.replace(f"{v}_mean_", f"{v}_monthly_mean_") if drought.scale_of(v) and L.variable == "mean" else name
 
 
 def export(path, variable: str, years=None, folder: Path = FOLDER, dpi: int = st.DPI, name: str | None = None) -> dict:

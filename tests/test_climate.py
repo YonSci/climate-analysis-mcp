@@ -375,4 +375,46 @@ def test_trend_for_other_periods():
 def test_area_in_drought_by_month():
     t = pd.date_range("2000-01-01", periods=3, freq="MS"); v = np.array([[[np.nan] * 3], [[-1., -2.5, 0.]], [[-1.6, .5, .5]]])
     x = drought.extent(xr.DataArray(v, dims=("time", "latitude", "longitude"), coords={"time": t}), [1., 3., 4.])
-    assert np.isnan(x.iloc[0]).all() and x.iloc[1].tolist() == pytest.approx([50, 37.5, 37.5]) and x.iloc[2].tolist() == pytest.approx([12.5, 12.5, 0]) and list(x.index)[-1] == "2000-03"
+    assert np.isnan(x.iloc[0, :3]).all() and x.iloc[0, 3] == 0 and x.iloc[1].tolist() == pytest.approx([50, 37.5, 37.5, 100]) and x.iloc[2].tolist() == pytest.approx([12.5, 12.5, 0, 100]) and list(x.index)[-1] == "2000-03"
+
+
+def monthly_rain(means, seed=0, years=45, cells=3):
+    t = pd.date_range("1981-01-01", periods=12 * years, freq="MS"); m = np.asarray(means, float)[t.month.values - 1][:, None, None]
+    return xr.DataArray(np.random.default_rng(seed).gamma(2, 1, (len(t), 1, cells)) * m / 2, dims=("time", "latitude", "longitude"), coords={"time": t, "latitude": [0.], "longitude": np.arange(float(cells))}, attrs={"units": "mm"})
+
+
+@pytest.mark.parametrize("n", [1, 3, 6, 9, 12, 24, 48])
+def test_spi_of_every_length_equals_scipy(n):
+    from scipy import stats
+    x = monthly_rain([80] * 12, n); s = drought.monthly_spi(x, n); assert s.name == f"SPI{n}" and np.isnan(s.values[:n - 1]).all() and np.isfinite(s.values[n - 1:]).all()
+    q = x[:, 0, 0].to_pandas().rolling(n).sum()
+    for month in (1, 9):
+        y = q[q.index.month == month].dropna(); ref = y[:"2010"]; k, _, scale = stats.gamma.fit(ref, floc=0); want = stats.norm.ppf(stats.gamma.cdf(y, k, scale=scale)); want = want if n == 12 else np.clip(want, -3, 3)
+        assert np.abs(s[:, 0, 0].to_pandas()[y.index].values - want).max() < 1e-3 and np.nanmax(np.abs(s)) <= (3 if n != 12 else 9)
+    with pytest.raises(ValueError, match="available for"): drought.monthly_spi(x, 5)
+
+
+def test_dry_season_has_no_spi_and_ends_an_event():
+    rain = [0, 0, 0, 5, 40, 100, 150, 180, 90, 20, 0, 0]; x = monthly_rain(rain)                     # a Sahel year
+    s = drought.monthly_spi(x, 3); has = {m: bool(np.isfinite(s[s.time.dt.month == m][1:]).all()) for m in range(1, 13)}
+    assert [m for m in has if has[m]] == [5, 6, 7, 8, 9, 10, 11] and all(np.isnan(s[s.time.dt.month == m]).all() for m in has if not has[m])    # Dec: 20 mm, Apr: 5 mm, May: 45 mm
+    assert np.isfinite(drought.monthly_spi(x, 12)[11:]).all()
+    d = drought.summary(s, 2011, 2025, n=3).isel(latitude=0); assert (d.months_used == 7).all() and np.isnan(d.latest).all() and (d.longest_event <= 7).all() and "SPI-3" in d.events.attrs["long_name"]
+    v = s[-180:, 0, 0].values; v = v[np.isfinite(v)]; assert len(v) == 15 * 7 and float(d.pct_months_le_1[0]) == pytest.approx(100 * (v <= -1).mean(), abs=1e-3)
+    e = drought.extent(s, np.ones(3)); assert e.loc["2015-02", "pct_area_with_value"] == 0 and np.isnan(e.loc["2015-02", "pct_area_le_1"]) and e.loc["2015-08", "pct_area_with_value"] == 100
+
+
+def test_many_rainless_totals_have_no_spi():
+    x = monthly_rain([60] * 12); r = np.random.default_rng(3).random((45, 3)); v = x.values
+    for c, share in enumerate((0, .05, .3)):
+        i = np.arange(6, 540, 12); v[i[np.argsort(r[:30, c])[:round(share * 30)]], 0, c] = 0           # rainless Julys in the baseline
+    july = drought.monthly_spi(x, 1)[6::12, 0]; assert np.isfinite(july[:, :2]).all() and np.isnan(july[:, 2]).all()
+    v[-6, 0, 0] = 0; assert float(drought.monthly_spi(x, 1)[-6, 0, 0]) == -3                          # the first rainless July on record: extreme, but not an impossible -8.2
+
+
+def test_names_of_spi_lengths():
+    from climate import names
+    assert drought.scale_of("SPI3") == 3 and drought.scale_of("SPEI12") is None and drought.scale_of(None) is None
+    assert [drought.window(n, m) for n, m in ((1, 9), (3, 9), (3, 1), (12, 12), (12, 9), (24, 12))] == ["September", "July-September", "November-January", "January-December", "October-September", "the 24 months to December"]
+    a = names.map_name("SPI3_September_1981_2025", {"month": 9}, "Kenya", "SPI3", (2025, 2025), None); assert a.endswith("Kenya_September_SPI3_2025")
+    assert names.map_name("SPI6_monthly_2011_2025", {"variable": "SPI6", "season": "2011-2025"}, "Kenya", "events", None, None).endswith("Kenya_SPI6_events_2011-2025")

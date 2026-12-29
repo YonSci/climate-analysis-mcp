@@ -1,4 +1,4 @@
-"""Drought frequency, severity and duration from monthly SPI-12."""
+"""Drought frequency, severity and duration from monthly SPI over 1 to 48 months."""
 from __future__ import annotations
 
 import numpy as np
@@ -6,7 +6,28 @@ import pandas as pd
 import xarray as xr
 from scipy import special
 
-from .config import BASELINE
+from .config import ARID_MM, BASELINE
+
+SCALES = (1, 3, 6, 9, 12, 24, 48)
+MAX_ZERO = 0.10         # with more rainless totals than this in the baseline, even a rainless month would hardly count as drought (-1.28)
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def scale_of(name) -> int | None:
+    """Number of months of an SPI variable: 3 for 'SPI3'; None for anything else."""
+    t = str(name)
+    return int(t[3:]) if t.startswith("SPI") and t[3:].isdigit() else None
+
+
+def window(n: int, month: int) -> str:
+    """The months behind one value: 'July-September' for 3 months to September."""
+    return MONTHS[month - 1] if n == 1 else f"{MONTHS[(month - n) % 12]}-{MONTHS[month - 1]}" if n <= 12 else f"the {n} months to {MONTHS[month - 1]}"
+
+
+def least_mm(n: int) -> float:
+    """Mean rainfall the n months need: 25 mm for 3 months, 100 mm for 12, so one rule for all lengths."""
+    return ARID_MM * n / 12
+
 
 NAMES = {
     "pct_months_le_1": ("Months in moderate or worse drought", "% of months"),
@@ -45,30 +66,46 @@ def _gamma_ml(x):
     return np.where(ok, k, np.nan), np.where(ok, mean / k, np.nan), 1 - n / len(x)
 
 
-def monthly_spi12(total: xr.DataArray, cal=BASELINE) -> xr.DataArray:
-    """SPI-12 of every month from monthly rainfall totals (time, latitude, longitude); every calendar month has its own fit."""
+def monthly_spi(total: xr.DataArray, n: int = 12, cal=BASELINE) -> xr.DataArray:
+    """SPI over n months for every month from monthly rainfall totals (time, latitude, longitude); every calendar month has its own fit.
+
+    Below 12 months a calendar month has no value where its n months are a dry season: a baseline mean below least_mm(n), or
+    more than MAX_ZERO of the baseline totals without rain. There a few millimetres would decide between drought and wetness.
+    Values are limited to -3 to 3, which 30 years can not grade; SPI-12 keeps its unlimited values, as in earlier results.
+    """
+    if n not in SCALES:
+        raise ValueError(f"The SPI is available for {', '.join(map(str, SCALES))} months; got {n}.")
     t = pd.DatetimeIndex(total.time.values)
     total = total.transpose("time", ...)
     land = np.isfinite(total.values).all(0)
     v = total.values[:, land].astype("float64")
     c = np.concatenate([np.zeros((1, v.shape[1])), np.cumsum(v, 0)])
     x = np.full(v.shape, np.nan)
-    x[11:] = np.maximum(c[12:] - c[:-12], 0)
-    spi = np.full(v.shape, np.nan)
+    x[n - 1:] = np.maximum(c[n:] - c[:-n], 0)
+    if n < 12:
+        x[x < 1e-6] = 0                         # rounding of the running sum
+    spi, top = np.full(v.shape, np.nan), 8.21 if n == 12 else 3.0
     base = (t >= cal[0]) & (t <= cal[1])
     for m in range(1, 13):
         i = t.month == m
         ref = x[i & base]
-        k, scale, zero = _gamma_ml(ref[np.isfinite(ref[:, 0])] if ref.size else ref)
-        spi[i] = np.clip(special.ndtri(zero + (1 - zero) * special.gammainc(k, x[i] / scale)), -8.21, 8.21)
+        ref = ref[np.isfinite(ref[:, 0])] if ref.size else ref
+        k, scale, zero = _gamma_ml(ref)
+        if n < 12:
+            k = np.where((ref.mean(0) >= least_mm(n)) & (zero <= MAX_ZERO), k, np.nan)
+        spi[i] = np.clip(special.ndtri(zero + (1 - zero) * special.gammainc(k, x[i] / scale)), -top, top)
     out = np.full(total.shape, np.nan, "float32")
     out[:, land] = spi
-    return xr.DataArray(out, dims=total.dims, coords=total.coords, name="SPI12", attrs={"units": "1"})
+    return xr.DataArray(out, dims=total.dims, coords=total.coords, name=f"SPI{n}", attrs={"units": "1"})
+
+
+def monthly_spi12(total: xr.DataArray, cal=BASELINE) -> xr.DataArray:
+    return monthly_spi(total, 12, cal)
 
 
 def events(v, first: int, stamp) -> dict:
     """Drought events of McKee et al. (1993) and the WMO SPI guide: SPI is below zero without a break and reaches -1; the event
-    ends when SPI is zero or more. An event counts if SPI is -1 or lower in at least one month from index `first` on. Its whole length
+    ends when SPI is zero or more, or when a dry season without values begins (below 12 months). An event counts if SPI is -1 or lower in at least one month from index `first` on. Its whole length
     counts, also the part before `first`. `v` is (month, cell...) for the whole record, `stamp` a number for each month.
     """
     shape = v.shape[1:]
@@ -103,12 +140,15 @@ def events(v, first: int, stamp) -> dict:
 
 
 def extent(spi: xr.DataArray, w) -> pd.DataFrame:
-    """Share of the area (%) with SPI-12 of -1, -1.5 and -2 or lower in every month. w: area of each cell inside the region."""
+    """Share of the area with a value in that month (%) with SPI of -1, -1.5 and -2 or lower, for every month; and that area as a share
+    of the area that has values in any month. w: area of each cell inside the region."""
     v = spi.values.reshape(spi.sizes["time"], -1)
     ok = np.isfinite(v).any(0) & (np.asarray(w) > 0)
     v, w = v[:, ok], np.asarray(w, float)[ok]
-    has = np.isfinite(v).all(1)
-    out = {k: np.where(has, 100 * ((v <= x) @ w) / w.sum() if len(w) else np.nan, np.nan) for k, x in (("pct_area_le_1", -1), ("pct_area_le_1_5", -1.5), ("pct_area_le_2", -2))}
+    area = np.isfinite(v) @ w if len(w) else np.zeros(len(v))
+    part = np.where(area > 0, area, np.nan)
+    out = {k: 100 * ((v <= x) @ w) / part if len(w) else part for k, x in (("pct_area_le_1", -1), ("pct_area_le_1_5", -1.5), ("pct_area_le_2", -2))}
+    out["pct_area_with_value"] = 100 * area / w.sum() if len(w) else area
     return pd.DataFrame(out, index=pd.DatetimeIndex(spi.time.values).strftime("%Y-%m"))
 
 
@@ -124,27 +164,29 @@ def check(s, out, event_months, land):
     """Relations that must hold in every cell; a violation means a programming error, so nothing is saved."""
     v, g = s.values[:, land], lambda k: np.asarray(out[k])[land]
     m1, m15, m2 = ((v <= x).sum(0) for x in (-1, -1.5, -2))
+    n, month = np.isfinite(v).sum(0), pd.DatetimeIndex(s.time.values).month.values
+    whole = all((np.isfinite(q := v[month == m]).all(0) | np.isnan(q).all(0)).all() for m in np.unique(month))
     rules = {
-        "recent months are complete": np.isfinite(v).all(),
-        "share of months follows the counts": np.allclose(g("pct_months_le_1") / 100 * len(v), m1, atol=1e-3),
+        "every calendar month has a value in all years or in none": whole and (n > 0).all(),
+        "share of months follows the counts": np.allclose(g("pct_months_le_1") / 100 * n, m1, atol=1e-3),
         "shares are ordered": (g("pct_months_le_2") <= g("pct_months_le_1_5") + 1e-4).all() and (g("pct_months_le_1_5") <= g("pct_months_le_1") + 1e-4).all(),
         "the minimum agrees with the shares": ((g("minimum") <= -1) == (m1 > 0)).all() and ((g("minimum") <= -2) == (m2 > 0)).all(),
         "no event without a drought month and the reverse": ((g("events") == 0) == (m1 == 0)).all(),
         "drought months fit inside the events": (m1 <= event_months[land]).all(),
         "events fit in number x longest duration": (event_months[land] <= g("events") * g("longest_event") + 1e-3).all(),
         "the longest run fits inside the longest event": (g("longest_drought") <= g("longest_event")).all(),
-        "the latest value is the last month": np.allclose(g("latest"), v[-1]),
+        "the latest value is the last month": np.allclose(g("latest"), v[-1], equal_nan=True),
     }
     bad = [k for k, ok in rules.items() if not ok]
     if bad:
         raise RuntimeError(f"The drought results contradict each other: {'; '.join(bad)}.")
 
 
-def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE) -> xr.Dataset:
+def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE, n: int = 12) -> xr.Dataset:
     s = spi.sel(time=slice(str(start), str(end)))
     b = spi.sel(time=slice(*cal))
     v = s.values
-    land = np.isfinite(v).all(0)
+    land = np.isfinite(v).any(0)
     share = lambda q, lim: 100 * (q <= lim).sum("time") / q.notnull().sum("time").where(lambda n: n > 0)
     out = {"pct_months_le_1": share(s, -1), "pct_months_le_1_5": share(s, -1.5), "pct_months_le_2": share(s, -2),
            "change_pct_months_le_1": share(s, -1) - share(b, -1), "minimum": s.min("time"), "mean": s.mean("time"),
@@ -159,5 +201,8 @@ def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE) -> xr.Dataset
     check(s, out, e["event_months"], land)
     ds = xr.Dataset({k: out[k].where(land).astype("float64" if k in DATES else "float32") for k in NAMES})
     for k, (name, units) in NAMES.items():
-        ds[k].attrs = {"long_name": name, "units": units}
+        ds[k].attrs = {"long_name": name.replace("SPI-12", f"SPI-{n}"), "units": units.replace("SPI-12", f"SPI-{n}")}
+    if n < 12:
+        got = s.notnull().groupby("time.month").all().sum("month").where(land).astype("float32")
+        ds["months_used"] = got.assign_attrs(long_name="Calendar months with a value; the others are a dry season", units="months of the year")
     return ds

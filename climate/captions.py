@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from . import __version__, mapstyle as st, maps, rainy_season, regions
+from . import __version__, drought, mapstyle as st, maps, rainy_season, regions
 from .config import ARID_MM, BASELINE, DISCLAIMER, SEASON_MM
 
 BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
@@ -58,14 +58,21 @@ def _method(ds, variable, p) -> list[str]:
         out += [f"The index is {variable}, calculated from daily maximum temperature for each calendar year" + (" and averaged over the years." if "–" in p.period else ".")]
         if variable == "WSDI":
             out += [f"The 90th percentile is that of the calendar day in {BASE}, so later years get slightly more warm-spell days than the warming alone would give."]
-    elif variable == "SPI12" or subject == "SPI12":
-        out += [f"SPI-12 is the 12-month rainfall total, expressed in standard units of a gamma distribution fitted to {BASE}."]
-        if subject == "SPI12" and variable not in ("mean", "latest", "minimum", "minimum_year") and not variable.startswith(("pct", "change")) and variable != "longest_drought":
-            out += ["A drought event is an unbroken run of months with SPI-12 below 0 that reaches −1; events count with their whole length if they reach −1 inside the period."]
+    elif n := drought.scale_of(subject):
+        out += [f"SPI-{n} is the {n}-month rainfall total, expressed in standard units of a gamma distribution fitted to {BASE}."]
+        if n != 12:
+            out += ["Values are limited to −3 to 3, because 30 baseline years cannot grade beyond."]
+        if n < 12:
+            out += [f"A calendar month has no value where its {'rainfall' if n == 1 else f'{n}-month rainfall'} is that of a dry season: a mean below {drought.least_mm(n):.0f} mm, or more than 10 % of the {BASE} totals without rain."]
+            if variable not in ("latest", subject):
+                out += ["Shares and events use the other months only, and an event ends when a dry season begins."]
+        if subject != variable and variable not in ("mean", "latest", "minimum", "minimum_year") and not variable.startswith(("pct", "change")) and variable != "longest_drought":
+            out += [f"A drought event is an unbroken run of months with SPI-{n} below 0 that reaches −1; events count with their whole length if they reach −1 inside the period."]
         if variable == "change_pct_months_le_1":
-            out += [f"The baseline {BASE} holds 349 months, because the first 12-month total ends in December 1981."]
-        if variable == "minimum":
+            out += [f"The baseline {BASE} holds {361 - n} months, because the first {n}-month total ends in {drought.MONTHS[(n - 1) % 12]} {1981 + (n - 1) // 12}."] if n >= 12 else []
+        if variable == "minimum" and n == 12:
             out += ["Values below −3 cannot be graded with 30 baseline years."]
+        out += ["In the Congo Basin the number of gauges in CHIRPS has fallen sharply since 1990, so the strength of drought there is uncertain."]
     elif variable == "SPEI12":
         out += [f"SPEI-12 is January–December rainfall minus Hargreaves potential evapotranspiration, in standard units of a log-logistic distribution fitted to {BASE}; values are limited to −3 to 3."]
     elif subject == "dry_spells":

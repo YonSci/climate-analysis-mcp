@@ -31,6 +31,8 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 **Drought**
 - "Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"
 - "Map SPI-12 for southern Africa in 2024."
+- "Map the 3-month SPI of July to September 2025 for the Sahel."
+- "How much of Kenya was in drought in each month of 2025, by SPI-6?"
 - "Compare SPI-12 and SPEI-12 for Ethiopia, and tell me how much warming adds to drought."
 
 **Extreme indices**
@@ -98,6 +100,16 @@ A calculation runs in the background. A country usually takes from seconds to a 
 - **Grey diagonal lines:** not shown or not tested, for example because it is too dry. The legend gives the reason.
 - **Trend maps** show the change per decade. **Change maps** show the years after 2010 minus 1981-2010.
 - **SPI and SPEI:** -1 or lower is moderate drought, -1.5 severe, -2 extreme.
+- **Which SPI length?** The number is the months of rainfall behind each value:
+
+| Length | Use it for |
+|---|---|
+| 1 month | A dry month; changes quickly |
+| 3 or 6 months | Crops, pasture and single rainy seasons |
+| 9 or 12 months | A whole year; 12 is the standard and the one in reports |
+| 24 or 48 months | Rivers, lakes and groundwater; only one or two events per place in 15 years |
+
+- **Dry season:** below 12 months, a place has no value for months that are normally dry. On maps these areas are hatched. For a season, choose the last month and the length, for example 3 months to September.
 
 **Maps for a publication.** For results of all of Africa, ask: *"Make a publication-style map of that result."* You get a fixed page of 180 × 205 mm with enlarged island views, as a 600 dpi PNG, a PDF and a WebP, with a caption and alt text. The files are in the same folder as your other maps, with `_publication` in the name. For a country, use the standard maps.
 
@@ -186,7 +198,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `download_data`, `check_data` | Fetch and check data |
 | `analyze_variability` | Mean, variability, change and trend |
 | `compute_index` | Extreme indices, SPI-12 and SPEI-12 |
-| `analyze_drought` | Drought events from monthly SPI-12 |
+| `analyze_drought` | Drought events and area in drought from monthly SPI over 1 to 48 months |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
 | `make_map` | Map of a result file |
 | `generate_report`, `validate_report` | Make a report, or check a saved one |

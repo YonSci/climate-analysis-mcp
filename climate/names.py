@@ -10,6 +10,8 @@ import re
 import unicodedata
 from datetime import date
 
+from .drought import MONTHS, scale_of
+
 SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells"}
 QUANTITY = {"mean_recent": "recent-mean", "std": "standard-deviation", "cv": "coefficient-of-variation", "cv_change": "coefficient-of-variation-change", "change_pct": "change-percent",
             "slope_per_decade": "trend-per-decade", "slope_pct_per_decade": "trend-percent-per-decade", "longest": "longest-spell", "longest_change": "longest-spell-change",
@@ -47,10 +49,10 @@ def map_name(stem: str, attrs: dict, region: str, variable: str, years, period: 
     """Name of one map file. stem: name of the result file; years: the averaged years of a yearly file."""
     extra = [q.replace("_", "") for q in re.findall(r"_(?:from|wet)[\d-]+", stem)]
     if years:
-        what = [SUBJECT.get(attrs.get("variable"), ""), f"{attrs['season']}-season" if attrs.get("variable") == "dry_spells" else "", QUANTITY.get(variable, variable), *extra, "mean" if years[0] != years[1] else ""]
+        what = [SUBJECT.get(attrs.get("variable"), ""), MONTHS[attrs["month"] - 1] if attrs.get("month") else "", f"{attrs['season']}-season" if attrs.get("variable") == "dry_spells" else "", QUANTITY.get(variable, variable), *extra, "mean" if years[0] != years[1] else ""]
         when = "-".join(str(y) for y in dict.fromkeys(years))
-    elif attrs.get("variable") == "SPI12":
-        what = ["SPI12", "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
+    elif scale_of(attrs.get("variable")):
+        what = [attrs["variable"], "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
         when = attrs["season"][-4:] if variable == "latest" else attrs["season"]
     else:
         v = attrs.get("variable")

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import maps, rainy_season
+from . import drought, maps, rainy_season
 from .config import BASELINE
 
 # ------------------------------------------------------------------ page, in mm from the top left corner
@@ -228,9 +228,22 @@ def describe(ds, da, variable: str, years) -> Product:
                 p.excluded = "no wet day in any year" if a != b else "no wet day in the year"
         return p
 
-    if subject == "SPI12":
+    n = drought.scale_of(subject)
+    if n and variable == subject:                   # one month of every year
+        a, b = years
+        months = typeset(drought.window(n, ds.attrs["month"]))
+        p.period, p.key, p.up, p.down = typeset(f"{a}-{b}") if a != b else str(a), f"SPI-{n} (standard units)", "Wetter", "Drier"
+        name = "Monthly" if n == 1 else f"{n}-month"
+        p.title = f"{name} rainfall anomaly {'in' if n == 1 else 'to'} {drought.MONTHS[ds.attrs['month'] - 1]} {a}" if a == b else f"Mean {name.lower()} rainfall anomaly"
+        p.subtitle = f"{months[0].upper()}{months[1:]} {a} · SPI-{n} relative to {base}" if a == b else f"{p.period} · SPI-{n} for {months} · Relative to {base}"
+        if n < 12:
+            p.excluded = "dry season, or annual mean below 100 mm"
+        return p
+    if n:
         p.period = typeset(season)
-        name, what, p.key = DROUGHT[variable]
+        name, what, p.key = (t.replace("SPI-12", f"SPI-{n}").replace("12-month", f"{n}-month") for t in DROUGHT[variable])
+        if n < 12 and variable == "latest":
+            p.excluded = "dry season, or annual mean below 100 mm"
         p.title, p.subtitle = name, f"{p.period} · {what.format(b=base)}"
         if variable == "change_pct_months_le_1":
             p.subtitle, p.up, p.down = f"{p.period} minus {base} · {what}", "More drought", "Less drought"
@@ -238,9 +251,10 @@ def describe(ds, da, variable: str, years) -> Product:
             p.up, p.down = "Wetter", "Drier"
         if variable == "latest":
             p.period = season[-4:]
-            p.title, p.subtitle = f"{name} in {p.period}", f"January–December {p.period} · SPI-12 relative to {base}"
+            w = typeset(drought.window(n, 12))
+            p.title, p.subtitle = f"{name} in {p.period}" if n == 12 else f"{name} {'in' if n == 1 else 'to'} December {p.period}", f"{w[0].upper()}{w[1:]} {p.period} · SPI-{n} relative to {base}"
         elif variable == "events":
-            p.labels = ["None", *(str(k) for k in range(1, len(lev))), f"≥{len(lev)}"]
+            p.labels = ["None", *(f"{a + 0.5:.0f}" if b - a == 1 else f"{a + 0.5:.0f}–{b - 0.5:.0f}" for a, b in zip(lev, lev[1:])), f"≥{lev[-1] + 0.5:.0f}"]
         elif variable == "minimum_year":
             p.labels = [f"≤{lev[0] - 1:.0f}", *(f"{a:.0f}–{b - 1:.0f}" for a, b in zip(lev, lev[1:])), f"≥{lev[-1]:.0f}"]
         elif lev[0] == 0.5:

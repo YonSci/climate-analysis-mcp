@@ -98,7 +98,7 @@ def available() -> dict:
         "datasets": {d: {n: _spans(years_on_disk(n)) or "nothing downloaded" for n in v} for d, v in DATASETS.items()},
         "part_years": {n: p for v in DATASETS.values() for n in v if (p := part_years(n))},
         "indices": {k: f"{v[1]} [{v[2]}]" for k, v in indices.INDICES.items()},
-        "seasons": ["annual", *SEASONS],
+        "spi_months": list(drought.SCALES), "seasons": ["annual", *SEASONS],
         "baseline": f"{BASELINE[0][:4]}-{BASELINE[1][:4]}",
         "default_end_year": {d: last_year(v) if all(years_on_disk(n) for n in v) else None for d, v in DATASETS.items()},
         "regions": "Africa, any country name or ISO3 code, or a group id",
@@ -431,12 +431,22 @@ def add_significance(ds, name, start, end):
                                "flag_values": "-1 not tested, 0 no, 1 yes"}
 
 
-def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=1981, progress=None) -> dict:
-    """Drought frequency, severity and duration in start_year..end_year from monthly SPI-12 calibrated on the baseline."""
+def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=1981, scale=12, month=None, progress=None) -> dict:
+    """Drought frequency, severity and duration in start_year..end_year from monthly SPI over `scale` months, calibrated on the baseline.
+
+    With `month` (1-12) also a file with the SPI at the end of that month in every year, for maps of single years.
+    """
+    if scale not in drought.SCALES:
+        raise ValueError(f"scale must be one of {', '.join(map(str, drought.SCALES))} months.")
+    if month is not None and month not in range(1, 13):
+        raise ValueError("month must be between 1 and 12.")
+    var, short = f"SPI{scale}", f"SPI-{scale}"
     end_year = end_year or last_year(["pr"])
     base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
     if first_year > base[0] or end_year < base[1] or not first_year < start_year <= end_year:
         raise ValueError(f"Use first_year <= {base[0]} and first_year < start_year <= end_year, with end_year {base[1]} or later.")
+    if (start_year - first_year) * 12 < scale - 1:
+        raise ValueError(f"{short} has its first value after {scale} months of data; start_year must be {first_year + -(-(scale - 1) // 12)} or later.")
     need(["pr"], first_year, end_year)
     quality.require(["pr"], first_year, end_year)
     rid, label, iso = regions.resolve(region)
@@ -451,29 +461,48 @@ def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=
     rate = rate.where(wet & xr.DataArray(m, dims=("latitude", "longitude"))).isel(latitude=sy, longitude=sx)
     if progress:
         progress(1, 3)
-    spi = drought.monthly_spi12(rate)
+    spi = drought.monthly_spi(rate, scale)
     if progress:
         progress(2, 3)
-    ds = drought.summary(spi, start_year, end_year)
-    ds["latest"].attrs["long_name"] = f"SPI-12 for January-December {end_year}"
-    ds.attrs = {"region": label, "variable": "SPI12", "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}",
-                **provenance(["pr"], first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid)}
-    path = save(ds, OUTPUTS / "drought" / rid / f"SPI12_monthly_{start_year}_{end_year}.nc")
+    ds = drought.summary(spi, start_year, end_year, n=scale)
+    ds["latest"].attrs["long_name"] = f"{short} for {drought.window(scale, 12)} {end_year}"
+    more = {} if scale == 12 else {"scale": scale}
+    ds.attrs = {"region": label, "variable": var, "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}",
+                **provenance(["pr"], first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid, **more)}
+    path = save(ds, OUTPUTS / "drought" / rid / f"{var}_monthly_{start_year}_{end_year}.nc")
     w = regions.region_weights(iso, ds["mean"])
     s = regions.zonal_mean(w, ds.to_array("v"), [rid]).isel(region=0)
     extent = drought.extent(spi, w[0])
-    csv = OUTPUTS / "drought" / rid / f"SPI12_area_in_drought_{first_year}_{end_year}.csv"
+    csv = OUTPUTS / "drought" / rid / f"{var}_area_in_drought_{first_year}_{end_year}.csv"
+    one = {}
+    if month:
+        x = spi.isel(time=np.flatnonzero(spi.time.dt.month == month))
+        x = x.isel(time=np.flatnonzero(np.isfinite(x.values).any((1, 2))))
+        name = drought.MONTHS[month - 1]
+        if not x.sizes["time"]:
+            raise ValueError(f"{label} has no {short} for {drought.window(scale, month)}: these months are a dry season there. Choose another month.")
+        x = x.assign_coords(time=pd.to_datetime([f"{y}-01-01" for y in x.time.dt.year.values])).rename(var)
+        x.attrs = {"long_name": f"{short} for {drought.window(scale, month)}", "units": "1"}
+        f = save(x.to_dataset().assign_attrs(region=label, month=month, **provenance(["pr"], first_year, end_year, analysis="drought", region=rid, scale=scale, month=month)),
+                 OUTPUTS / "drought" / rid / f"{var}_{name}_{first_year}_{end_year}.nc")
+        one = {"one_month": {"months": drought.window(scale, month), "file": f, "variable": var, "years": f"{x.time.dt.year.values[0]}-{end_year}",
+                             "hint": "For a map of one year give make_map this file with start_year = end_year = that year."}}
     extent.round(2).to_csv(csv, index_label="month")
+    ever = coverage(w[0], ds["mean"].notnull().values, iso)
     recent = extent.loc[f"{start_year}-01":f"{end_year}-12"]
-    top = recent["pct_area_le_1"].idxmax() if recent["pct_area_le_1"].notna().any() else None
+    wide = recent["pct_area_le_1"].where(recent["pct_area_with_value"] >= 50)          # not from a month in which most of the area has its dry season
+    top = wide.idxmax() if wide.notna().any() else None
     if progress:
         progress(3, 3)
-    return {"region": label, "years": f"{start_year}-{end_year}", "area_means": {str(k): r(s.sel(v=k)) for k in s.v.values if k not in drought.DATES},
-            "units": {k: v[1] for k, v in drought.NAMES.items()}, "grid_file": path, "area_with_values_pct_of_region": coverage(w[0], ds["mean"].notnull().values, iso),
-            "area_in_drought": {"unit": "% of the area with values", "latest_month": {"month": recent.index[-1]} | {k: r(v, 1) for k, v in recent.iloc[-1].items()},
-                                "largest": {"month": top, "pct_area_le_1": r(recent["pct_area_le_1"].max(), 1)}, "monthly_file": str(csv)},
-            "map_variables": list(ds.data_vars), "provenance": _origin(path),
-            "note": "A drought event is an unbroken spell of SPI-12 below 0 that reaches -1; it ends when SPI-12 is 0 or more. Events count if they reach -1 inside the period, with their whole length. SPI-12 below -3 can not be graded with 30 baseline years. Cells below 100 mm a year are not included."}
+    return {"region": label, "index": short, "years": f"{start_year}-{end_year}", "area_means": {str(k): r(s.sel(v=k)) for k in s.v.values if k not in drought.DATES},
+            "units": {k: v[1].replace("SPI-12", short) for k, v in drought.NAMES.items()}, "grid_file": path, **one, "area_with_values_pct_of_region": ever,
+            "area_in_drought": {"unit": "% of the area with a value in that month", "latest_month": {"month": recent.index[-1]} | {k: r(v, 1) for k, v in recent.iloc[-1].items()},
+                                "largest": {"month": top, "pct_area_le_1": r(wide.max(), 1)}, "monthly_file": str(csv)},
+            "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED], "provenance": _origin(path),
+            "caution": "Few rain gauges report in the Congo Basin since 1990, so the strength of drought in Central Africa is uncertain. The gauge-only GPCC data show about half of the CHIRPS drying there.",
+            "note": f"A drought event is an unbroken spell of {short} below 0 that reaches -1; it ends when {short} is 0 or more. Events count if they reach -1 inside the period, with their whole length. {short} below -3 can not be graded with 30 baseline years" + ("." if scale == 12 else "; values are limited to -3 to 3.") + " Cells below 100 mm a year are not included."
+                    + (f" Months whose {scale}-month rainfall is a dry season (baseline mean below {drought.least_mm(scale):.0f} mm, or more than 10 % of the totals without rain) have no value and end an event; shares count the other months only." if scale < 12 else "")
+                    + (f" The fits rest on {(12 * 30 - scale + 1) // 12} to {-(-(12 * 30 - scale + 1) // 12)} totals for each calendar month, and these overlap, so long droughts are few." if scale > 12 else "")}
 
 
 def analyze_rainy_season(region="Africa", season="main", start_year=1981, end_year=None, progress=None) -> dict:

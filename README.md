@@ -21,7 +21,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 | Subject | Results |
 |---|---|
 | **Variability and trends** | Rainfall, maximum, minimum and mean temperature, for the year or a season: mean, year-to-year variability, change since 1981-2010, trend per decade with its significance |
-| **Drought** | Monthly SPI-12: share of months in drought, number, length and severity of drought events, lowest value and its date. Yearly SPI-12 and SPEI-12, which also counts evaporation |
+| **Drought** | Monthly SPI over 1, 3, 6, 9, 12, 24 or 48 months: share of months and of the area in drought, number, length and severity of drought events, lowest value and its date. Yearly SPI-12 and SPEI-12, which also counts evaporation |
 | **Heavy rain** | Wettest five days (Rx5day), rain on very wet days (R95p, R95pTOT), days with 20 mm or more, rain per wet day |
 | **Dry spells** | Longest dry spell of the year (CDD), and dry spells of 7, 10 and 15 days inside the main and second rainy season of each region |
 | **Heat** | Hottest day (TXx), days of 35 °C or more, warm-spell days (WSDI) |
@@ -78,7 +78,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
-| **Climate science** | xclim, SciPy, pymannkendall; own code for monthly SPI-12, rainy-season dry spells and grid trends | Indices, drought and trend tests |
+| **Climate science** | xclim, SciPy, pymannkendall; own code for monthly SPI, rainy-season dry spells and grid trends | Indices, drought and trend tests |
 | **Geography** | GeoPandas, Shapely, PyProj | Countries, area weights, map projection |
 | **Maps and charts** | Matplotlib, Pillow, Source Sans 3 | PNG, PDF, SVG and WebP |
 | **Reports** | Jinja2 and HTML/CSS; Edge or Chrome without a window for PDF; python-docx for Word; pypdf, pypdfium2 and lxml to check the files | PDF, HTML and Word editions |
@@ -96,7 +96,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
-| `climate/drought.py`, `rainy_season.py` | Monthly SPI-12 and drought events; dry spells inside the rainy season |
+| `climate/drought.py`, `rainy_season.py` | Monthly SPI over 1 to 48 months and drought events; dry spells inside the rainy season |
 | `climate/analysis.py`, `jobs.py` | Africa-wide runs, regional summaries, result records; background jobs |
 | `climate/regions.py`, `data/country_groups.yaml` | Countries, groups and boxes |
 | `climate/maps.py`, `publication.py`, `mapstyle.py`, `captions.py`, `names.py` | Standard and print maps, captions, file names |
@@ -152,6 +152,7 @@ Start a new conversation and begin with "Using the climate tools":
 - "... what is the trend in annual maximum temperature in Kenya, in °C per decade?"
 - "... map the longest dry spells inside the main rainy season in Malawi."
 - "... compare SPI-12 and SPEI-12 for Ethiopia."
+- "... map the 3-month SPI of July to September 2025 for West Africa."
 - "... make a brief report for West Africa as a Word file."
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
@@ -175,7 +176,7 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 ## Quality and checks
 
 - **Automated tests** (more than 100) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`.
-- **Separate recalculation:** scripts that share no calculation code with the program repeat drought events and dry spells at 11 places, temperature at 9 places, and the main numbers of a report.
+- **Separate recalculation:** scripts that share no calculation code with the program repeat drought events and dry spells at 11 places, the SPI over 1 to 48 months at 8 places, temperature at 9 places, and the main numbers of a report.
 - **Comparison with other data:** rainfall trends were compared with GPCC rain-gauge data; see [docs/validation.md](docs/validation.md), also for where the two disagree.
 - **Reports check themselves:** every number in the text and tables is compared with the stored results, and PDF, HTML and Word with each other. A report with a serious fault is not made.
 

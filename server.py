@@ -108,13 +108,19 @@ def analyze_variability(variable: Literal["rainfall", "tmax", "tmin", "tmean"], 
 
 
 @tool
-def analyze_drought(region: str = "Africa", start_year: int = 2011, end_year: int | None = None) -> dict:
-    """Start a drought analysis from monthly SPI-12 (calibrated on 1981-2010): share of months in moderate, severe and extreme
-    drought, change since the baseline, lowest value and its date, number, longest duration, severity and dates of drought events, and the latest SPI-12."""
+def analyze_drought(region: str = "Africa", start_year: int = 2011, end_year: int | None = None, scale: Literal[1, 3, 6, 9, 12, 24, 48] = 12,
+                    month: int | None = None) -> dict:
+    """Start a drought analysis from monthly SPI (calibrated on 1981-2010): share of months in moderate, severe and extreme
+    drought, change since the baseline, lowest value and its date, number, longest duration, severity and dates of drought events, the latest SPI, and the share of the area in drought in every month.
+    scale: months of rainfall behind each value. 1-3 for short dry periods and soil moisture, 3-6 for crops and seasons, 9-12 (default 12) for a year, 24-48 for rivers, lakes and groundwater.
+    Below 12 months, the dry season of each place has no value. month (1-12): also save the SPI at the end of that month in every year, for a map of one year;
+    for the rains of July to September use scale=3, month=9. Reports use SPI-12 only."""
+    if month is not None and not 1 <= month <= 12:
+        raise ValueError("month must be between 1 and 12.")
     regions.resolve(region)
     end_year = analysis.last_year(["pr"]) if end_year is None else end_year
     analysis.need(["pr"], 1981, end_year)
-    return jobs.start("analyze_drought", dict(region=region, start_year=start_year, end_year=end_year))
+    return jobs.start("analyze_drought", dict(region=region, start_year=start_year, end_year=end_year, scale=scale, month=month))
 
 
 @tool

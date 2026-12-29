@@ -29,7 +29,12 @@ Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ER
 - The selected seasons overlap (December is in DJF and OND) and do not add up to the year. `FMAM`, `JJAS` and `ONDJ` are the seasons of Ethiopia. DJF and ONDJ are labelled by their January.
 - **Drought event** (McKee and others 1993, WMO SPI guide): SPI-12 is below 0 without a break and reaches -1; it ends when SPI-12 is 0 or more. An event counts if it reaches -1 inside the period, and its whole length counts, also months before the period. `longest_event`, `max_severity` and `events` use this definition. `longest_drought` is the longest run of months at -1 or lower, so it is shorter.
 - The drought results are checked against each other before they are saved (for example: no event without a drought month). A contradiction stops the calculation.
-- `SPI12_area_in_drought_*.csv` holds the share of the area with SPI-12 of -1, -1.5 and -2 or lower in every month. The area is the land with at least 100 mm of rain a year.
+- **SPI over other lengths** (`analyze_drought` with `scale` 1, 3, 6, 9, 24 or 48): the method of SPI-12, with a separate gamma fit for each calendar month and 1981-2010 as baseline. The rules below differ from SPI-12:
+  - *Dry season (below 12 months):* a calendar month has no value where the mean total of its months is below 25 mm for 3 months (8 mm for 1, 50 mm for 6, 75 mm for 9; the same rule as 100 mm for 12), or where more than 10 % of the baseline totals have no rain. There a few millimetres would decide between drought and wetness. A dry season ends a drought event, and shares of months count the other months only.
+  - *Limits:* values are limited to -3 to 3. Without this, the first rainless month in the record would get -8.2. SPI-12 is not limited, so that it equals earlier results.
+  - *Few values:* SPI-24 and SPI-48 rest on 26 to 29 overlapping totals for each calendar month, so long droughts are few and their number says little.
+  - `month` also saves the SPI at the end of that month in every year (`SPI3_September_*.nc`), for maps of single years. Reports use SPI-12 only.
+- `SPI*_area_in_drought_*.csv` holds the share of the area with SPI of -1, -1.5 and -2 or lower in every month, and in `pct_area_with_value` how much of the area has a value then. The area is the land with at least 100 mm of rain a year and without a dry season in that month.
 - SPI-12 below -3 can not be graded with 30 baseline years; the map of the lowest value stops there.
 - **Rainy-season dry spells** use fixed months for each region, listed in `climate/rainy_season.py`. Results jump at the region borders, because the months change there. All of the Central African Republic uses June-September: in its south March-May holds only a quarter of the annual rain. Cells need 75 mm in the season and at least an even share of the annual rain (60 % of it for the second season). Spells are cut at the first and last day of the season.
 - Drought months: the baseline has 349 months, because the first 12-month total ends in December 1981.
@@ -53,6 +58,7 @@ Run from this folder, in PowerShell:
     .venv\Scripts\python -m pytest tests\test_report.py            # the reports only
     .venv\Scripts\python tests\audit_points.py                  # independent recalculation at 11 places
     .venv\Scripts\python tests\audit_drought.py                 # the same for drought events and dry spells, at 11 places
+    .venv\Scripts\python tests\audit_spi.py                   # the SPI over 1 to 48 months, at 8 places
     .venv\Scripts\python tests\audit_report.py REPORT_ID         # headline rainfall numbers of a report, with separate code
     .venv\Scripts\python tests\audit_temperature.py             # the same for temperature and SPEI-12, at 9 places
     .venv\Scripts\python tests\audit_tmean.py                   # the same for ERA5 mean temperature, and against AgERA5

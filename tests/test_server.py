@@ -74,6 +74,9 @@ def test_server(env):
         e = __import__("pandas").read_csv(d["area_in_drought"]["monthly_file"], index_col=0); last = d["area_in_drought"]["latest_month"]
         assert len(e) == 35 * 12 and e.index[-1] == last["month"] == "2015-12" and last["pct_area_le_1"] == pytest.approx(e.iloc[-1]["pct_area_le_1"], abs=.06)
         assert d["area_in_drought"]["largest"]["pct_area_le_1"] == pytest.approx(e.loc["2006-01":, "pct_area_le_1"].max(), abs=.06)
+        q = await job("analyze_drought", region="LSO", start_year=2006, scale=3, month=2); assert q["index"] == "SPI-3" and q["one_month"]["months"] == "December-February" and "SPI3_monthly" in q["grid_file"]
+        await call("make_map", path=q["one_month"]["file"], start_year=2010, end_year=2010); await call("make_map", path=q["grid_file"], variable="latest")
+        assert "month" in await call("analyze_drought", ok=False, region="LSO", month=13) and "not a result a report" in await call("generate_report", ok=False, mode="existing", results=[q["one_month"]["file"]])
         z = await job("analyze_rainy_season", region="LSO"); assert list(z["zones"]) == ["Southern Africa"] and z["zones"]["Southern Africa"]["months"] == "Nov-Mar"
         await call("make_map", path=z["grid_file"], variable="longest")
         for f in (v["grid_file"], x["indices"]["TXx"]["file"], x["indices"]["SPI12"]["file"], d["grid_file"], z["grid_file"], z["yearly_file"]):

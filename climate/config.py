@@ -7,7 +7,7 @@ REFERENCE = PROJECT / "data"              # boundaries and country groups
 DATA = Path(os.environ.get("CLIMATE_MCP_DATA", PROJECT / "data"))
 OUTPUTS = Path(os.environ.get("CLIMATE_MCP_OUTPUTS", PROJECT / "outputs"))
 BOUNDARIES = REFERENCE / "boundaries"
-NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high")      # in result files, but without a map style
+NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high", "months_used")      # in result files, but without a map style
 SEASON_MM = 25.0                          # seasonal trends are not tested, nor ratios shown, below this seasonal rainfall
 ARID_MM = 100.0                           # SPI, SPEI and rainfall CV are not shown below this annual rainfall
 
