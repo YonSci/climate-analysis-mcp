@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ r.title }}</title>
+<meta name="description" content="{{ r.subtitle }}">
+<style>{{ css|safe }}</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the report</a>
+<nav class="side" aria-label="Contents"><details open><summary>Contents</summary><ul>
+{% for h in r.contents %}<li class="l{{ h.level }}"><a href="#{{ h.id }}">{{ h.text }}</a></li>
+{% endfor %}</ul></details></nav>
+<main id="main">
+<header class="title">
+<p class="kicker">{{ r.kicker }}</p>
+<h1>{{ r.title }}</h1>
+<p class="subtitle">{{ r.subtitle }}</p>
+<p class="status {{ r.status }}">{{ r.status_text }}</p>
+<dl>{% for k, v in r.facts %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+</header>
+<section class="toc" aria-label="Contents with page numbers"><h2 class="plain">Contents</h2><ul>
+{% for h in r.contents %}<li class="l{{ h.level }}"><a href="#{{ h.id }}"><span>{{ h.text }}</span><i></i><b>{{ pages.get(h.id, '') }}</b></a></li>
+{% endfor %}</ul></section>
+{% for b in r.blocks %}
+{% if b.type == 'heading' %}<h{{ b.level + 1 }} id="{{ b.id }}"{% if b.level == 1 %} class="top"{% endif %}>{{ b.text }}</h{{ b.level + 1 }}>
+{% elif b.type == 'p' %}<p>{{ link(b.text) }}</p>
+{% elif b.type == 'quote' %}<p class="question">{{ b.text }}</p>
+{% elif b.type == 'list' %}<{{ 'ol' if b.ordered else 'ul' }} class="points">{% for i in b['items'] %}<li>{{ link(i.text) }}</li>{% endfor %}</{{ 'ol' if b.ordered else 'ul' }}>
+{% elif b.type == 'box' %}<aside class="box {{ b.kind }}"><h3 class="plain">{{ b.title }}</h3><ul>{% for i in b['items'] %}<li>{{ link(i.text) }}</li>{% endfor %}</ul></aside>
+{% elif b.type == 'table' %}<div class="table{% if b.split %} long{% endif %}" id="table-{{ b.number }}"><p class="caption"><strong>Table {{ b.number }}.</strong> {{ link(b.caption) }}</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Table {{ b.number }}"><table class="{% if b.columns|length > 8 %}dense{% endif %}"><colgroup>{% for w in b.widths %}<col style="width:{{ (w / 1.7)|round(1) }}%">{% endfor %}</colgroup><thead><tr>{% for c in b.columns %}<th scope="col" class="{{ b.align[loop.index0] }}">{{ c }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in b.rows %}<tr>{% for c in row %}{% if loop.first %}<th scope="row">{{ link(c) }}</th>{% else %}<td class="{{ b.align[loop.index0] }}">{{ link(c) }}</td>{% endif %}{% endfor %}</tr>
+{% endfor %}</tbody></table></div><p class="note">{{ link(b.notes) }}</p></div>
+{% elif b.type == 'figure' %}<figure id="figure-{{ b.number }}"><img src="{{ image(b) }}" alt="{{ b.alt }}" style="width:{{ b.files.width_mm }}mm">
+<figcaption><strong>Figure {{ b.number }}.</strong> {{ link(b.caption) }} <span class="credit">{{ b.credit_text }}</span></figcaption></figure>
+{% elif b.type == 'refs' %}<ol class="refs">{% for i in b['items'] %}<li id="ref-{{ i.n }}">{{ i.text }}{% if i.doi %} <a href="https://doi.org/{{ i.doi }}">https://doi.org/{{ i.doi }}</a>{% endif %}</li>{% endfor %}</ol>
+{% endif %}{% endfor %}
+<footer class="end"><p>{{ r.footer }}</p></footer>
+</main>
+</body>
+</html>

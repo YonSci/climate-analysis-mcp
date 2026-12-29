@@ -1,0 +1,152 @@
+# ECA country groupings (ECAStats snapshot classifications) - the
+# many-to-many country/group structure behind the Act & Report audience
+# selector. One country belongs to many groups; membership is stored as
+# ISO3 lists, never boolean columns. Declared counts are contract-tested
+# against the member lists, as are the documented identities (LDC =
+# Oil-LDC + Non-Oil-LDC; Africa = Oil + Non-Oil; SSA = Africa minus the
+# North-Africa SRO; SIDS = small islands + GNB; the five SROs partition
+# the 54-country universe). Snapshot caveats (EAC 7, ECOWAS 15, the LDC
+# list) are carried as notes and shown, never silently updated.
+# NOTE: the groupings cover the ECA 54-country universe; the platform's
+# 55th reference unit (ESH, a Non-Self-Governing Territory) belongs to
+# no ECA grouping.
+
+categories:
+  - id: sro
+    name: ECA Subregional Offices (SROs)
+    groups:
+      - id: sro_central
+        name: "Central Africa (SRO-CA)"
+        count: 7
+        members: [CMR, CAF, TCD, COG, GNQ, GAB, STP]
+      - id: sro_eastern
+        name: "Eastern Africa (SRO-EA)"
+        count: 14
+        members: [BDI, COM, COD, DJI, ERI, ETH, KEN, MDG, RWA, SYC, SOM, SSD, UGA, TZA]
+      - id: sro_north
+        name: "North Africa (SRO-NA)"
+        count: 7
+        members: [DZA, EGY, LBY, MRT, MAR, SDN, TUN]
+      - id: sro_southern
+        name: "Southern Africa (SRO-SA)"
+        count: 11
+        members: [AGO, BWA, SWZ, LSO, MWI, MUS, MOZ, NAM, ZAF, ZMB, ZWE]
+      - id: sro_west
+        name: "West Africa (SRO-WA)"
+        count: 15
+        members: [BEN, BFA, CPV, CIV, GMB, GHA, GIN, GNB, LBR, MLI, NER, NGA, SEN, SLE, TGO]
+  - id: rec
+    name: Regional Economic Communities
+    groups:
+      - id: amu
+        name: "AMU - Arab Maghreb Union"
+        count: 5
+        members: [DZA, LBY, MRT, MAR, TUN]
+      - id: cen_sad
+        name: "CEN-SAD - Community of Sahel-Saharan States"
+        count: 24
+        members: [BEN, BFA, CAF, TCD, COM, CIV, DJI, EGY, ERI, GMB, GHA, GNB, LBY, MLI, MRT, MAR, NER, NGA, SEN, SLE, SOM, SDN, TGO, TUN]
+      - id: comesa
+        name: "COMESA - Common Market for Eastern and Southern Africa"
+        count: 21
+        members: [BDI, COM, COD, DJI, EGY, ERI, SWZ, ETH, KEN, LBY, MDG, MWI, MUS, RWA, SYC, SOM, SDN, TUN, UGA, ZMB, ZWE]
+      - id: eac
+        name: "EAC - East African Community"
+        count: 7
+        note: "ECAStats snapshot classification: Somalia joined the EAC after this seven-country classification - the current EAC has eight members, but the ECAStats grouping remains EAC (7)."
+        members: [BDI, COD, KEN, RWA, SSD, UGA, TZA]
+      - id: eccas
+        name: "ECCAS - Economic Community of Central African States"
+        count: 11
+        members: [AGO, BDI, CMR, CAF, TCD, COG, COD, GNQ, GAB, RWA, STP]
+      - id: ecowas
+        name: "ECOWAS - Economic Community of West African States"
+        count: 15
+        note: "ECAStats snapshot classification: the 15-country count predates the withdrawals of Burkina Faso, Mali and Niger from ECOWAS."
+        members: [BEN, BFA, CPV, CIV, GMB, GHA, GIN, GNB, LBR, MLI, NER, NGA, SEN, SLE, TGO]
+      - id: igad
+        name: "IGAD - Intergovernmental Authority on Development"
+        count: 8
+        members: [DJI, ERI, ETH, KEN, SOM, SSD, SDN, UGA]
+      - id: sadc
+        name: "SADC - Southern African Development Community"
+        count: 16
+        members: [AGO, BWA, COM, COD, SWZ, LSO, MDG, MWI, MUS, MOZ, NAM, SYC, ZAF, TZA, ZMB, ZWE]
+  - id: ecastats
+    name: Other ECAStats groupings
+    groups:
+      - id: africa
+        name: "Africa"
+        count: 54
+        note: "The 54-country universe displayed by ECAStats."
+        members: [DZA, AGO, BEN, BWA, BFA, BDI, CPV, CMR, CAF, TCD, COM, COG, CIV, COD, DJI, EGY, GNQ, ERI, SWZ, ETH, GAB, GMB, GHA, GIN, GNB, KEN, LSO, LBR, LBY, MDG, MWI, MLI, MRT, MUS, MAR, MOZ, NAM, NER, NGA, RWA, STP, SEN, SYC, SLE, SOM, ZAF, SSD, SDN, TGO, TUN, UGA, TZA, ZMB, ZWE]
+      - id: b5
+        name: "B5 - Big Five economies"
+        count: 5
+        members: [DZA, EGY, ETH, NGA, ZAF]
+      - id: eca_focus
+        name: "ECA countries of focus"
+        count: 22
+        members: [BFA, CMR, TCD, COG, CIV, COD, EGY, ERI, ETH, GHA, GIN, KEN, LBR, MWI, MRT, NAM, RWA, SYC, ZAF, SDN, ZMB, ZWE]
+      - id: island_economies
+        name: "Island economies"
+        count: 6
+        note: "Not identical to SIDS: Madagascar is included here, while Guinea-Bissau appears in the African SIDS grouping."
+        members: [CPV, COM, MDG, MUS, STP, SYC]
+      - id: landlocked
+        name: "Land-locked countries"
+        count: 16
+        members: [BWA, BFA, BDI, CAF, TCD, SWZ, ETH, LSO, MWI, MLI, NER, RWA, SSD, UGA, ZMB, ZWE]
+      - id: landlocked_ldc
+        name: "Land-locked LDCs"
+        count: 13
+        members: [BFA, BDI, CAF, TCD, ETH, LSO, MWI, MLI, NER, RWA, SSD, UGA, ZMB]
+      - id: ldc
+        name: "Least Developed Countries"
+        count: 33
+        note: "ECAStats 33-country LDC classification snapshot, not today's post-graduation list."
+        members: [AGO, BEN, BFA, BDI, CAF, TCD, COM, COD, DJI, ERI, ETH, GMB, GIN, GNB, LSO, LBR, MDG, MWI, MLI, MRT, MOZ, NER, RWA, STP, SEN, SLE, SOM, SSD, SDN, TZA, TGO, UGA, ZMB]
+      - id: mineral_rich
+        name: "Mineral-rich countries"
+        count: 26
+        members: [DZA, BEN, BWA, BFA, CAF, COD, DJI, GNQ, ERI, GIN, LSO, LBR, MDG, MLI, MRT, MOZ, NAM, NER, RWA, SLE, ZAF, SDN, TZA, TGO, ZMB, ZWE]
+      - id: oil_producing
+        name: "Oil producing economies"
+        count: 17
+        note: "ECA's statistical oil/non-oil classification, not a simple any-petroleum definition. 54 = 17 oil-producing + 37 non-oil-producing."
+        members: [DZA, AGO, CMR, TCD, COG, CIV, COD, EGY, GNQ, GAB, GHA, LBY, NER, NGA, SSD, SDN, TUN]
+      - id: oil_ldc
+        name: "Oil LDCs"
+        count: 6
+        note: "33 LDCs = 6 Oil LDCs + 27 Non-Oil LDCs."
+        members: [AGO, TCD, COD, NER, SSD, SDN]
+      - id: non_oil_ldc
+        name: "Non-Oil LDCs"
+        count: 27
+        members: [BEN, BFA, BDI, CAF, COM, DJI, ERI, ETH, GMB, GIN, GNB, LSO, LBR, MDG, MWI, MLI, MRT, MOZ, RWA, STP, SEN, SLE, SOM, TZA, TGO, UGA, ZMB]
+      - id: non_oil_producing
+        name: "Non-Oil Producing"
+        count: 37
+        members: [BEN, BWA, BFA, BDI, CPV, CAF, COM, DJI, ERI, SWZ, ETH, GMB, GIN, GNB, KEN, LSO, LBR, MDG, MWI, MLI, MRT, MUS, MAR, MOZ, NAM, RWA, STP, SEN, SYC, SLE, SOM, ZAF, TGO, UGA, TZA, ZMB, ZWE]
+      - id: sahel
+        name: "Sahel"
+        count: 10
+        members: [BFA, CMR, TCD, GMB, GIN, MLI, MRT, NER, NGA, SEN]
+      - id: sids
+        name: "SIDS - Small Island Developing States"
+        count: 6
+        members: [CPV, COM, GNB, MUS, STP, SYC]
+      - id: small_island
+        name: "Small Island states"
+        count: 5
+        note: "Differs from SIDS (6) by Guinea-Bissau: an African SIDS but not geographically an island state."
+        members: [CPV, COM, MUS, STP, SYC]
+      - id: sacu
+        name: "Southern Africa Customs Union"
+        count: 5
+        members: [BWA, SWZ, LSO, NAM, ZAF]
+      - id: ssa
+        name: "Sub-Saharan Africa"
+        count: 47
+        note: "The 54 African countries minus the seven North-Africa SRO countries."
+        members: [AGO, BEN, BWA, BFA, BDI, CPV, CMR, CAF, TCD, COM, COG, CIV, COD, DJI, GNQ, ERI, SWZ, ETH, GAB, GMB, GHA, GIN, GNB, KEN, LSO, LBR, MDG, MWI, MLI, MUS, MOZ, NAM, NER, NGA, RWA, STP, SEN, SYC, SLE, SOM, ZAF, SSD, TGO, UGA, TZA, ZMB, ZWE]

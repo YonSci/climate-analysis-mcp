@@ -1,0 +1,179 @@
+"""Long work runs in a separate process, so it outlives a tool-call timeout and the host itself."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import uuid
+
+from .config import OUTPUTS, PROJECT
+
+JOBS = OUTPUTS / "jobs"
+STALE = 90      # seconds without a heartbeat
+
+
+class _Lock:
+    """Only one process at a time may register a job, so two calls can not start conflicting work."""
+    def __enter__(self):
+        self.f = JOBS / ".lock"
+        for _ in range(200):
+            try:
+                os.close(os.open(self.f, os.O_CREAT | os.O_EXCL))
+                return self
+            except (FileExistsError, PermissionError):
+                try:
+                    if time.time() - self.f.stat().st_mtime > 30:       # left behind by a stopped process
+                        self.f.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                time.sleep(0.05)
+        raise RuntimeError("Another job is being registered; try again.")
+
+    def __exit__(self, *a):
+        self.f.unlink(missing_ok=True)
+
+
+def _write(j):
+    f = JOBS / f"{j['id']}.json"
+    tmp = f.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(j, indent=1), encoding="utf-8")
+    for _ in range(20):                 # Windows refuses to replace a file that is being read
+        try:
+            os.replace(tmp, f)
+            return True
+        except PermissionError:
+            time.sleep(0.05)
+    tmp.unlink(missing_ok=True)         # the next heartbeat writes it again
+    return False
+
+
+def _read(job_id) -> dict:
+    if not job_id.isalnum() or not (JOBS / f"{job_id}.json").exists():
+        raise ValueError(f"Unknown job {job_id!r}. Call job_status without an id to list the jobs.")
+    for _ in range(20):
+        try:
+            j = json.loads((JOBS / f"{job_id}.json").read_text(encoding="utf-8"))
+            break
+        except (PermissionError, ValueError):
+            time.sleep(0.05)
+    else:
+        raise RuntimeError(f"The status file of job {job_id} can not be read just now; try again.")
+    if j["state"] == "running" and time.time() - j["updated"] > STALE:
+        j["state"] = "stopped"
+        j["error"] = "The process ended unexpectedly. Start the same request again to resume."
+    return j
+
+
+def start(kind: str, args: dict) -> dict:
+    JOBS.mkdir(parents=True, exist_ok=True)
+    with _Lock():
+        return _start(kind, args)
+
+
+def cancel(job_id: str) -> dict:
+    """Stop a running job and its worker processes. Finished years and results stay on disk."""
+    j = _read(job_id)
+    if j["state"] != "running" or not j.get("pid"):
+        raise ValueError(f"Job {job_id} is not running (state: {j['state']}).")
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(j["pid"]), "/T", "/F"], capture_output=True)
+    else:
+        os.killpg(os.getpgid(j["pid"]), 15)
+    time.sleep(0.5)
+    j = _read(job_id)
+    if j["state"] == "running":
+        j.update(state="cancelled", updated=time.time())
+        _write(j)
+    return status(job_id)
+
+
+def _start(kind: str, args: dict) -> dict:
+    lane = kind if kind == "download" else "compute"     # one heavy calculation at a time: memory is limited
+    for f in JOBS.glob("*.json"):
+        j = _read(f.stem)
+        if j["state"] == "running" and j["lane"] == lane:
+            if j["kind"] == kind and j["args"] == args:
+                return status(j["id"])
+            if lane == "compute" or j["args"].get("dataset") == args.get("dataset"):
+                raise ValueError(f"Job {j['id']} ({j['kind']} {j['args']}) is still running; wait for it to finish.")
+    j = {"id": uuid.uuid4().hex[:10], "kind": kind, "lane": lane, "args": args, "state": "running", "done": 0, "total": None,
+         "started": time.time(), "updated": time.time()}
+    _write(j)
+    flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    with open(JOBS / f"{j['id']}.log", "wb") as log:
+        try:
+            subprocess.Popen([sys.executable, "-m", "climate.jobs", j["id"]], cwd=PROJECT, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **flags)
+        except OSError as e:
+            j.update(state="failed", error=f"The job could not be started: {e}")
+            _write(j)
+    return status(j["id"])
+
+
+def status(job_id: str | None = None) -> dict:
+    if not job_id:
+        files = sorted(JOBS.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:10] if JOBS.exists() else []
+        return {"jobs": [{k: v for k, v in status(f.stem).items() if k != "result"} for f in files]}
+    j = _read(job_id)
+    out = {"job_id": j["id"], "kind": j["kind"], "args": j["args"], "state": j["state"],
+           "minutes": round((j["updated"] - j["started"]) / 60, 1)}
+    if j["total"]:
+        out["progress"] = f"{j['done']} of {j['total']}"
+    if j.get("stage") and j["state"] == "running":
+        out["stage"] = j["stage"]
+    return out | {k: j[k] for k in ("result", "error") if k in j}
+
+
+def _run(job_id):
+    from . import analysis, download
+    j = _read(job_id)
+    j["pid"] = os.getpid()
+    lock, stop = threading.Lock(), threading.Event()
+
+    def beat(**kw):
+        with lock:
+            j.update(kw, updated=time.time())
+            return _write(j)
+
+    def pulse():
+        while not stop.wait(15):
+            beat()
+
+    threading.Thread(target=pulse, daemon=True).start()
+    a = dict(j["args"])
+    try:
+        progress = lambda n, total: beat(done=n, total=total)
+        if j["kind"] == "download":
+            files = download.download(a["dataset"], a["start_year"], a["end_year"], progress)
+            res = {"files": len(files), "size_mb": round(sum(f.stat().st_size for f in files) / 1e6), "folders": sorted({str(f.parent) for f in files}),
+                   "first": files[0].name, "last": files[-1].name, "next": "Run check_data on these years."}
+            if part := {n: p for n in analysis.DATASETS[a["dataset"]] if (p := analysis.part_years(n))}:
+                res["part_years"] = part
+        elif j["kind"] == "compute_index":
+            res = analysis.compute_index(progress=progress, **a)
+        elif j["kind"] == "analyze_drought":
+            res = analysis.analyze_drought(progress=progress, **a)
+        elif j["kind"] == "analyze_rainy_season":
+            res = analysis.analyze_rainy_season(progress=progress, **a)
+        elif j["kind"] == "generate_report":
+            from .report import engine
+            res = engine.generate(a, lambda text: beat(stage=text))
+        else:
+            res = analysis.analyze(progress=progress, **a)
+        stop.set()
+        for _ in range(10):
+            if beat(state="finished", result=res):
+                break
+    except BaseException as e:
+        stop.set()
+        traceback.print_exc()
+        beat(state="failed", error=f"{type(e).__name__}: {e}"[:600])
+
+
+if __name__ == "__main__":
+    import logging
+    logging.basicConfig(level=logging.INFO)
+    _run(sys.argv[1])

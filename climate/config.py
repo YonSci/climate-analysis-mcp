@@ -1,0 +1,67 @@
+"""Project settings. Paths are absolute because an MCP host starts the server from its own folder."""
+import os
+from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parent.parent
+REFERENCE = PROJECT / "data"              # boundaries and country groups
+DATA = Path(os.environ.get("CLIMATE_MCP_DATA", PROJECT / "data"))
+OUTPUTS = Path(os.environ.get("CLIMATE_MCP_OUTPUTS", PROJECT / "outputs"))
+BOUNDARIES = REFERENCE / "boundaries"
+SEASON_MM = 25.0                          # seasonal trends are not tested, nor ratios shown, below this seasonal rainfall
+ARID_MM = 100.0                           # SPI, SPEI and rainfall CV are not shown below this annual rainfall
+
+BASELINE = ("1981-01-01", "2010-12-31")   # calibration and percentile baseline
+RES = 0.25                                # degrees, CHIRPS v3 p25 grid
+UNITS = {"pr": "mm/day", "tasmax": "degC", "tasmin": "degC", "tas": "degC"}
+MONTHLY = ("tas",)                         # variables stored as monthly means; the others are daily
+
+SEASONS = {"MAM": (3, 4, 5), "JJAS": (6, 7, 8, 9), "OND": (10, 11, 12), "DJF": (12, 1, 2),
+           "FMAM": (2, 3, 4, 5), "ONDJ": (10, 11, 12, 1)}        # Belg and Bega seasons of Ethiopia
+
+
+def previous_year_months(season: str) -> list[int]:
+    """Months of a season that fall in the year before its label: December for DJF, October-December for ONDJ."""
+    m = SEASONS[season]
+    return [x for x in m if x > m[-1]]
+
+
+DISCLAIMER = ("The boundaries and names shown and the designations used on this map do not imply "
+              "official endorsement or acceptance by the United Nations.")
+
+# Africa including Cabo Verde, Mauritius and Seychelles: north, west, south, east (CDS order)
+AFRICA = (38.0, -26.0, -36.0, 58.0)
+TMIN_ABOVE_PCT = 0.01  # a year passes when Tmin is above Tmax in fewer than this share (%) of its land values
+MIN_FREE_GB = 5.0      # downloads stop before the disk gets fuller than this
+
+
+def grid():
+    """Cell-centre latitudes (ascending) and longitudes of the CHIRPS 0.25 degree grid over Africa."""
+    import numpy as np
+    n, w, s, e = AFRICA
+    return (np.arange(round((n - s) / RES)) * RES + s + RES / 2, np.arange(round((e - w) / RES)) * RES + w + RES / 2)
+
+
+def year_file(name: str, year: int) -> Path:
+    """Yearly Africa file; name is 'pr' (CHIRPS), 'tasmax' or 'tasmin' (AgERA5), or 'tas' (ERA5 monthly means)."""
+    return year_dir(name) / f"{name}_{year}.nc"
+
+
+def year_dir(name: str) -> Path:
+    return DATA / "africa" / {"pr": "pr", "tas": "era5_monthly"}.get(name, f"agera5/{name}")
+
+
+def current_file(name: str, year: int) -> Path:
+    """The finished months of a year that is not complete yet. Kept apart, so the analyses only ever see complete years."""
+    return DATA / "africa" / "current" / f"{name}_{year}.nc"
+
+
+def times(name: str, year: int, months: int = 12):
+    """The time steps of a complete yearly file, or of its first months: every day, or the first day of every month."""
+    import pandas as pd
+    t = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="MS" if name in MONTHLY else "D")
+    return t[t.month <= months]
+
+
+def era5_file(name: str, year: int) -> Path:
+    """ERA5 daily statistics: kept apart as a fallback and for comparison, not used by the analysis."""
+    return DATA / "africa" / name / f"{name}_{year}.nc"

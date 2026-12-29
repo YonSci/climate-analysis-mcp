@@ -1,0 +1,58 @@
+# Methods
+
+Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ERA5 monthly mean temperature, 0.25 degree, 1981 onwards, baseline 1981-2010. The calculations come from earlier district notebooks for Ghana and Zambia, called "the notebooks" here; they are not in this repository.
+
+- Without an end year, analyses run to the last year on disk, and downloads to the last calendar year.
+- With the present year as end year, a download also gets its finished months, into `data/africa/current/`. `check_data` covers them; the analyses use complete years only. The single CHIRPS days stay in `data/raw/` until the year is complete, so later downloads fetch only new days.
+- Ghana and Zambia results differ from the earlier district maps: those used CHIRPS v2. Temperature is AgERA5 in both.
+- AgERA5 (0.1 degree) is area-averaged to the CHIRPS grid; 33 coastal and island cells have rainfall but no temperature.
+- **Mean temperature** (`tmean`) comes from the ERA5 monthly means: the mean of all hours, in UTC months. It is not (Tmax + Tmin) / 2, and it is for means, changes and trends only, because daily indices need daily data. Months count by their number of days.
+- ERA5 is interpolated from its 0.25 degree points to the CHIRPS cells, without a height correction. Coastal cells include some sea air. Use AgERA5 for Tmax and Tmin.
+- A year of ERA5 is saved only when it is final; preliminary months (ERA5T) are refused until about three months later.
+- `climate.download era5` fetches ERA5 daily statistics to a separate folder; the analysis does not use them.
+- CHIRPS daily values are 5-day totals split with ERA5 timing, so CDD, Rx5day and R95pTOT are less certain than totals.
+- **Early CHIRPS years:** satellite data are missing in all of 1981 and about half of 1982 and 1984, and ERA5 rainfall is used instead (CHIRPS v3 fill maps). Repeat important trends with `trend_start=1985`.
+- **Central Africa:** the number of gauges in CHIRPS fell from about 147 to 7 a month in 5S-5N, 15-30E between 1981 and 2024. GPCC shows about half of the CHIRPS drying there; see [validation.md](validation.md).
+- `CDD` has no value for the first year of the data, because a dry spell that began before the record would be cut short.
+- `CDD` continues dry spells across 31 December (365 = a full year or longer; the length is capped, because longer spells would depend on how long the record is). `CDDcal` splits them there, as the district notebooks do.
+- `R95pTOT` (%) and `R95p` (mm) need at least 100 wet days in 1981-2010.
+- Every NetCDF result states its data source and version, input years, the dates the input files were written, settings, tool and library versions, and when it was made. The `_series.csv` files have the same name as the NetCDF file they belong to.
+- Index files also carry a signature of input files, method and settings, and are calculated again when any of them changes. The other results are calculated at every request.
+- DJF, ONDJ and July-June years start in 1982, so their baseline has 29 years (1982-2010). Results state the years used.
+- Annual rainfall in the variability results is scaled to 365.25 days, as in the notebooks; `PRCPTOT` is a plain sum.
+- Regions: Africa, countries, country groups, or `bbox:south,west,north,east`.
+- Rainfall CV and standard deviation are for 1981-2010; trends are for all years.
+- Trend significance: Mann-Kendall test with the Hamed-Rao correction, then Benjamini-Hochberg with a 10 % false discovery rate for each map, over cells with at least 100 mm a year and 25 mm in the season. All significant lags of the rank autocorrelation are used, and ties are taken into account. The correction may only widen the variance: the standard version gives too many false alarms (8.7 % instead of 5 % in simulated series without a trend).
+- Change in CV: permutation test of yearly values divided by the mean of their period, so that the different period lengths do not matter.
+- The selected seasons overlap (December is in DJF and OND) and do not add up to the year. `FMAM`, `JJAS` and `ONDJ` are the seasons of Ethiopia. DJF and ONDJ are labelled by their January.
+- **Drought event** (McKee and others 1993, WMO SPI guide): SPI-12 is below 0 without a break and reaches -1; it ends when SPI-12 is 0 or more. An event counts if it reaches -1 inside the period, and its whole length counts, also months before the period. `longest_event`, `max_severity` and `events` use this definition. `longest_drought` is the longest run of months at -1 or lower, so it is shorter.
+- The drought results are checked against each other before they are saved (for example: no event without a drought month). A contradiction stops the calculation.
+- SPI-12 below -3 can not be graded with 30 baseline years; the map of the lowest value stops there.
+- **Rainy-season dry spells** use fixed months for each region, listed in `climate/rainy_season.py`. Results jump at the region borders, because the months change there. All of the Central African Republic uses June-September: in its south March-May holds only a quarter of the annual rain. Cells need 75 mm in the season and at least an even share of the annual rain (60 % of it for the second season). Spells are cut at the first and last day of the season.
+- Drought months: the baseline has 349 months, because the first 12-month total ends in December 1981.
+- SPI-12 uses 12-month totals and a gamma distribution that starts at zero. The notebooks use means of monthly means and also fit a lower limit, which gives impossible values (-8.2) in some cells.
+- **SPEI-12** is January-December rainfall minus Hargreaves evapotranspiration, with a log-logistic distribution fitted by L-moments (Vicente-Serrano and others 2010). Values are limited to -3 to 3. The notebooks use a maximum-likelihood fit with the same lower-limit fault as their SPI.
+- **Tmin above Tmax** occurs in AgERA5 itself (6,956 land values in 1981-2025, at most 0.0023 % of a year, up to 2.06 degC). A year passes below 0.01 %; `check_data` reports the numbers and the files are not changed. For SPEI these days count as days without a temperature range.
+- `WSDI` compares all years with percentiles of 1981-2010, so years after 2010 get slightly more warm-spell days than the warming alone would give.
+- SPI, SPEI and rainfall CV are not shown where the baseline annual rainfall is below 100 mm.
+- Use `rainfall_year_start=7` for southern Africa.
+- **Publication maps** use the class limits, masks and test results of the standard maps, which stay as they are. To change the look, edit `climate/mapstyle.py` only. A text that does not fit its place is an error; it is never made smaller.
+- Dots on publication maps: one for each block of 4 x 4 cells with at least one significant cell. The standard maps mark every fourth cell in both directions, so a small patch can go unmarked there.
+
+## Commands for checks
+
+Run from this folder, in PowerShell:
+
+    .venv\Scripts\python -m climate.download chirps 1981 2025     # run again to resume; finished years are skipped
+    .venv\Scripts\python -m climate.download agera5 1981 2025
+    .venv\Scripts\python -m climate.download era5_monthly 1981 2025   # one small request
+    .venv\Scripts\python -m pytest tests                          # about 10 minutes
+    .venv\Scripts\python -m pytest tests\test_report.py            # the reports only
+    .venv\Scripts\python tests\audit_points.py                  # independent recalculation at 11 places
+    .venv\Scripts\python tests\audit_drought.py                 # the same for drought events and dry spells, at 11 places
+    .venv\Scripts\python tests\audit_report.py REPORT_ID         # headline rainfall numbers of a report, with separate code
+    .venv\Scripts\python tests\audit_temperature.py             # the same for temperature and SPEI-12, at 9 places
+    .venv\Scripts\python tests\audit_tmean.py                   # the same for ERA5 mean temperature, and against AgERA5
+    .venv\Scripts\python tests\compare_gpcc.py                  # CHIRPS against gauge-only GPCC data
+    .venv\Scripts\python tests\compare_gpcc_2025.py             # December 2025 drought against GPCC
+    .venv\Scripts\python tests\validate_notebooks.py Zambia       # compare with the notebook results; needs files that are not here

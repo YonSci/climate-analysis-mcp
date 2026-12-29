@@ -1,0 +1,307 @@
+"""Makes one report: request, evidence, text, figures, three editions, checks, folder.
+
+The folder is built under a temporary name and gets its final name at the end, so a report is either complete or not there.
+Nothing is ever overwritten.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from .. import __version__, captions, names
+from ..config import OUTPUTS
+from . import check, figures, render, stats
+from .evidence import Builder
+from .request import ReportRequest, resolve
+from .story import Story
+
+SCHEMA = "1.0"
+FOLDER = OUTPUTS / "reports"
+STATUS = {"ready_for_review": ("Ready for review. Automatic checks passed; no scientific review has been recorded.", "Not reviewed"),
+          "draft_partial": ("Draft, incomplete. Some requested results or formats are missing or failed a check; see “Coverage and gaps”. No scientific review has been recorded.", "Draft, incomplete")}
+EXACT = re.compile(r"[−+<≥≤]?\d[\d,]*(\.\d+)?$|[−+]?[\d.,]+ to [−+]?[\d.,]+$|n/a$|–$")
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _dump(path: Path, x):
+    path.write_text(json.dumps(x, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def _layout(b: dict):
+    """Alignment and column widths (mm, 170 in all) of a table, the same in every edition."""
+    cols = list(zip(*b["rows"]))
+    b["align"] = ["num" if j and sum(bool(EXACT.match(c)) for c in col) >= 0.6 * len(col) else "" for j, col in enumerate(cols)]
+    need = []
+    for j, col in enumerate(cols):
+        word = max(len(w) for c in (b["columns"][j], *col) for w in re.split(r"[ ]", c)) * 1.0
+        full = max(len(c) for c in col)
+        after = 2.5 if j and b["align"][j - 1] == "num" and b["align"][j] != "num" else 0
+        need.append(after + (max(word, full) + 1.5) if b["align"][j] == "num" else max(word + 1, min(full, 60) * (0.75 if full > 14 else 1.0)))
+    # a column is never narrower than its longest word, so that Word does not break inside one; short names stay on one line where there is room
+    def least_width(j, whole):
+        gap = 2 + (2 if j and b["align"][j - 1] == "num" and b["align"][j] != "num" else 0)
+        text = lambda c: len(c) if b["align"][j] == "num" or len(c) <= whole else max(map(len, c.split()), default=0)
+        return gap + max([1.75 * len(w) for w in b["columns"][j].split()] + [1.6 * text(c) for c in cols[j]])
+    least, whole = ([least_width(j, n) for j in range(len(cols))] for n in (0, 17))
+    room, lack = max(0.0, 170 - sum(least)), sum(whole) - sum(least)
+    least = [m + (n - m) * min(1.0, room / lack if lack else 0.0) for m, n in zip(least, whole)]
+    free, share = max(0.0, 170 - sum(least)), [max(0.0, 170 * n / sum(need) - m) for n, m in zip(need, least)]
+    wide = [m + free * s / (sum(share) or 1) for m, s in zip(least, share)]
+    b["widths"] = [round(170 * w / sum(wide), 1) for w in wide]
+    b["split"] = len(b["rows"]) > 14 or "num" not in b["align"]
+
+
+def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
+    span = lambda a: f"{a[0]}–{a[1]}"
+    src = "; ".join(dict.fromkeys(captions.SOURCES[v["source"]]["name"] for v in b.inventory.values()))
+    blocks = []
+    for q in story.blocks:
+        q = dict(q)
+        if q["type"] == "figure":
+            q["credit_text"] = q["credit"]["data"] + (" " + q["credit"]["map"] if q["draw"]["kind"] == "maps" else "")
+        if q["type"] == "table":
+            _layout(q)
+        blocks.append(q)
+    r = {"schema_version": SCHEMA, "kicker": "Climate assessment" if scope["profile"] != "brief" else "Climate brief", "title": scope["title"],
+         "subtitle": f"{scope['region_name']}, {span(scope['trend_period'])}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
+         "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], ["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])],
+                   ["Data", src], ["Data until", f"31 December {scope['trend_period'][1]}"], ["Prepared", made], ["Prepared by", f"Africa climate tools {__version__} (automated)"]],
+         "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language")},
+         "footer": f"Africa climate tools {__version__}, {made}.", "blocks": blocks}
+    r["contents"] = [{"id": q["id"], "level": q["level"], "text": q["text"]} for q in blocks if q["type"] == "heading"]
+    return r
+
+
+def _maps_match(story, b) -> list[dict]:
+    """Every map panel must show the region, season and quantity its title names."""
+    import xarray as xr
+    bad, n = [], 0
+    for q in story.blocks:
+        for key, variable, _ in q["draw"].get("panels", []) if q["type"] == "figure" else []:
+            n += 1
+            with xr.open_dataset(b.maps[key]) as f:
+                a, ok = f.attrs, variable in f
+            if "." in key and (a.get("variable"), a.get("season")) != tuple(key.split(".")) or not ok:
+                bad.append(f"Figure {q['number']}: {key} {variable}")
+    return [check.rule("evidence", "Map panels", not bad, "every map file holds the quantity and season in its title", f"{n} panels, {len(bad)} wrong: {bad}")]
+
+
+def _editions(r, folder: Path, formats, note, stem: str = "report") -> tuple[dict, list]:
+    """Writes the editions. A renderer that fails does not stop the others."""
+    made, checks = {}, []
+
+    def one(name, fn):
+        note(f"making {name}")
+        try:
+            fn()
+            made[name] = folder / f"{stem}.{name}"
+        except Exception as e:
+            (folder / f"{stem}.{name}").unlink(missing_ok=True)
+            checks.append(check.rule("rendering", f"Making {name}", False, "the file is made", f"{type(e).__name__}: {e}", [name], action="The other formats are not affected."))
+    if "html" in formats:
+        one("html", lambda: (folder / f"{stem}.html").write_text(render.html_page(r, folder), encoding="utf-8"))
+    if "pdf" in formats:
+        one("pdf", lambda: render.pdf(r, folder, folder / f"{stem}.pdf"))
+    if "docx" in formats:
+        one("docx", lambda: render.docx(r, folder, folder / f"{stem}.docx"))
+        proof = folder / "audit" / "word_proof.pdf"
+        if "docx" in made and render.word_available():
+            try:
+                note("checking the Word file in Word")
+                render.word_proof(folder / f"{stem}.docx", proof)
+                render.docx(r, folder, folder / f"{stem}.docx", render.heading_pages(proof, r["contents"]))     # now with page numbers in the contents
+                render.word_proof(folder / f"{stem}.docx", proof)
+                checks += check.pdf_file(proof, r, "docx")
+                checks += [{**c, "rule": "Same content: docx as printed by Word"} for c in check.editions(r, {"pdf": proof})]
+            except Exception as e:
+                checks.append(check.rule("rendering", "Word document printed by Word", False, "Word opens and prints the file", f"{type(e).__name__}: {e}", ["docx"], "warning"))
+        elif "docx" in made:
+            checks.append({**check.rule("rendering", "Word document printed by Word", True, "Word opens and prints the file", "Word is not installed here", ["docx"], "info"), "status": "not_checked"})
+    note("comparing the editions")
+    checks += check.editions(r, made)
+    for name, path in made.items():
+        checks += {"html": check.html_file, "pdf": check.pdf_file, "docx": check.docx_file}[name](path, r)
+    return made, checks
+
+
+def _summary(checks) -> dict:
+    out = {}
+    for g in ("scientific_inputs", "evidence", "editions", "rendering"):
+        c = [x["status"] for x in checks if x["group"] == g]
+        out[g] = "not_run" if not c else "failed" if "failed" in c else "passed"
+    return out | {"human_review": "not_done"}
+
+
+def _code_version() -> str:
+    h = hashlib.sha256()
+    for f in sorted(Path(__file__).parent.glob("*.*")):
+        if f.suffix in (".py", ".html", ".css", ".yaml"):
+            h.update(f.name.encode() + f.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def _reserve(root: Path, name: str) -> tuple[str, Path, Path]:
+    """The first free name: NAME, NAME_2, NAME_3 ... The building folder holds the name while the report is made."""
+    n = 1
+    while True:
+        rid = name if n == 1 else f"{name}_{n}"
+        work, final = root / f".building_{rid}", root / rid
+        try:
+            work.mkdir()
+            if not final.exists():
+                return rid, work, final
+            work.rmdir()
+        except FileExistsError:
+            pass
+        n += 1
+
+
+def _edition_files(folder: Path) -> dict:
+    """The HTML, PDF and Word file, as listed in the manifest. Reports made before version 1.9 are called report.*"""
+    m = json.loads((folder / "audit" / "manifest.json").read_text(encoding="utf-8"))
+    return {n.rsplit(".", 1)[1]: folder / n for n in m.get("files", {}) if "/" not in n and n.endswith((".html", ".pdf", ".docx")) and (folder / n).is_file()}
+
+
+def generate(request: ReportRequest | dict, progress=None, root: Path | None = None) -> dict:
+    """Makes the report and returns a short answer with paths, findings, gaps and the state."""
+    from importlib.metadata import version
+    note = progress or (lambda text: None)
+    req = request if isinstance(request, ReportRequest) else ReportRequest(**request)
+    scope = resolve(req)
+    root = Path(root or FOLDER)
+    now = datetime.now()
+    root.mkdir(parents=True, exist_ok=True)
+    for old in root.glob(".building_*"):                # left by a cancelled run
+        if now.timestamp() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    rid, work, final = _reserve(root, names.report_name(scope["title"], scope["region_name"]))
+    (work / figures.FOLDER).mkdir()
+    (work / "audit").mkdir()
+    try:
+        b = Builder(scope, note)
+        ev = b.build()
+        checks = list(ev.checks)
+        base = {"report_id": rid, "schema_version": SCHEMA, "request": json.loads(req.model_dump_json(exclude_none=True)), "resolved": scope}
+        ev.write_csv(work / "statistics.csv")
+        if any(c["status"] == "failed" for c in checks):
+            return _blocked(work, final, base, checks, [c["observed"] for c in checks if c["status"] == "failed"])
+        note("writing the text")
+        story = Story(b)
+        story.write()
+        for q in [q for q in story.blocks if q["type"] == "figure"]:
+            note(f"drawing figure {q['number']}")
+            q["files"] = figures.draw(q, b, work / figures.FOLDER, f"{rid[:10]}_{names.slug(scope['region_name'], 40)}_")
+            if q["files"] is None:
+                raise RuntimeError(f"Figure {q['number']} has no data.")
+        state = "draft_partial" if ev.gaps else "ready_for_review"
+        made = f"{now.day} {now:%B %Y}"
+        claims = {"settings": story.w.cfg, "cited": story.w.cited, "numbers": story.numbers, "claims": story.w.claims, "gaps": ev.gaps}
+        for turn in range(2):
+            r = _record(scope, story, b, state, made)
+            text = check.evidence(r, claims, check.read_statistics(work / "statistics.csv")) + _maps_match(story, b)
+            if any(c["status"] == "failed" for c in text):
+                return _blocked(work, final, base, checks + text, [c["observed"] for c in text if c["status"] == "failed"])
+            files, seen = _editions(r, work, scope["formats"], note, rid)
+            bad = [c for c in seen if c["status"] == "failed" and c["severity"] == "critical"]
+            if not bad or state == "draft_partial":
+                break
+            state = "draft_partial"                     # say so in the editions that can be made
+        checks += text + seen
+        _dump(work / "audit" / "report.json", r)
+        _dump(work / "audit" / "evidence.json", {**claims, "series": ev.series, "withheld": ev.withheld, "detected": b.detected, "family_sizes": b.family, "map_p_limits": getattr(b, "p_limit", {})})
+        validation = {"report_id": rid, "state": state, "summary": _summary(checks), "checks": checks, "gaps": ev.gaps, "withheld": ev.withheld, "review": None}
+        _dump(work / "audit" / "validation.json", validation)
+        _dump(work / "audit" / "request.json", base["request"])
+        _dump(work / "audit" / "manifest.json", {**base, "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "tool_version": __version__, "report_code": _code_version(),
+              "libraries": {p: version(p) for p in ("numpy", "xarray", "scipy", "matplotlib", "jinja2", "python-docx", "pypdf", "pydantic")}, "results_used": ev.files, "inputs": b.inventory,
+              "data_until": f"{scope['trend_period'][1]}-12-31", "command": f".venv\\Scripts\\python -m climate.report make outputs\\reports\\{rid}\\audit\\request.json",
+              "files": {f.relative_to(work).as_posix(): {"sha256": sha(f), "bytes": f.stat().st_size} for f in sorted(work.rglob("*")) if f.is_file()}})
+        _bundle(work, rid)
+        os.replace(work, final)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return answer(final)
+
+
+def _bundle(folder: Path, rid: str):
+    import zipfile
+    files = [f for f in sorted(folder.rglob("*")) if f.is_file()]
+    with zipfile.ZipFile(folder / f"{rid}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            z.write(f, f"{rid}/{f.relative_to(folder).as_posix()}")
+
+
+def _blocked(work, final, base, checks, reasons) -> dict:
+    """No edition is made when a critical check fails; the folder explains why."""
+    _dump(work / "audit" / "validation.json", {"report_id": base["report_id"], "state": "blocked", "summary": _summary(checks), "checks": checks, "reasons": reasons, "gaps": [], "withheld": [], "review": None})
+    _dump(work / "audit" / "manifest.json", {**base, "tool_version": __version__})
+    os.replace(work, final)
+    return {"report_id": base["report_id"], "state": "blocked", "reasons": reasons[:5], "folder": str(final), "note": "No report was made, because a critical check failed. Details: audit/validation.json."}
+
+
+def answer(folder: Path) -> dict:
+    v = json.loads((folder / "audit" / "validation.json").read_text(encoding="utf-8"))
+    if v["state"] == "blocked":
+        return {"report_id": v["report_id"], "state": "blocked", "reasons": v["reasons"][:5], "folder": str(folder)}
+    r = json.loads((folder / "audit" / "report.json").read_text(encoding="utf-8"))
+    first = next(b for b in r["blocks"] if b["type"] == "list")
+    main = next((b for b in r["blocks"] if b.get("id") == "key"), None)
+    failed = [c for c in v["checks"] if c["status"] == "failed"]
+    return {"report_id": v["report_id"], "state": v["state"], "folder": str(folder), "files": {k: str(f) for k, f in _edition_files(folder).items()}, "bundle": str(next(folder.glob("*.zip"), "")), "statistics": str(folder / "statistics.csv"),
+            "findings": [i["text"] for i in first["items"]], "coverage_pct": {row[0]: row[-1] for row in main["rows"]} if main else {}, "gaps": v["gaps"], "withheld_places": sorted({g["place"] for g in v["withheld"]})[:20],
+            "checks": v["summary"], "failed_checks": [f"{c['rule']}: {c['observed'][:200]}" for c in failed][:5],
+            "failed_formats": sorted({c["affected"][0] for c in failed if c["rule"].startswith("Making")}), "review": v["review"] or "No scientific review has been recorded."}
+
+
+def folder_of(report_id: str) -> Path:
+    f = FOLDER / report_id
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", report_id) or not (f / "audit" / "validation.json").is_file():
+        raise ValueError(f"Unknown report {report_id!r}. Existing reports: {', '.join(list_reports()[:5]) or 'none'}.")
+    return f
+
+
+def list_reports() -> list[str]:
+    return [f.name for f in sorted(FOLDER.glob("[!.]*_*"), key=lambda p: p.stat().st_mtime, reverse=True) if (f / "audit" / "validation.json").is_file()] if FOLDER.exists() else []
+
+
+def validate(folder: Path) -> dict:
+    """Checks a saved report again: unchanged files, text against numbers, editions against the record."""
+    folder = Path(folder)
+    old = json.loads((folder / "audit" / "validation.json").read_text(encoding="utf-8"))
+    if old["state"] == "blocked":
+        return {"report_id": old["report_id"], "state": "blocked", "reasons": old["reasons"][:5]}
+    load = lambda n: json.loads((folder / "audit" / n).read_text(encoding="utf-8"))
+    r, claims, manifest = load("report.json"), load("evidence.json"), load("manifest.json")
+    changed = [n for n, x in manifest["files"].items() if not (folder / n).is_file() or sha(folder / n) != x["sha256"]]
+    checks = [check.rule("evidence", "Files unchanged", not changed, "all files are as they were made", f"{len(changed)} changed or missing: {changed[:5]}", changed)]
+    checks += check.evidence(r, claims, check.read_statistics(folder / "statistics.csv"))
+    files = _edition_files(folder)
+    checks += check.editions(r, files)
+    for k, f in files.items():
+        checks += {"html": check.html_file, "pdf": check.pdf_file, "docx": check.docx_file}[k](f, r)
+    failed = [c for c in checks if c["status"] == "failed"]
+    review = folder / "audit" / "review.json"
+    rev = json.loads(review.read_text(encoding="utf-8")) if review.is_file() else None
+    current = bool(rev) and all((folder / n).is_file() and sha(folder / n) == h for n, h in rev["files"].items())
+    state = "draft_partial" if failed else "reviewed" if current and old["state"] == "ready_for_review" else old["state"]
+    return {"report_id": old["report_id"], "state": state, "passed": not failed, "checks_run": len(checks), "failed_checks": [f"{c['rule']}: {c['observed'][:250]}" for c in failed][:8], "earlier_summary": old["summary"],
+            "review": ({k: rev[k] for k in ("reviewer", "date", "note")} | {"covers_these_files": current}) if rev else "No scientific review has been recorded."}
+
+
+def record_review(folder: Path, reviewer: str, note: str = "") -> dict:
+    """Notes who has reviewed which version. Only a person can do this, from the command line."""
+    if not reviewer.strip():
+        raise ValueError("Give the name of the reviewer.")
+    if not validate(folder)["passed"]:
+        raise ValueError("The report does not pass its checks, so a review can not be recorded.")
+    _dump(folder / "audit" / "review.json", {"reviewer": reviewer.strip(), "date": date.today().isoformat(), "note": note, "files": {f.name: sha(f) for f in _edition_files(folder).values()}})
+    return validate(folder)

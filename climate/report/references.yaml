@@ -1,0 +1,14 @@
+# Checked against doi.org (Crossref and DataCite records) on 29 December 2026. An entry without a DOI says so.
+chirps: {text: "Climate Hazards Center (2025). CHIRPS: Rainfall Estimates from Rain Gauge and Satellite Observations, Version 3.0 [dataset]. University of California, Santa Barbara.", doi: 10.15780/G2JQ0P}
+agera5: {text: "Copernicus Climate Change Service (2019). Agrometeorological indicators from 1979 up to 2019 derived from reanalysis [dataset; version 2.0 used]. ECMWF.", doi: 10.24381/cds.6c68c9bb}
+era5: {text: "Copernicus Climate Change Service. ERA5 monthly averaged data on single levels [dataset]. ECMWF.", doi: 10.24381/cds.f17050d7}
+gpcc: {text: "Global Precipitation Climatology Centre. GPCC monthly land-surface precipitation from rain gauges, version 2025, 1.0° [dataset]. Deutscher Wetterdienst. (No DOI could be verified for this version.)", doi: null}
+un: {text: "United Nations Geospatial. Simplified international boundaries and boundary lines [map data]. (No DOI.)", doi: null}
+sen: {text: "Sen, P. K. (1968). Estimates of the regression coefficient based on Kendall’s tau. Journal of the American Statistical Association, 63(324), 1379–1389.", doi: 10.1080/01621459.1968.10480934}
+mann: {text: "Mann, H. B. (1945). Nonparametric tests against trend. Econometrica, 13(3), 245.", doi: 10.2307/1907187}
+hamed: {text: "Hamed, K. H., & Ramachandra Rao, A. (1998). A modified Mann-Kendall trend test for autocorrelated data. Journal of Hydrology, 204(1–4), 182–196.", doi: 10.1016/S0022-1694(97)00125-X}
+bh: {text: "Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. Journal of the Royal Statistical Society Series B, 57(1), 289–300.", doi: 10.1111/j.2517-6161.1995.tb02031.x}
+wilks: {text: "Wilks, D. S. (2016). “The stippling shows statistically significant grid points”: how research results are routinely overstated and overinterpreted, and what to do about it. Bulletin of the American Meteorological Society, 97(12), 2263–2273.", doi: 10.1175/BAMS-D-15-00267.1}
+spei: {text: "Vicente-Serrano, S. M., Beguería, S., & López-Moreno, J. I. (2010). A multiscalar drought index sensitive to global warming: the standardized precipitation evapotranspiration index. Journal of Climate, 23(7), 1696–1718.", doi: 10.1175/2009JCLI2909.1}
+mckee: {text: "McKee, T. B., Doesken, N. J., & Kleist, J. (1993). The relationship of drought frequency and duration to time scales. Preprints, 8th Conference on Applied Climatology, 17–22 January, Anaheim, California, 179–184. (No DOI.)", doi: null}
+wmo: {text: "World Meteorological Organization (2012). Standardized Precipitation Index User Guide (M. Svoboda, M. Hayes & D. Wood). WMO-No. 1090, Geneva. (No DOI.)", doi: null}

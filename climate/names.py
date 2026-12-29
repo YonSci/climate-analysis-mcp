@@ -1,0 +1,61 @@
+"""Names of folders and files that people open: date, area and work, for example
+
+outputs/maps/2026-12-29_Rainfall-trends-for-the-water-briefing/2026-12-29_Kenya_rainfall_MAM_trend-per-decade_1981-2025.png
+
+The names of the 87-map collection in outputs/publication/ and of the result files (.nc) are fixed and are not made here.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date
+
+SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells"}
+QUANTITY = {"mean_recent": "recent-mean", "std": "standard-deviation", "cv": "coefficient-of-variation", "cv_change": "coefficient-of-variation-change", "change_pct": "change-percent",
+            "slope_per_decade": "trend-per-decade", "slope_pct_per_decade": "trend-percent-per-decade", "longest": "longest-spell", "longest_change": "longest-spell-change",
+            "longest_slope_per_decade": "longest-spell-trend-per-decade", "zone": "season-zones", "pct_months_le_1": "months-in-drought-percent", "pct_months_le_1_5": "months-in-severe-drought-percent",
+            "pct_months_le_2": "months-in-extreme-drought-percent", "change_pct_months_le_1": "months-in-drought-change", "latest": "December"}
+
+
+def slug(text: str, longest: int = 60) -> str:
+    """Letters, digits and hyphens only, cut at a whole word."""
+    t = unicodedata.normalize("NFKD", str(text).replace("’", "").replace("'", "")).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^A-Za-z0-9]+", "-", t).strip("-")
+    if len(t) > longest:
+        cut = t[:longest + 1]
+        t = (cut.rsplit("-", 1)[0] if "-" in cut else cut[:longest]).strip("-")
+    return t
+
+
+def today() -> str:
+    return date.today().isoformat()
+
+
+def work_folder(work: str | None, region: str, kind: str = "maps") -> str:
+    """Folder of one piece of work. The same text on the same day gives the same folder."""
+    if work is not None and not slug(work):
+        raise ValueError("work must be a short name with letters or digits, for example 'Rainfall trends in Kenya'.")
+    return f"{today()}_{slug(work) if work else f'{slug(region)}-{kind}'}"
+
+
+def report_name(title: str, region: str) -> str:
+    t, r = slug(title), slug(region, 40)
+    return f"{today()}_{t or 'Climate-report'}" if f"-{r}-".lower() in f"-{t}-".lower() else f"{today()}_{r}_{t or 'Climate-report'}"
+
+
+def map_name(stem: str, attrs: dict, region: str, variable: str, years, period: str | None) -> str:
+    """Name of one map file. stem: name of the result file; years: the averaged years of a yearly file."""
+    extra = [q.replace("_", "") for q in re.findall(r"_(?:from|wet)[\d-]+", stem)]
+    if years:
+        what = [SUBJECT.get(attrs.get("variable"), ""), f"{attrs['season']}-season" if attrs.get("variable") == "dry_spells" else "", QUANTITY.get(variable, variable), *extra, "mean" if years[0] != years[1] else ""]
+        when = "-".join(str(y) for y in dict.fromkeys(years))
+    elif attrs.get("variable") == "SPI12":
+        what = ["SPI12", "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
+        when = attrs["season"][-4:] if variable == "latest" else attrs["season"]
+    else:
+        v = attrs.get("variable")
+        what = [SUBJECT.get(v, v or stem), f"{attrs['season']}-season" if v == "dry_spells" else attrs.get("season", ""), QUANTITY.get(variable, variable), *extra]
+        what += ["original-test"] if stem.endswith("_original") and "slope" in variable else []
+        when = period or attrs.get("baseline", "")
+    part = lambda t: re.sub(r"[^A-Za-z0-9]+", "-", str(t)).strip("-")
+    return "_".join([today(), slug(region, 40), *(part(w) for w in what if w), *([part(when)] if when else [])])

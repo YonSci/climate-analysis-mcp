@@ -1,0 +1,188 @@
+"""Standalone caption, alt text and metadata of a publication map. Every figure in them is taken from the result file."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import numpy as np
+
+from . import __version__, mapstyle as st, maps, rainy_season, regions
+from .config import ARID_MM, BASELINE, DISCLAIMER, SEASON_MM
+
+BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
+SOURCES = {
+    "CHIRPS": {"name": "CHIRPS v3.0 final, daily RNL product", "doi": "10.15780/G2JQ0P", "grid_degrees": 0.25},
+    "AgERA5": {"name": "AgERA5 v2.0, averaged from 0.1° to 0.25°", "doi": "10.24381/cds.6c68c9bb", "grid_degrees": 0.25},
+    "ERA5": {"name": "ERA5 monthly means", "doi": "10.24381/cds.f17050d7", "grid_degrees": 0.25},
+}
+SPLIT = "CHIRPS daily amounts are 5-day totals divided with ERA5 timing, so the length of single spells and daily intensities are less certain than totals."
+EARLY = "CHIRPS holds ERA5 rainfall for all of 1981 and about half of 1982 and 1984, because satellite data are missing."
+
+
+def sources(ds) -> list[str]:
+    v = ds.attrs.get("input_variables", "").split(", ")
+    return [k for k, names in (("CHIRPS", {"pr"}), ("AgERA5", {"tasmax", "tasmin"}), ("ERA5", {"tas"})) if names & set(v)]
+
+
+def source_line(ds) -> str:
+    kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature", "ERA5": "Temperature"}
+    return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid")
+
+
+def _months() -> str:
+    return "; ".join(f"{z[0]} {st.typeset(rainy_season.months_name(z[1]))}" for z in rainy_season.ZONES)
+
+
+def _months2() -> str:
+    return "; ".join(f"{z[0]} {st.typeset(rainy_season.months_name(z[2]))}" for z in rainy_season.ZONES if z[2])
+
+
+def _method(ds, variable, p) -> list[str]:
+    subject, season = ds.attrs.get("variable", variable), ds.attrs.get("season", "annual")
+    out = []
+    if variable == "CDD":
+        out += ["The index is CDD, the largest number of days in a row with less than 1 mm of rain.",
+                "Spells continue across 31 December. Each calendar year takes the greatest length reached on any of its days, so a spell that spans two years can count in both.",
+                "Lengths are capped at 365 days in each year; the class ≥365 holds cells that reach the cap in every year, which does not mean that every day of a calendar year was dry.",
+                "1981 is left out, because a spell that began before the record would be cut short; a spell still running on 31 December 2025 counts with its length to that day.",
+                "The version that splits spells at 31 December is a separate product (CDDcal).", SPLIT]
+    elif variable == "CDDcal":
+        out += ["The index counts the largest number of days in a row with less than 1 mm of rain inside each calendar year; spells are split at 31 December, as in the district notebooks. CDD, which lets spells continue, is a separate product.", SPLIT]
+    elif variable == "PRCPTOT":
+        out += ["The index is PRCPTOT: rainfall is summed over the days with at least 1 mm in each calendar year, and these totals are then averaged over the years.", "Rain on days below 1 mm is not included. " + SPLIT]
+    elif variable in ("R95p", "R95pTOT"):
+        out += [f"The index is {variable}. The threshold of each cell is the 95th percentile of its days with at least 1 mm in {BASE}." + (" Values are the share of the rain on days with at least 1 mm." if variable == "R95pTOT" else ""), SPLIT]
+    elif variable in ("Rx5day", "R1mm", "R20mm", "SDII"):
+        out += [f"The index is {variable}, calculated for each calendar year" + (" and averaged over the years." if "–" in p.period else "."), SPLIT]
+    elif variable in ("TXx", "TXge35", "WSDI"):
+        out += [f"The index is {variable}, calculated from daily maximum temperature for each calendar year" + (" and averaged over the years." if "–" in p.period else ".")]
+        if variable == "WSDI":
+            out += [f"The 90th percentile is that of the calendar day in {BASE}, so later years get slightly more warm-spell days than the warming alone would give."]
+    elif variable == "SPI12" or subject == "SPI12":
+        out += [f"SPI-12 is the 12-month rainfall total, expressed in standard units of a gamma distribution fitted to {BASE}."]
+        if subject == "SPI12" and variable not in ("mean", "latest", "minimum", "minimum_year") and not variable.startswith(("pct", "change")) and variable != "longest_drought":
+            out += ["A drought event is an unbroken run of months with SPI-12 below 0 that reaches −1; events count with their whole length if they reach −1 inside the period."]
+        if variable == "change_pct_months_le_1":
+            out += [f"The baseline {BASE} holds 349 months, because the first 12-month total ends in December 1981."]
+        if variable == "minimum":
+            out += ["Values below −3 cannot be graded with 30 baseline years."]
+    elif variable == "SPEI12":
+        out += [f"SPEI-12 is January–December rainfall minus Hargreaves potential evapotranspiration, in standard units of a log-logistic distribution fitted to {BASE}; values are limited to −3 to 3."]
+    elif subject == "dry_spells":
+        second = season == "second"
+        out += ["A dry day has less than 1 mm of rain. Spells are counted only inside fixed months for each region and are cut at the first and last day of the season: " + (_months2() if second else _months()) + ".",
+                "Results can jump at the borders of the regions, because the months change there."]
+        out += [f"Cells are excluded where the mean {BASE} rainfall of these months is below 75 mm, or where the months hold less than {'60 % of ' if second else ''}an even share of the annual rain (for example 25 % for three months), so they are not a rainy season."
+                .replace("(for example 25 % for three months)", "(for three months: 15 % of the year)" if second else "(for three months: 25 % of the year)")]
+        if variable.endswith("_change"):
+            out += ["The map shows a difference of two means; it is descriptive and was not tested."]
+        out += [SPLIT]
+    else:
+        rain = subject == "rainfall"
+        if rain:
+            out += ["Totals are those of all days" + (", scaled to a year of 365.25 days." if season == "annual" else " of the season.")]
+        else:
+            out += [{"tmax": "Values are means of the daily maximum temperature at 2 m.", "tmin": "Values are means of the daily minimum temperature at 2 m.", "tmean": "Values are means of all hours of temperature at 2 m."}[subject]]
+        if season in ("DJF", "ONDJ"):
+            out += [f"{season} is labelled by the year of its January and starts in 1982."]
+        if variable in ("change", "change_pct"):
+            out += ["The map shows a difference of two means; it is descriptive and was not tested."]
+        if rain and ("1981" in p.period or "1982" in p.period):
+            out += [EARLY]
+        if rain and variable in ("slope_per_decade", "slope_pct_per_decade", "change", "change_pct"):
+            out += ["In the Congo Basin the number of gauges in CHIRPS has fallen sharply since 1990, and gauge-only GPCC data show about half of the annual drying there; do not take its size as established."]
+        if subject in ("tmax", "tmin"):
+            out += ["AgERA5 has not been compared with station records here." + (" The cooling on the coast around Luanda is unverified and may be a fault of the reanalysis." if subject == "tmax" and variable.startswith(("slope", "change")) else "")]
+    return out
+
+
+def _test(L, p) -> list[str]:
+    ds, s = L.ds, L.stats
+    if not p.significance:
+        return []
+    n, m = s["cells_significant"], s["cells_tested"]
+    limit = s["p_limit"]
+    if p.significance == "cv_change_significant":
+        how = f"Change was tested by permutation (1,000 shuffles of yearly values divided by the mean of their period) with a Benjamini–Hochberg false discovery rate of 10 % for this map: {n:,} of {m:,} tested cells are significant."
+    else:
+        how = ("Slopes are Sen’s slopes. They were tested with the Mann–Kendall test and the Hamed–Rao correction for autocorrelation, which may only widen the variance and never narrow it, "
+               f"and a Benjamini–Hochberg false discovery rate of 10 % for this map (p ≤ {limit:.4f}): {n:,} of {m:,} tested cells are significant.")
+    out = [how]
+    if n:
+        out += [f"On the main map one dot stands for each block of 4 × 4 grid cells (1° × 1°) that holds at least one significant cell, and sits on the significant cell nearest its centre; the enlarged island views mark every significant cell. Dots of coastal cells are placed on their land part. "
+                "The thinning was done after the test. A cell without a dot is therefore not necessarily non-significant; the full flags are in the data file and in the full-density proof."]
+    if s["cells_untested"]:
+        out += [f"Hatched cells were not tested ({p.untested}): {s['cells_untested']:,} cells. Their colour still shows the calculated value."]
+    return out
+
+
+def caption(L) -> str:
+    p, ds = L.product, L.ds
+    lines = [f"{p.title}, Africa. {p.subtitle.replace(' · ', '; ')}."]
+    lines += _method(ds, L.variable, p) + _test(L, p)
+    if p.excluded:
+        lines += [f"Hatching on white marks cells that are excluded, not missing: {p.excluded} ({L.stats['cells_excluded']:,} cells)."] if L.stats["cells_excluded"] else []
+    if L.stats["no_data_shown"]:
+        lines += ["Grey land has no data or belongs to an area of undetermined status, which is attributed to no country and not analysed."]
+    if p.kind != "categories" and not p.labels:
+        lines += [f"Each class includes its lower limit. Class limits: {', '.join(st.number(b, p.kind == 'diverging') for b in p.breaks)}."]
+    notes = [f"{k}: {v}" for k, v in L.notes.items()]
+    lines += ["The grid is 0.25° and values are not smoothed or interpolated; cells are clipped to the coastline for display only. In the enlarged island views the scales differ, and the coastlines add no climate detail."
+              + " The Seychelles view shows the inner islands and the Mauritius view the main island only." + (f" {'; '.join(notes)}." if notes else "")]
+    lines += [source_line(ds) + f". Projection: Africa Albers Equal Area Conic ({maps.ALBERS}). Boundaries: UN Geospatial (simplified). Lakes: Natural Earth. {DISCLAIMER}"]
+    return " ".join(lines)
+
+
+def alt_text(L) -> str:
+    p, s = L.product, L.stats
+    if p.kind == "categories":
+        return f"Map of Africa with the {p.title[0].lower()}{p.title[1:]}: " + "; ".join(x.replace("\n", " ") for x in p.labels if x) + "."
+    unit = p.key[p.key.find("(") + 1:-1] if "(" in p.key else ""
+    num = lambda x: st.number(round(x, 1 if abs(x) < 20 else 0), p.kind == "diverging")
+    by = sorted(s["subregion_means"].items(), key=lambda t: t[1])
+    out = f"Map of Africa: {p.title[0].lower()}{p.title[1:]}{'' if p.title.endswith(p.period) else ', ' + p.period}. "
+    if L.variable == "minimum_year":
+        return out + f"The median year is {s['median']:.0f}."
+    out += f"Area means run from {num(by[0][1])} in {by[0][0]} to {num(by[-1][1])} in {by[-1][0]}" + (f" ({unit})." if unit else ".")
+    if p.kind == "diverging":
+        out += f" {p.up}: {s['area_pct_above_middle']:.0f} % of the mapped area; {p.down.lower()}: {s['area_pct_below_middle']:.0f} %; the rest is in the middle class."
+    if p.significance:
+        out += f" {s['cells_significant']:,} of {s['cells_tested']:,} tested cells are significant."
+    return out
+
+
+def metadata(L, files: dict) -> dict:
+    p, ds = L.product, L.ds
+    from importlib.metadata import version
+    from pyproj import CRS
+    crs = CRS(maps.ALBERS)
+    return {
+        "title": p.title, "subtitle": p.subtitle, "key": p.key, "variable": L.variable, "period": p.period, "baseline": BASE, "series": "Africa climate maps",
+        "caption": caption(L), "alt_text": alt_text(L),
+        "input": {"file": L.path.name, "folder": L.path.parent.relative_to(maps.OUTPUTS).as_posix(), "data": [SOURCES[k] for k in sources(ds)],
+                  "run": {k: (json.loads(v) if k == "settings" else v) for k, v in ds.attrs.items() if k in ("source", "input_years", "input_files_written", "settings", "signature", "tool", "libraries", "created")}},
+        "classification": {"limits": p.breaks, "rule": "a class includes its lower limit; the first and last class are open", "colors": p.colors, "labels": p.labels, "cells_per_class": L.stats["cells_per_class"],
+                           **({"positive": p.up, "negative": p.down} if p.kind == "diverging" else {})},
+        "thresholds": {"arid_mm_per_year": ARID_MM, "season_mm": SEASON_MM, "rainy_season_mm": rainy_season.MIN_SEASON_MM, "dry_day_mm": 1.0},
+        "mask": {"excluded": p.excluded or None, "not_tested": p.untested or None, "dots": "one per 4 x 4 block with a significant cell, after testing; every cell in the island views" if p.significance else None},
+        "statistics": L.stats, "island_notes": L.notes,
+        "projection": {"code": maps.ALBERS, "name": crs.name, "method": crs.coordinate_operation.method_name,
+                       "parameters": {x.name: x.value for x in crs.coordinate_operation.params}, "frame_m": dict(zip(("x0", "x1", "y0", "y1"), st.FRAME))},
+        "layers": {"boundaries": "UN Geospatial BNDA_simplified (areas) and BNDL_simplified (lines)", "lakes": "Natural Earth", "disclaimer": DISCLAIMER},
+        "page_mm": st.PAGE, "font": st.FONT, "software": {"tool": f"Africa climate tools {__version__}", **{k: version(k) for k in ("matplotlib", "geopandas", "shapely", "pyproj", "numpy")}},
+        "map_created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "files": files,
+    }
+
+
+def subregions(ds, v) -> dict:
+    """Area-weighted means of the ECA subregions of which at least a tenth has values."""
+    import xarray as xr
+    da = xr.DataArray(v, dims=("latitude", "longitude"), coords={"latitude": ds.latitude, "longitude": ds.longitude})
+    out = {}
+    for g in ("sro_north", "sro_west", "sro_central", "sro_eastern", "sro_southern"):
+        _, name, iso = regions.resolve(g)
+        w = regions.region_weights(iso, da)
+        x = float(regions.zonal_mean(w, da, [g])[0])
+        if np.isfinite(x) and w[0][np.isfinite(v).ravel()].sum() > 0.1 * w.sum():          # not from a few cells
+            out[name.split(" (")[0]] = round(x, 3)
+    return out

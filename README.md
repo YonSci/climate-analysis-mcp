@@ -1,0 +1,193 @@
+# Climate Analysis MCP
+
+**Ask climate questions about Africa in plain language, and get calculated answers, maps and reports.**
+
+Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude twelve tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+
+> *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
+> *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
+> *"Make a rainfall and drought report for Kenya as PDF and Word."*
+
+| Trend in annual rainfall, 1981-2025 | Longest dry spell in the main rainy season, 2011-2025 |
+|---|---|
+| ![Map of Africa: trend in annual rainfall per decade, 1981-2025](docs/images/annual-rainfall-trend_1981-2025.webp) | ![Map of Africa: longest dry spell in the main rainy season, mean 2011-2025](docs/images/longest-dry-spell-rainy-season_2011-2025.webp) |
+
+*Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
+
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twelve tools](#the-twelve-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+
+## What it does
+
+| Subject | Results |
+|---|---|
+| **Variability and trends** | Rainfall, maximum, minimum and mean temperature, for the year or a season: mean, year-to-year variability, change since 1981-2010, trend per decade with its significance |
+| **Drought** | Monthly SPI-12: share of months in drought, number, length and severity of drought events, lowest value and its date. Yearly SPI-12 and SPEI-12, which also counts evaporation |
+| **Heavy rain** | Wettest five days (Rx5day), rain on very wet days (R95p, R95pTOT), days with 20 mm or more, rain per wet day |
+| **Dry spells** | Longest dry spell of the year (CDD), and dry spells of 7, 10 and 15 days inside the main and second rainy season of each region |
+| **Heat** | Hottest day (TXx), days of 35 °C or more, warm-spell days (WSDI) |
+| **Maps** | PNG and PDF maps for a country, a group or all of Africa; a print style with caption and alt text for all of Africa |
+| **Reports** | A complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
+
+**Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), or any box of latitude and longitude. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
+
+## Why use it
+
+- **No programming.** A question replaces the usual chain of downloading, cutting, calculating, testing and mapping.
+- **Numbers are calculated, not guessed.** The assistant receives its figures from the data on your disk. The text of a report is written by fixed rules; no language model writes any of it.
+- **One method everywhere.** Every country is treated with the same data, reference period and tests, so results can be compared.
+- **Honest about uncertainty.** Trends are corrected for autocorrelation and for testing many cells at once. Dry areas where an index has no meaning are left out and marked, not filled.
+- **Traceable.** Every result file states its data, years, settings, versions and date. A report links each sentence to its numbers.
+- **Private and free to run.** Data and results stay on your computer. The program is open source.
+- **Continues after an interruption.** Downloads skip what is there, and unchanged results are used again.
+
+**For whom:** climate and hydrology services, researchers and students, analysts in agriculture, water and disaster risk, and anyone who prepares climate briefings on African countries.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U[You ask a question] --> A[AI assistant]
+    A <-->|MCP over stdio| S[server.py<br/>12 tools]
+    S --> J[Background job]
+    D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
+    Q --> C[Calculation<br/>indices, trends, drought]
+    J --> C
+    C --> R[(Result files<br/>NetCDF, CSV)]
+    R --> M[Maps]
+    R --> P[Reports]
+    R -->|short summary and file paths| S
+```
+
+1. **You ask.** The assistant picks a tool and its options: the variable, region, season and years.
+2. **The server checks the request.** Wrong regions, years or missing data are answered at once with a clear message.
+3. **The work runs in the background.** The assistant gets a job number and asks for the state until the job is finished.
+4. **The data are checked first.** Files with missing days, gaps, wrong units or impossible values are refused.
+5. **The calculation runs on every grid cell**, and countries and groups get area-weighted averages.
+6. **Files are saved** in `outputs/`. The assistant receives only a short summary and the file paths, never the large data.
+7. **Maps and reports** are made from the stored results. All files of one request are in one folder with the date and the name of the work.
+
+## How it is built
+
+Python 3.13, with the official MCP Python SDK. Main packages: xarray and NumPy for the grids, xclim and SciPy for indices and statistics, GeoPandas and Shapely for countries, Matplotlib for maps, Jinja2 and python-docx for reports. Exact versions are in `requirements.txt` and `requirements.lock`.
+
+| File | Purpose |
+|---|---|
+| `server.py` | MCP server: the twelve tools and their descriptions |
+| `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
+| `climate/quality.py` | File checks; calculations refuse data that did not pass |
+| `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
+| `climate/drought.py`, `rainy_season.py` | Monthly SPI-12 and drought events; dry spells inside the rainy season |
+| `climate/analysis.py`, `jobs.py` | Africa-wide runs, regional summaries, result records; background jobs |
+| `climate/regions.py`, `data/country_groups.yaml` | Countries, groups and boxes |
+| `climate/maps.py`, `publication.py`, `mapstyle.py`, `captions.py`, `names.py` | Standard and print maps, captions, file names |
+| `climate/report/` | Reports: request, evidence, text, figures, three formats, checks |
+| `climate/doctor.py` | Checks the installation |
+| `tests/` | Automated tests, and separate recalculations (`audit_*.py`) |
+
+**Main methods.** Trends: Sen's slope with the Mann-Kendall test, Hamed-Rao correction and a 10 % false discovery rate (Benjamini-Hochberg). SPI: gamma distribution. SPEI: Hargreaves evapotranspiration and a log-logistic distribution. Details and reasons are in [docs/methods.md](docs/methods.md).
+
+## Install
+
+You need Python 3.13, git, about 1 GB for the program and up to 6.5 GB for the data. It is developed on Windows. In PowerShell:
+
+    git clone https://github.com/YonSci/climate-analysis-mcp.git
+    cd climate-analysis-mcp
+    py -3.13 -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements.lock
+    .venv\Scripts\python -m climate.boundaries      # UN boundaries, a few seconds, no account
+    .venv\Scripts\python -m climate.doctor          # says what is missing, if anything
+
+On Linux or macOS use `python3.13 -m venv .venv`, `.venv/bin/python` and `requirements.txt` (the lock file was made on Windows). See the [test runs](https://github.com/YonSci/climate-analysis-mcp/actions) for Linux; macOS has not been tried.
+
+**Then download the data once.** You can stop and run a command again; finished years are skipped.
+
+    .venv\Scripts\python -m climate.download chirps 1981 2025         # rainfall, 1.7 GB, no account; took about 6 hours here
+    .venv\Scripts\python -m climate.download agera5 1981 2025         # maximum and minimum temperature, 4.8 GB
+    .venv\Scripts\python -m climate.download era5_monthly 1981 2025   # mean temperature, one small request
+
+Rainfall is enough for rainfall trends, SPI, dry spells, heavy rain and reports. Temperature needs a free account of the [Copernicus Climate Data Store](https://cds.climate.copernicus.eu): accept the licence of each dataset there and put your own key in `.cdsapirc` in your home folder. Never put a key in this folder. PDF reports need Edge or Chrome.
+
+## Connect it to an assistant
+
+**Claude Code**, in PowerShell from the project folder:
+
+    claude mcp add --scope user climate -- "$PWD\.venv\Scripts\python.exe" "$PWD\server.py"
+
+If `claude` is not recognized, only the VS Code extension is installed. Its own copy works too:
+`%USERPROFILE%\.vscode\extensions\anthropic.claude-code-<version>-win32-x64\resources\native-binary\claude.exe`
+
+**Claude Desktop:** Settings, Developer, Edit Config, with your own folder:
+
+    {"mcpServers": {"climate": {"command": "C:\\path\\climate-analysis-mcp\\.venv\\Scripts\\python.exe", "args": ["C:\\path\\climate-analysis-mcp\\server.py"]}}}
+
+Other programs that start local MCP servers over stdio should work the same way; they have not been tried. `CLIMATE_MCP_DATA` and `CLIMATE_MCP_OUTPUTS` set other folders for data and results.
+
+The server runs on your own computer and has no login. Do not open it to the internet as it is.
+
+## First questions
+
+Start a new conversation and begin with "Using the climate tools":
+
+- "... list what data is available."
+- "... what is the trend in annual maximum temperature in Kenya, in °C per decade?"
+- "... map the longest dry spells inside the main rainy season in Malawi."
+- "... compare SPI-12 and SPEI-12 for Ethiopia."
+- "... make a brief report for West Africa as a Word file."
+
+The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
+
+## The twelve tools
+
+| Tool | Purpose |
+|---|---|
+| `list_available` | Data on disk, indices, seasons, country groups and results |
+| `download_data` | Download or continue a dataset |
+| `check_data` | Look for missing days, gaps, impossible values and wrong units |
+| `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
+| `compute_index` | Yearly climate indices |
+| `analyze_drought` | Frequency, length and severity of droughts |
+| `analyze_rainy_season` | Dry spells inside the rainy season |
+| `make_map` | Map of a result |
+| `generate_report` | Complete report as PDF, HTML and Word |
+| `validate_report` | Check a saved report again |
+| `job_status`, `cancel_job` | Follow or stop a background job |
+
+## Quality and checks
+
+- **Automated tests** (more than 100) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`.
+- **Separate recalculation:** scripts that share no calculation code with the program repeat drought events and dry spells at 11 places, temperature at 9 places, and the main numbers of a report.
+- **Comparison with other data:** rainfall trends were compared with GPCC rain-gauge data; see [docs/validation.md](docs/validation.md), also for where the two disagree.
+- **Reports check themselves:** every number in the text and tables is compared with the stored results, and PDF, HTML and Word with each other. A report with a serious fault is not made.
+
+## Limits
+
+- **No scientific peer review** has been made of the results or reports. Reports say so on their first page until a person records a review.
+- **Not compared with weather stations.** Rainfall was compared with gridded gauge data only, temperature not at all.
+- **Congo Basin:** very few gauges report there now. Its drying in CHIRPS is not established.
+- **Early years:** CHIRPS uses ERA5 rainfall for all of 1981 and about half of 1982 and 1984. Repeat important rainfall trends from 1985.
+- **Daily rainfall is less certain than totals**, because CHIRPS splits five-day totals with ERA5. This affects dry spells and heavy rain.
+- **Rainy seasons have fixed months** for each region, so results can jump where the months change.
+- **Mean temperature** from ERA5 is tested on made-up data only; a full real download has not been checked yet.
+- **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
+
+## Data and terms
+
+| Data | Source | Terms |
+|---|---|---|
+| Rainfall | [CHIRPS v3](https://chc.ucsb.edu/data/chirps), Climate Hazards Center, UC Santa Barbara | See the CHIRPS page; name the source |
+| Temperature | AgERA5 and ERA5, Copernicus Climate Change Service | Accept the licence in the Climate Data Store; name the source |
+| Boundaries | UN Geodata simplified, UN Geospatial | No commercial use, not to be passed on; name the source and keep the disclaimer on every map |
+| Lakes | Natural Earth | Public domain |
+| Font | Source Sans 3 | SIL Open Font License, in `climate/fonts/` |
+
+The boundaries and names shown and the designations used on the maps do not imply official endorsement or acceptance by the United Nations. This project is not a product of any of these organisations.
+
+## More
+
+- [User guide](USER_GUIDE.md): plain instructions
+- [Reports and maps](docs/reports.md): options, files and states of a report; the print map collection
+- [Methods](docs/methods.md): definitions, choices and their reasons
+- [Checks against other data](docs/validation.md)
+- [Report a problem](https://github.com/YonSci/climate-analysis-mcp/issues): say what you asked, what happened, and what `python -m climate.doctor` shows
+
+**Licence:** the program is under the [MIT licence](LICENSE). The data, boundaries and font keep their own terms.

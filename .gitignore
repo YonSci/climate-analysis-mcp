@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+.pytest_cache/
+logs/
+outputs/
+*.zip
+
+# climate data: every user downloads it
+data/raw/
+data/africa/
+data/*.nc
+
+# UN boundaries: python -m climate.boundaries (the UN terms do not let users pass them on)
+data/boundaries/countries.geojson
+data/boundaries/undetermined.geojson
+data/boundaries/boundary_lines.geojson
+data/boundaries/bnda_report.json
+
+# keys and local settings
+.cdsapirc
+.env
+.claude/
