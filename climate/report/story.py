@@ -13,7 +13,7 @@ import yaml
 from .. import __version__, captions
 from ..config import ARID_MM, DISCLAIMER, RES, SEASON_MM
 from . import stats
-from .evidence import DEFINITION, NAME, SEASON_NAME, SHORT, Builder
+from .evidence import ADDED, DEFINITION, NAME, SEASON_NAME, SHORT, Builder
 from .request import VARIABILITY
 
 NAMES = re.compile(r"SPI-12|SPEI-12|AgERA5|ERA5|12-month|CHIRPS v3\.0|km²|\bA4\b")
@@ -266,6 +266,11 @@ class Story:
     def answer(self):
         """The direct answer to the central question, from the tests only."""
         b, w = self.b, self.w
+        hot = next((k for k in ("tmean", "tmax", "tmin") if self.uses(k) and self.has(f"{k}.annual.all.trend")), None)
+        if not self.uses("rainfall") and hot:
+            t = f"{hot}.annual.all.trend"
+            return w.say(f"{NAME[hot]} over {self.where} " + ("shows no trend that can be separated from year-to-year variation." if b.strength(t) == "none" else "{t:increased|decreased|did not change} over {cfg:trend}, by {t:abs}.")
+                         + " The evidence comes from reanalysis data that were not compared with station records.", "answer", t=t)
         if not self.uses("rainfall"):
             return w.say("This report covers " + ", ".join(NAME[k][0].lower() + NAME[k][1:] for k in self.s["indicators"]) + " over " + self.where + ". It compares {cfg:new} with {cfg:base} and tests trends over {cfg:trend}.", "scope")
         s = b.strength("rainfall.annual.all.trend")
@@ -312,7 +317,7 @@ class Story:
             rows.append(["Months in drought (SPI-12 ≤ −1)", "% of months", ("r", "drought.all.ref"), ("r", "drought.all.recent"), ("r", "drought.all.change"), "–", "–", f"{ev.results['drought.all.ref'].coverage_pct:.0f}"])
         self.table("key", f"Key statistics for {self.where}", ["Indicator", "Unit", f"{base[0]}–{base[1]}", f"{new[0]}–{new[1]}", "Change", "Trend per decade", "Trend detected", "Area covered, %"], rows,
                    "Area-weighted means. Changes are calculated from unrounded values, so they can differ from the difference of the rounded means; changes of values in % are percentage points. Trend: Sen’s slope over {cfg:trend}. “Detected” allows for {cfg:tests} tests at a false discovery rate of {cfg:fdr}. "
-                   "Area covered: share of the land with a valid value; dry areas below {cfg:arid} of rain a year are left out of drought and variability.")
+                   "Area covered: share of the land with a valid value" + ("; dry areas below {cfg:arid} of rain a year are left out of drought and variability." if self.s["subject"] != "temperature" else "."))
         self.para(self.limitation())
         self.para(self.implication_line())
         if self.brief:
@@ -390,7 +395,7 @@ class Story:
             t = ev.results.get(f"{k}.annual.all.trend")
             cov.append([SHORT[k], r.period, str(r.n), ev.results[f"{k}.annual.all.recent"].period, str(ev.results[f"{k}.annual.all.recent"].n), t.period if t else "–", f"{r.coverage_pct:.1f}", f"{r.eligible_coverage_pct:.1f}"])
         self.table("coverage", f"Years and area behind the annual results for {self.where}", ["Indicator", "Reference", "n", "Recent", "n", "Trend", "Area covered, %", "Eligible area covered, %"], cov,
-                   "n: years used. Eligible area: land to which the definition applies, for example at least {cfg:arid} of rain a year for SPI-12. Results are withheld where less than {cfg:cover} of the eligible area has data.")
+                   "n: years used. Eligible area: land to which the definition applies" + (", for example at least {cfg:arid} of rain a year for SPI-12" if s["subject"] != "temperature" else "") + ". Results are withheld where less than {cfg:cover} of the eligible area has data.")
         self.gap_box()
 
     def gap_box(self):
@@ -641,7 +646,9 @@ class Story:
             items.append(w.say("Drought index: SPI-12 uses rainfall only and does not include evaporation, soil moisture or water use. Values below {cfg:spi_low} can not be graded with {cfg:ref_years} reference years.", "limitation"))
         if self.uses("dry_spells"):
             items.append(w.say("Fixed seasons: the months of the rainy season do not move with early or late rains, and suit some border areas between zones badly, for example the north of the Democratic Republic of the Congo." if s["region_id"] in ("africa", "cod", "sro_central") else "Fixed seasons: the months of the rainy season do not move with early or late rains.", "limitation"))
-        items.append(w.say("Tests: a trend that is not detected may still exist. The tests describe the past record; they do not show causes and do not predict future rainfall.", "limitation"))
+        if self.uses("tmean") and (self.uses("tmax") or self.uses("tmin")):
+            items.append(w.say("Two temperature sources: mean temperature comes from ERA5, maximum and minimum temperature from AgERA5. Their trends differ in some regions, so do not compare the trend of one with that of another.", "limitation"))
+        items.append(w.say("Tests: a trend that is not detected may still exist. The tests describe the past record; they do not show causes and do not predict the future climate.", "limitation"))
         items.append(w.say("Period differences: the change between the two periods is reported as a size. It was not tested; the trend tests answer a different question.", "limitation"))
         self.bullets(items)
 
@@ -722,6 +729,9 @@ class Story:
             groups.setdefault(c["rule"].split(",")[0].replace("Input files of", "Input files:"), []).append(c)
         self.table("checks", "Checks of the input and the results", ["Check", "What must hold", "Cases", "Passed"], [[k, v[0]["expected"][0].upper() + v[0]["expected"][1:], str(len(v)), str(sum(c["status"] == "passed" for c in v))] for k, v in groups.items()],
                    "Checks of the text and of the three editions run after this page is made; their results are in validation.json.")
+        if s["mode"] == "existing":
+            more = any(x.get("used_as") == ADDED for x in ev.files.values())
+            self.para(w.say("This report was made from result files chosen in the request. " + ("Other stored results were also needed; the file manifest.json names them as additional." if more else "No other results were used."), "method"))
         self.para(w.say("Every number in this report has a record in the file statistics.csv, with place, period, unit, number of years, coverage and source file. The files evidence.json, manifest.json and validation.json in the audit folder link each sentence to these records and list the input files, settings and versions.", "method"),
                   w.say("Tool version: {cfg:version}. To make the report again, run the command stored in manifest.json with the request saved next to it.", "method"))
 

@@ -84,7 +84,7 @@ Everything is in the folder `outputs` inside the project folder.
 | `maps` | One folder for each piece of work, with the date and its name, for example `2026-12-29_Rainfall-trends-in-Kenya`. All maps of your request are in it, and each file name has the date, area, content and years |
 | `variability\<region>` | Mean, variability, change and trend per grid cell (`.nc`), and the regional yearly values (`_series.csv`, opens in Excel) |
 | `indices\<region>` | Yearly values of each index |
-| `drought\<region>` | Drought frequency, severity and duration |
+| `drought\<region>` | Drought frequency, severity and duration (`.nc`), and the share of the area in drought in every month (`.csv`) |
 | `rainy_season\<region>` | Dry spells in the rainy season |
 | `validation` | Checks against other data |
 

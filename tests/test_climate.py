@@ -348,3 +348,31 @@ def test_warm_spells_known_answer():
     r = indices.compute_annual_indices(xr.Dataset({"tasmax": d(tx, "tasmax"), "tasmin": d(tn, "tasmin"), "pr": d(rng.gamma(0.5, 6, len(t)), "pr")}), which=["WSDI", "SPEI12", "TXx"])
     assert float(r["WSDI"].sel(time="2012").squeeze()) == 16 and float(r["TXx"].sel(time="2012").squeeze()) == 45
     s = r["SPEI12"].squeeze(); assert s.sizes["time"] == 32 and np.isfinite(s).all() and abs(float(s[:30].mean())) < 0.1 and 0.85 < float(s[:30].std()) < 1.15
+
+
+def test_extremely_strong_trends_stay_significant():
+    y = np.arange(1981, 2026.); slope, p = variability._hamed_rao(np.arange(45.)[:, None], y); assert slope[0] == 10 and 0 < p[0] < 1e-18
+    sig, limit = variability.fdr(np.array([0., .5]), np.ones(2, bool)); assert sig.tolist() == [True, False] and limit == 0
+    assert not variability.fdr(np.array([.4, .5]), np.ones(2, bool))[0].any()
+    assert variability.fdr(np.array([0., 0.]), np.array([False, True]))[0].tolist() == [False, True]
+
+
+def test_grid_confidence_limits_equal_those_of_one_series():
+    y = np.arange(1981, 2026); v = np.random.default_rng(4).normal(0, 1, (45, 12)) + np.linspace(0, 2, 45)[:, None]
+    t = variability.trend(xr.DataArray(v.reshape(45, 3, 4), dims=("year", "latitude", "longitude"), coords={"year": y}), "hamed_rao")
+    for k in range(12):
+        one = variability.sen_interval(v[:, k], y); a = {n: float(t[n].values.ravel()[k]) for n in t}
+        assert (a["slope_per_decade"], a["slope_low"], a["slope_high"], a["p_value"]) == pytest.approx((one["slope"], one["low"], one["high"], one["p"])) and a["slope_low"] < a["slope_per_decade"] < a["slope_high"]
+        s = np.sort([(v[j, k] - v[i, k]) / (j - i) for i in range(45) for j in range(i + 1, 45)]) * 10; assert min(abs(s - one["low"])) < 1e-9 and min(abs(s - one["high"])) < 1e-9
+
+
+def test_trend_for_other_periods():
+    y = np.arange(1981, 2026); v = np.where(y < 1991, 0., (y - 1991.) * .1) + np.random.default_rng(0).normal(0, .01, 45)
+    r = variability.sensitivity(xr.DataArray(v, dims="year", coords={"year": y}))
+    assert [q["years"] for q in r] == ["1981-2025", "1985-2025", "1991-2025", "1981-2020", "1985-2020", "1991-2020"] and r[2]["slope"] == pytest.approx(1, abs=.02) and r[0]["slope"] < r[2]["slope"]
+
+
+def test_area_in_drought_by_month():
+    t = pd.date_range("2000-01-01", periods=3, freq="MS"); v = np.array([[[np.nan] * 3], [[-1., -2.5, 0.]], [[-1.6, .5, .5]]])
+    x = drought.extent(xr.DataArray(v, dims=("time", "latitude", "longitude"), coords={"time": t}), [1., 3., 4.])
+    assert np.isnan(x.iloc[0]).all() and x.iloc[1].tolist() == pytest.approx([50, 37.5, 37.5]) and x.iloc[2].tolist() == pytest.approx([12.5, 12.5, 0]) and list(x.index)[-1] == "2000-03"

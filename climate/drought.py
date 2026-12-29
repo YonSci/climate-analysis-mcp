@@ -102,6 +102,16 @@ def events(v, first: int, stamp) -> dict:
             "longest_event_minimum": low, "max_severity": severity, "ongoing": ongoing.astype("float32"), "event_months": total}
 
 
+def extent(spi: xr.DataArray, w) -> pd.DataFrame:
+    """Share of the area (%) with SPI-12 of -1, -1.5 and -2 or lower in every month. w: area of each cell inside the region."""
+    v = spi.values.reshape(spi.sizes["time"], -1)
+    ok = np.isfinite(v).any(0) & (np.asarray(w) > 0)
+    v, w = v[:, ok], np.asarray(w, float)[ok]
+    has = np.isfinite(v).all(1)
+    out = {k: np.where(has, 100 * ((v <= x) @ w) / w.sum() if len(w) else np.nan, np.nan) for k, x in (("pct_area_le_1", -1), ("pct_area_le_1_5", -1.5), ("pct_area_le_2", -2))}
+    return pd.DataFrame(out, index=pd.DatetimeIndex(spi.time.values).strftime("%Y-%m"))
+
+
 def _longest(dry):
     run = best = np.zeros(dry.shape[1:], "float32")
     for x in dry:

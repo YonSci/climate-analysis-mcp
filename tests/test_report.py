@@ -88,6 +88,31 @@ def test_defaults_are_recorded():
     assert s["baseline"] == [1981, 2010] and s["comparison"] == [2011, 2025] and s["indicators"] == ["SPI12", "R95p"] and s["min_coverage_pct"] == 80
 
 
+def test_subject_sets_indicators_title_and_last_year(monkeypatch):
+    from climate import analysis
+    monkeypatch.setattr(analysis, "years_on_disk", lambda n: list(range(1981, {"pr": 2023, "tas": 2025, "tasmax": 2024, "tasmin": 2024}[n] + 1)))
+    s = resolve(ReportRequest(region="Kenya", subject="temperature")); assert s["trend_period"] == [1981, 2024] and "rainfall" not in s["indicators"] and s["title"] == "Temperature change and heat: Kenya" and "rain" not in s["question"]
+    s = resolve(ReportRequest(region="Kenya", indicators=["tmean"])); assert s["trend_period"] == [1981, 2025] and s["subject"] == "temperature"
+    s = resolve(ReportRequest(region="Kenya")); assert s["trend_period"] == [1981, 2023] and s["title"].startswith("Rainfall variability")
+    s = resolve(ReportRequest(region="Kenya", subject="both")); assert {"rainfall", "tmean"} <= set(s["indicators"]) and s["title"] == "Rainfall and temperature change: Kenya"
+    with pytest.raises(ValueError, match="not both"): resolve(ReportRequest(region="Kenya", subject="both", indicators=["tmean"]))
+
+
+def test_chosen_files_are_never_replaced(tmp_path, monkeypatch):
+    from climate import analysis
+    from climate.report import evidence
+    for m in (evidence, analysis): monkeypatch.setattr(m, "OUTPUTS", tmp_path)
+    monkeypatch.setattr(analysis, "index_signature", lambda k, iso, *a: "sig" if iso == ["KEN"] or len(iso) > 1 else "")
+    for rid in ("africa", "ken"):
+        f = analysis.index_file("CDD", rid, 1981, 2025, 1, None); f.parent.mkdir(parents=True); xr.Dataset(attrs={"signature": "sig", "settings": "{}"}).to_netcdf(f)
+    def pick(mode, files):
+        ev = SimpleNamespace(files={}); x = evidence.Files({"mode": mode, "files": files, "region_id": "ken", "region": "ken", "trend_period": [1981, 2025]}, ev); return x.index("CDD").parent.name, [q["used_as"] for q in ev.files.values()]
+    assert pick("existing", ["indices/ken/CDD_1981_2025.nc"]) == ("ken", [evidence.CHOSEN]) and pick("analyze", [])[0] == "africa"
+    assert pick("existing", ["indices/ken/Rx5day_1981_2025.nc"])[1] == [evidence.ADDED]
+    xr.Dataset(attrs={"signature": "old", "settings": "{}"}).to_netcdf(tmp_path / "indices/ken/CDD_1981_2025.nc")
+    with pytest.raises(ValueError, match="other input files"): pick("existing", ["indices/ken/CDD_1981_2025.nc"])     # an outdated chosen file is an error, not a reason to take another
+
+
 # ------------------------------------------------------------------ complete reports
 
 def build_data(tmp):
@@ -231,7 +256,7 @@ def test_existing_results_incomplete_and_stale_data(world):
         three = one.result() and pool.submit(make, tmp, ok=False, region="Lesotho", indicators=["rainfall", "tmean"], seasons=["annual"], formats=["html"], allow_partial=False)
         old, part, refused = one.result(), two.result(), three.result()
     # nothing is calculated again, and the numbers are those of the first report
-    m = json.loads((Path(old["folder"]) / "audit/manifest.json").read_text(encoding="utf-8")); assert {x["used_as"] for x in m["results_used"].values()} == {"existing result with the same inputs, method and settings"}
+    m = json.loads((Path(old["folder"]) / "audit/manifest.json").read_text(encoding="utf-8")); assert {x["used_as"] for x in m["results_used"].values()} == {"chosen in the request"} and not old["additional_results"] and all(len(x["sha256"]) == 64 for x in m["results_used"].values())
     assert parts(old["folder"])[2]["rainfall.annual.all.trend"].value == parts(a["folder"])[2]["rainfall.annual.all.trend"].value and old["state"] == "ready_for_review"
     # a missing indicator is a named gap, and the report says that it is a draft
     assert part["state"] == "draft_partial" and part["gaps"][0]["indicator"] == "tmean"; html = Path(part["files"]["html"]).read_text(encoding="utf-8")

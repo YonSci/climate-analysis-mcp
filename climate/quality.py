@@ -21,6 +21,36 @@ def stamp(path) -> list:
     return [s.st_size, s.st_mtime_ns]
 
 
+def file_sha256(path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def checksums(names, years) -> dict[str, str]:
+    """SHA-256 of the yearly input files. Kept in data/africa/checksums.json and calculated again only when size or time of a file changed."""
+    from concurrent.futures import ThreadPoolExecutor
+    store = DATA / "africa" / "checksums.json"
+
+    def read():
+        try:
+            return json.loads(store.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    known, files = read(), {f"{n}_{y}": year_file(n, y) for n in names for y in years}
+    todo = [k for k, f in files.items() if known.get(k, {}).get("file") != stamp(f)]
+    if todo:
+        with ThreadPoolExecutor(3) as ex:
+            new = {k: {"file": s, "sha256": h} for k, s, h in ex.map(lambda k: (k, stamp(files[k]), file_sha256(files[k])), todo)}
+        known = {**read(), **new}                   # another process may have added some
+        tmp = store.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(known), encoding="utf-8")
+        try:
+            os.replace(tmp, store)
+        except PermissionError:                     # in use by another process: they are calculated again next time
+            tmp.unlink(missing_ok=True)
+    return {k: known[k]["sha256"] for k in files}
+
+
 def _sha(x: bytes) -> str:
     return hashlib.sha1(x).hexdigest()[:12]
 
@@ -65,7 +95,10 @@ def inspect(name: str, year: int, months: int = 12) -> dict:
     if name == "tasmin" and other.exists():
         with xr.open_dataarray(other) as d:
             x = d.load()
-        if x.shape == da.shape:
+        if x.shape != da.shape or not all(np.allclose(x[c], da[c], atol=1e-4) for c in ("latitude", "longitude")):
+            bad.append("the cells are not the same as those of tasmax")
+            out["pair"] = stamp(other)
+        else:
             over = v - x.values[:, W]
             n = int((over > 0.01).sum())
             out |= {"pair": stamp(other), "above": n, "above_pct": 100 * n / over.size, "above_max": round(float(np.nanmax(over)), 2) if n else 0.0}
@@ -117,9 +150,17 @@ def problems(name: str, recs: dict[int, dict]) -> list[str]:
     return out
 
 
+def same_grid(recs: dict[str, dict[int, dict]]) -> list[str]:
+    """Variables that are calculated together must have the same cells: two shifted grids can have the same number of rows and columns."""
+    first = {n: next((x["grid"] for x in r.values() if "grid" in x), None) for n, r in recs.items()}
+    have = [n for n in first if first[n]]
+    return [f"{n}: the cells are not the same as those of {have[0]}" for n in have[1:] if first[n] != first[have[0]]]
+
+
 def require(names, start: int, end: int):
     """Calculations refuse data that did not pass."""
-    bad = [p for n in names for p in problems(n, records(n, range(start, end + 1)))]
+    recs = {n: records(n, range(start, end + 1)) for n in names}
+    bad = [p for n in names for p in problems(n, recs[n])] + same_grid(recs)
     if bad:
         raise ValueError(f"The data did not pass the checks: {'; '.join(bad[:5])}" + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
                          + ". Run check_data for the full list.")

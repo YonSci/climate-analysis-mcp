@@ -12,7 +12,7 @@ import numpy as np
 import xarray as xr
 from pydantic import BaseModel, ConfigDict
 
-from .. import analysis, captions, indices, rainy_season, regions, variability
+from .. import analysis, captions, indices, quality, rainy_season, regions, variability
 from ..config import ARID_MM, OUTPUTS, RES, SEASON_MM, SEASONS, grid
 from . import stats
 from .request import VARIABILITY, variables
@@ -158,6 +158,10 @@ class Places:
 
 # ------------------------------------------------------------------ result files
 
+SAME, CHOSEN = "existing result with the same inputs, method and settings", "chosen in the request"
+ADDED = "additional result: not chosen in the request, but needed for the chosen indicators and seasons"
+
+
 class Files:
     """Finds current result files or calculates them. A file counts as current only when inputs, method and settings are the same."""
     def __init__(self, scope, ev, progress=None):
@@ -168,14 +172,22 @@ class Files:
         with xr.open_dataset(path) as f:
             a = dict(f.attrs)
         rel = Path(path).resolve().relative_to(OUTPUTS.resolve()).as_posix()
-        self.ev.files[rel] = {"signature": a.get("signature"), "tool": a.get("tool"), "created": a.get("created"), "source": a.get("source"), "input_years": a.get("input_years"),
+        self.ev.files[rel] = {"sha256": quality.file_sha256(path), "input_sha256": a.get("input_sha256"), "code_commit": a.get("code_commit"), "signature": a.get("signature"), "tool": a.get("tool"), "created": a.get("created"), "source": a.get("source"), "input_years": a.get("input_years"),
                               "input_files_written": a.get("input_files_written"), "settings": json.loads(a.get("settings", "{}")), "used_as": how}
         return Path(path)
 
+    @staticmethod
+    def _name(path):
+        return Path(path).resolve().relative_to(OUTPUTS.resolve()).as_posix()
+
     def _find(self, options, compute, what):
+        how = SAME
+        if self.s["mode"] == "existing":            # the files that were chosen, and no others in their place
+            mine = [(p, s) for p, s in options if self._name(p) in self.s["files"]]
+            options, how = (mine, CHOSEN) if mine else (options, ADDED)
         for path, sig in options:
             if path.exists() and analysis._is_current(path, sig):
-                return self._use(path, "existing result with the same inputs, method and settings")
+                return self._use(path, how)
         if self.s["mode"] == "existing":
             raise ValueError(f"{what}: the stored result is missing or was made from other input files, settings or methods. Calculate it again, or use mode 'analyze'.")
         self.progress(f"calculating {what}")
@@ -256,6 +268,10 @@ class Builder:
             self.guard("SPI12", self.drought)
         if "dry_spells" in ind:
             self.guard("dry_spells", self.dry_spells)
+        if self.s["mode"] == "existing":
+            left = [f for f in self.s["files"] if f not in self.ev.files]
+            self.ev.check("Chosen results", not left, "every chosen result file is used, and additional ones are named in manifest.json",
+                          f"{len(self.s['files'])} chosen, {len(left)} not used" + (f": {', '.join(left)}" if left else ""), affected=left, action="Choose results for calendar years with the standard settings, or use mode 'analyze'.")
         self.trend_family()
         self.gauges()
         if not self.ev.results:
@@ -277,7 +293,6 @@ class Builder:
 
     def inputs(self, names):
         """The stored checks of the input files, read again only for changed files."""
-        from .. import quality
         self.progress("checking the input files")
         self.inventory = {}
         for n in names:
@@ -286,7 +301,8 @@ class Builder:
             good = [x for x in rec.values() if "mask" in x]
             self.ev.check(f"Input files of {n}", not bad, "every day present once and in order, project grid, right unit, plausible range, the same land cells in all years",
                           f"{len(rec)} yearly files, {len(bad)} problems" + (f": {'; '.join(bad[:3])}" if bad else ""), affected=[n], action="Run check_data and download the years again.")
-            self.inventory[n] = {"years": f"{self.start}–{self.end}", "files": len(rec), "problems": len(bad), "missing_pct": max((x["missing_pct"] for x in good), default=None),
+            sums = quality.checksums([n], range(self.start, self.end + 1))
+            self.inventory[n] = {"sha256": sums, "years": f"{self.start}–{self.end}", "files": len(rec), "problems": len(bad), "missing_pct": max((x["missing_pct"] for x in good), default=None),
                                  "source": next(k for k in captions.sources(type("D", (), {"attrs": {"input_variables": n}})))}
         if any(c["status"] == "failed" for c in self.ev.checks):
             raise ValueError("The input data did not pass the checks: " + "; ".join(c["observed"] for c in self.ev.checks if c["status"] == "failed"))

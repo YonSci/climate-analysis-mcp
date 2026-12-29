@@ -23,10 +23,11 @@ Example of a request (tool arguments and `request.json` are the same; only `regi
 
 | Argument | Meaning |
 |---|---|
-| `mode` | `analyze` reuses current results and calculates missing ones. `existing` takes `results` (files below `outputs/`, or ids of finished jobs), calculates nothing, and refuses results made from other input files or settings |
+| `mode` | `analyze` reuses current results and calculates missing ones. `existing` takes `results` (files below `outputs/`, or ids of finished jobs), calculates nothing, and refuses results made from other input files or settings. A chosen file is never replaced by another one. Other stored results that are also needed (for example the yearly SPI-12 next to the monthly one) are named as additional in the answer, in the report and in `manifest.json` |
 | `region` | `Africa`, a country, a country group or `bbox:south,west,north,east` |
 | `baseline`, `comparison`, `trend_period` | Only 1981-2010, 2011-last year and 1981-last year; other years are refused, not changed |
-| `seasons`, `indicators` | See `list_available`; the defaults depend on `profile` |
+| `seasons`, `indicators` | See `list_available`; the defaults depend on `profile` and `subject` |
+| `subject` | `rainfall` (default), `temperature` or `both`: the standard indicators when none are named. Title, question and last year follow the indicators |
 | `profile` | `brief` (short, no annex), `assessment` or `technical` (more indices) |
 | `formats` | Any of `pdf`, `html`, `docx` |
 | `allow_partial` | `true`: a missing indicator becomes a named gap in a draft. `false`: no report without it |

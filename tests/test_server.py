@@ -71,6 +71,9 @@ def test_server(env):
         await call("make_map", path=x["indices"]["SPI12"]["file"], start_year=2011, end_year=2015)
         # no end year: the last year on disk, not the last calendar year; every file says where it came from
         d = await job("analyze_drought", region="LSO", start_year=2006); assert d["years"] == "2006-2015"; assert 0 <= d["area_means"]["pct_months_le_1"] < 60
+        e = __import__("pandas").read_csv(d["area_in_drought"]["monthly_file"], index_col=0); last = d["area_in_drought"]["latest_month"]
+        assert len(e) == 35 * 12 and e.index[-1] == last["month"] == "2015-12" and last["pct_area_le_1"] == pytest.approx(e.iloc[-1]["pct_area_le_1"], abs=.06)
+        assert d["area_in_drought"]["largest"]["pct_area_le_1"] == pytest.approx(e.loc["2006-01":, "pct_area_le_1"].max(), abs=.06)
         z = await job("analyze_rainy_season", region="LSO"); assert list(z["zones"]) == ["Southern Africa"] and z["zones"]["Southern Africa"]["months"] == "Nov-Mar"
         await call("make_map", path=z["grid_file"], variable="longest")
         for f in (v["grid_file"], x["indices"]["TXx"]["file"], x["indices"]["SPI12"]["file"], d["grid_file"], z["grid_file"], z["yearly_file"]):

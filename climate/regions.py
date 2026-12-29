@@ -105,6 +105,22 @@ def _weights(iso: tuple, lat: tuple, lon: tuple) -> np.ndarray:
     return overlap_weights(c[c.iso3.isin(iso)].reset_index(drop=True), np.array(lat), np.array(lon)).sum(axis=0, keepdims=True)
 
 
+@lru_cache(64)
+def _area(iso: tuple) -> float:
+    c = countries()
+    if iso[0].startswith("bbox:"):
+        s, w, n, e = (float(x) for x in iso[0][5:].split(","))
+        part = c.clip(box(w, s, e, n), keep_geom_type=True)
+    else:
+        part = c[c.iso3.isin(iso)]
+    return float(part.to_crs(6933).area.sum())
+
+
+def area(iso) -> float:
+    """Land area of the region from its exact shape, in the unit of region_weights: the denominator for coverage, whether or not there are data."""
+    return _area(tuple(iso))
+
+
 def region_weights(iso, da) -> np.ndarray:
     """W[1, cell] for the union of the given countries on the grid of `da`."""
     return _weights(tuple(iso), tuple(da.latitude.values), tuple(da.longitude.values))

@@ -13,12 +13,13 @@ import pandas as pd
 import xarray as xr
 
 from . import __version__, download, drought, indices, quality, rainy_season, regions, variability
-from .config import ARID_MM, BASELINE, DATA, MONTHLY, OUTPUTS, SEASON_MM, SEASONS, TMIN_ABOVE_PCT, UNITS, previous_year_months, year_dir, year_file
+from .config import ARID_MM, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, TMIN_ABOVE_PCT, UNITS, previous_year_months, year_dir, year_file
 
 DATASETS = {"chirps": ("pr",), "agera5": ("tasmax", "tasmin"), "era5_monthly": ("tas",)}
 SOURCES = {"pr": "CHIRPS v3.0 final, daily RNL, 0.25 degree", "tasmax": "AgERA5 v2.0", "tasmin": "AgERA5 v2.0", "tas": "ERA5 monthly means, 0.25 degree"}
 VARIABLES = {"rainfall": "pr", "tmax": "tasmax", "tmin": "tasmin", "tmean": "tas"}
-NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain")
+# Raise a number when a calculation changes, so that results made before are calculated again. Indices have their own numbers in indices.VERSION.
+METHODS = {"variability": 1, "drought": 1, "dry spells in the rainy season": 1}
 CALIBRATED = {"SPI12", "SPEI12", "WSDI", "R95pTOT", "R95p"}
 
 
@@ -86,6 +87,12 @@ def r(x, n=2):
     return round(x, n) if np.isfinite(x) else None
 
 
+def _p(x):
+    """A p-value with two significant digits: a very small one must not look like zero."""
+    x = float(x)
+    return float(f"{x:.2g}") if np.isfinite(x) else None
+
+
 def available() -> dict:
     return {
         "datasets": {d: {n: _spans(years_on_disk(n)) or "nothing downloaded" for n in v} for d, v in DATASETS.items()},
@@ -108,7 +115,7 @@ def check(dataset: str, start: int, end: int) -> dict:
         raise ValueError(f"Unknown dataset {dataset!r}. Use one of {list(DATASETS)}.")
     if start > end:
         raise ValueError("start_year must not be after end_year.")
-    problems, out = [], {}
+    problems, out, every = [], {}, {}
     for n in DATASETS[dataset]:
         have = [y for y in years_on_disk(n) if start <= y <= end]
         part = {y: m for y, m in part_years(n).items() if start <= y <= end}
@@ -117,6 +124,7 @@ def check(dataset: str, start: int, end: int) -> dict:
             problems.append(f"{n}: missing years {', '.join(_spans(gone))}")
         recs = quality.records(n, have) | {y: quality.inspect(n, y, download.months_on_disk(n, y)) for y in part}
         problems += quality.problems(n, recs)
+        every[n] = recs
         good = [x for x in recs.values() if "mask" in x]
         if good:
             seen = [x for x in good if x["min"] is not None]
@@ -128,6 +136,7 @@ def check(dataset: str, start: int, end: int) -> dict:
             if above := [x for x in good if "above" in x]:
                 out[n]["tmin_above_tmax"] = {"land_values": sum(x["above"] for x in above), "highest_yearly_pct": r(max(x["above_pct"] for x in above), 4),
                                              "largest_degC": max(x["above_max"] for x in above), "accepted_below_pct": TMIN_ABOVE_PCT}
+    problems += quality.same_grid(every)
     return {"dataset": dataset, "passed": not problems, "problems": problems[:30], "problem_count": len(problems), "variables": out}
 
 
@@ -141,7 +150,10 @@ def _load(names, start, end, sy, sx) -> xr.Dataset:
             with xr.open_dataarray(year_file(n, y)) as f:
                 x = f.isel(latitude=sy, longitude=sx).load()
             if v is None:
-                v, coords = np.empty((len(time), *x.shape[1:]), "float32"), {"latitude": x.latitude, "longitude": x.longitude}
+                v = np.empty((len(time), *x.shape[1:]), "float32")
+            coords = coords or {"latitude": x.latitude, "longitude": x.longitude}
+            if x.shape[1:] != v.shape[1:] or not all(np.allclose(x[c], coords[c], atol=1e-4) for c in coords):       # the arrays are joined by position
+                raise ValueError(f"{n} {y} does not have the same cells as the other input files. Run check_data.")
             v[k:k + len(x)] = x.values
             k += len(x)
         out[n] = (("time", "latitude", "longitude"), v, {"units": UNITS[n]})
@@ -163,6 +175,11 @@ def _box(W, da):
     return m, slice(int(a[0]), int(a[-1]) + 1), slice(int(b[0]), int(b[-1]) + 1)
 
 
+def coverage(w, ok, iso) -> float:
+    """Share of the land area of the region with a value, in %. The land area comes from the borders, so places without data count."""
+    return r(min(100 * float(np.ravel(w)[np.ravel(ok)].sum()) / regions.area(iso), 100), 1)
+
+
 def clean_months(wet_months):
     """Sorted month list without repeats; None means the whole year."""
     if wet_months is None:
@@ -177,8 +194,36 @@ def signature(names, start, end, **settings) -> str:
     """Identifies input files, method and settings, so that outdated result files are never reused."""
     from importlib.metadata import version
     files = {f"{n}_{y}": quality.stamp(year_file(n, y)) for n in names for y in range(start, end + 1)}
+    if (m := METHODS.get(settings.get("analysis"), 1)) > 1:
+        settings = {**settings, "method": m}
     x = dict(files=files, baseline=BASELINE, arid=ARID_MM, xclim=version("xclim"), **settings)
     return hashlib.sha1(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+@lru_cache(1)
+def code_version() -> dict:
+    """Checksum of the program files and, in a git copy, the commit."""
+    import subprocess
+    from pathlib import Path
+    here, h = Path(__file__).parent, hashlib.sha256()
+    for f in sorted(here.rglob("*.py")):
+        h.update(f.relative_to(here).as_posix().encode() + f.read_bytes().replace(b"\r\n", b"\n"))
+    git = lambda *a: subprocess.run(["git", "-C", str(here), *a], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    try:
+        q = git("rev-parse", "HEAD")
+        commit = q.stdout.strip() + (" with local changes" if git("status", "--porcelain", "--", str(here)).stdout.strip() else "") if q.returncode == 0 else "not a git copy"
+    except (OSError, subprocess.SubprocessError):
+        commit = "unknown"
+    return {"code_sha256": h.hexdigest(), "code_commit": commit}
+
+
+@lru_cache(4)
+def _boundaries_sha(stamp) -> str:
+    return quality.file_sha256(BOUNDARIES / "countries.geojson")
+
+
+def boundaries_sha256() -> str:
+    return _boundaries_sha(tuple(quality.stamp(BOUNDARIES / "countries.geojson")))
 
 
 def provenance(names, start, end, sig=None, **settings) -> dict:
@@ -190,20 +235,23 @@ def provenance(names, start, end, sig=None, **settings) -> dict:
     return {"source": "; ".join(dict.fromkeys(SOURCES[n] for n in names)), "input_variables": ", ".join(names), "input_years": f"{start}-{end}",
             "input_files_written": f"{day(min(made))} to {day(max(made))}", "settings": json.dumps({"baseline": "-".join(b[:4] for b in BASELINE), **settings}),
             "signature": sig or signature(names, start, end, **settings), "tool": f"Africa climate tools {__version__}",
-            "libraries": ", ".join(f"{p} {version(p)}" for p in ("xclim", "xarray", "numpy", "scipy", "pymannkendall")),
+            "libraries": ", ".join(f"{p} {version(p)}" for p in ("xclim", "xarray", "numpy", "scipy", "pymannkendall", "pandas", "netCDF4", "geopandas", "shapely")),
+            "input_sha256": hashlib.sha256("\n".join(f"{k} {v}" for k, v in sorted(quality.checksums(names, range(start, end + 1)).items())).encode()).hexdigest(),
+            "boundaries_sha256": boundaries_sha256(), "quality_checks": json.dumps({n: quality.VERSION[n] for n in names}), **code_version(),
             "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def _origin(path) -> dict:
     """The short form of the provenance for a tool answer."""
     with xr.open_dataset(path) as f:
-        return {k: f.attrs[k] for k in ("source", "input_years", "input_files_written", "tool", "created") if k in f.attrs}
+        out = {k: f.attrs[k] for k in ("source", "input_years", "input_files_written", "tool", "created", "code_commit") if k in f.attrs}
+    return out | {"file_sha256": quality.file_sha256(path)}
 
 
 def _is_current(path, sig) -> bool:
     try:
         with xr.open_dataset(path) as f:
-            return f.attrs.get("signature") == sig
+            return f.attrs.get("signature") == sig and f.attrs.get("boundaries_sha256", boundaries_sha256()) == boundaries_sha256()
     except Exception:
         return False
 
@@ -212,7 +260,7 @@ def index_file(k, region_id, start, end, season_start, wet_months):
     tag = ""
     if k in indices.RAIN_KEYS and season_start != 1:
         tag += f"_from{season_start:02d}"
-    if k == "CDD" and wet_months:
+    if k in ("CDD", "CDDcal") and wet_months:
         tag += "_wet" + "-".join(str(m) for m in wet_months)
     return OUTPUTS / "indices" / region_id / f"{k}_{start}_{end}{tag}.nc"
 
@@ -309,11 +357,17 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
         b, n = s.sel(year=slice(*base)), s.sel(year=slice(base[1] + 1, None))
         summary[k] = {"file": str(f), "units": x.attrs.get("units"), "baseline_mean": r(b.mean()) if b.size else None,
                       "mean_after_baseline": r(n.mean()) if n.size else None, "years": f"{int(s.year[0])}-{int(s.year[-1])}", "baseline_years_used": span(b.year.values)}
+        w = regions.region_weights(iso, x)[0]
+        summary[k]["area_with_values_pct_of_region"] = coverage(w, np.isfinite(x.values).any(0), iso)
+        if k in ("SPI12", "SPEI12"):
+            q = x.values[np.isfinite(x.values)]
+            summary[k]["values_at_or_beyond_3_pct"] = r(100 * (np.abs(q) >= 3).mean()) if q.size else None
+            summary[k]["limit_note"] = "30 baseline years can not grade values beyond 3" + ("; SPEI is cut there." if k == "SPEI12" else ".")
         if k in DAILY_LIMITED:
             summary[k]["caution"] = "Daily CHIRPS amounts are 5-day totals split with ERA5 timing."
         if s.sizes["year"] >= 10 and np.isfinite(s).all():
             t = variability.trend(s)
-            summary[k] |= {"trend_per_decade": r(t.slope_per_decade, 3), "trend_p_value": r(t.p_value, 4)}
+            summary[k] |= {"trend_per_decade": r(t.slope_per_decade, 3), "trend_p_value": _p(t.p_value)}
     return {"region": label, "indices": summary, "provenance": _origin(files[which[0]]), "note": "Area-weighted regional means of annual values."}
 
 
@@ -407,10 +461,18 @@ def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=
     path = save(ds, OUTPUTS / "drought" / rid / f"SPI12_monthly_{start_year}_{end_year}.nc")
     w = regions.region_weights(iso, ds["mean"])
     s = regions.zonal_mean(w, ds.to_array("v"), [rid]).isel(region=0)
+    extent = drought.extent(spi, w[0])
+    csv = OUTPUTS / "drought" / rid / f"SPI12_area_in_drought_{first_year}_{end_year}.csv"
+    extent.round(2).to_csv(csv, index_label="month")
+    recent = extent.loc[f"{start_year}-01":f"{end_year}-12"]
+    top = recent["pct_area_le_1"].idxmax() if recent["pct_area_le_1"].notna().any() else None
     if progress:
         progress(3, 3)
     return {"region": label, "years": f"{start_year}-{end_year}", "area_means": {str(k): r(s.sel(v=k)) for k in s.v.values if k not in drought.DATES},
-            "units": {k: v[1] for k, v in drought.NAMES.items()}, "grid_file": path, "map_variables": list(ds.data_vars), "provenance": _origin(path),
+            "units": {k: v[1] for k, v in drought.NAMES.items()}, "grid_file": path, "area_with_values_pct_of_region": coverage(w[0], ds["mean"].notnull().values, iso),
+            "area_in_drought": {"unit": "% of the area with values", "latest_month": {"month": recent.index[-1]} | {k: r(v, 1) for k, v in recent.iloc[-1].items()},
+                                "largest": {"month": top, "pct_area_le_1": r(recent["pct_area_le_1"].max(), 1)}, "monthly_file": str(csv)},
+            "map_variables": list(ds.data_vars), "provenance": _origin(path),
             "note": "A drought event is an unbroken spell of SPI-12 below 0 that reaches -1; it ends when SPI-12 is 0 or more. Events count if they reach -1 inside the period, with their whole length. SPI-12 below -3 can not be graded with 30 baseline years. Cells below 100 mm a year are not included."}
 
 
@@ -474,9 +536,9 @@ def analyze_rainy_season(region="Africa", season="main", start_year=1981, end_ye
             tested = q & (ds.significant.values >= 0)
             up = lambda s: r(100 * w[tested & (ds.significant.values == 1) & (s * ds.longest_slope_per_decade.values > 0)].sum() / w[tested].sum(), 1)
             rows[z[0]] = {"months": rainy_season.months_name(z[1 + second]), **{f"{k}_{spans['']}": mean(ds[k], q) for k in series},
-                          **{f"{k}_change": mean(ds[f"{k}_change"], q) for k in series}, "area_longer_significant_pct": up(1), "area_shorter_significant_pct": up(-1)}
-    return {"region": label, "season": season, "zones": rows, "grid_file": path, "yearly_file": yearly_path, "provenance": _origin(path), "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED],
-            "note": f"Dry day: less than 1 mm. Spells are cut at the first and last day of the season. Cells need at least {rainy_season.MIN_SEASON_MM:.0f} mm in the season. "
+                          **{f"{k}_change": mean(ds[f"{k}_change"], q) for k in series}, "area_tested_pct_of_zone": r(100 * w[tested].sum() / w[q].sum(), 1), "area_longer_significant_pct": up(1), "area_shorter_significant_pct": up(-1)}
+    return {"region": label, "season": season, "zones": rows, "area_included_pct_of_region": coverage(w, ok, iso), "grid_file": path, "yearly_file": yearly_path, "provenance": _origin(path), "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED],
+            "note": f"The shares of area with longer or shorter spells are of the area tested. Dry day: less than 1 mm. Spells are cut at the first and last day of the season. Cells need at least {rainy_season.MIN_SEASON_MM:.0f} mm in the season. "
                     "Seasons across the year end start in 1982.",
             "caution": "Daily CHIRPS amounts are 5-day totals split with ERA5 timing, so single dry spells are uncertain; use the maps for patterns, not for single places."}
 
@@ -528,6 +590,9 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
     if progress:
         progress(2, 3)
     ds["slope_per_decade"], ds["p_value"] = t.slope_per_decade, t.p_value
+    for k in ("slope_low", "slope_high"):
+        if k in t:
+            ds[k] = t[k].assign_attrs(units=f"{units}/decade", long_name=f"{'Lower' if k == 'slope_low' else 'Upper'} 95 % confidence limit of Sen's slope", period=f"{int(ty.year[0])}-{int(ty.year[-1])}")
     trend_span = f"{int(ty.year[0])}-{int(ty.year[-1])}"
     if name == "pr":
         ds["slope_pct_per_decade"] = (100 * ds["slope_per_decade"] / ds["mean"]).where(rainy)
@@ -582,13 +647,16 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
     c = variability.climatology(s)
     order = np.argsort(z.values)
     res = {"region": label, "variable": variable, "season": season, "units": units, "baseline_mean": r(c["mean"]), "baseline_years_used": used,
-           "baseline_std": r(c["std"]), "trend_per_decade": r(rt.slope_per_decade, 3), "trend_p_value": r(rt.p_value, 4), "trend_years": trend_span,
-           "area_tested_pct_of_region": r(100 * area[known].sum() / area[land].sum(), 1), "area_not_significant_pct": share(known & ~sig),
+           "baseline_std": r(c["std"]), "trend_per_decade": r(rt.slope_per_decade, 3), "trend_p_value": _p(rt.p_value), "trend_years": trend_span,
+           "area_tested_pct_of_region": coverage(w[0], known, iso), "area_too_dry_to_test_pct_of_region": coverage(w[0], land & ~known, iso),
+           "area_without_data_pct_of_region": r(max(100 - coverage(w[0], land, iso), 0), 1),
+           "trend_for_other_periods": [{k: v if k == "years" else _p(v) if k == "p" else r(v, 3) for k, v in q.items()} for q in variability.sensitivity(s)],
+           "area_not_significant_pct": share(known & ~sig),
            "area_significant_increase_pct": share(up), "area_significant_decrease_pct": share(sig & ~up),
            "lowest_years": {int(s.year[i]): r(z[i]) for i in order[:3]}, "highest_years": {int(s.year[i]): r(z[i]) for i in order[-3:]},
            "grid_file": path, "series_file": str(csv), "provenance": _origin(path), "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED],
            "significance": "False discovery rate 10 % over the cells tested; for rainfall, only cells with at least 100 mm a year and 25 mm in the season.",
-           "note": "Significant shares are of the area tested. Annual rainfall is scaled to 365.25 days. Regional values are area-weighted; lowest/highest years are standardised anomalies against the baseline."}
+           "note": "The shares of significant area are of the area tested; the tested, too dry and no-data shares are of the land area of the region. trend_for_other_periods shows how much the regional trend depends on the first and last year. Annual rainfall is scaled to 365.25 days. Regional values are area-weighted; lowest/highest years are standardised anomalies against the baseline."}
     if name == "pr":
         res["caution"] = ("CHIRPS is ERA5 rainfall in 1981 and for about half of 1982 and 1984, because satellite data are missing, and has lost most of its gauges in "
                           "Central Africa since 1990. Repeat important trends with trend_start=1985. The gauge-only GPCC data show about half of the Congo Basin drying.")

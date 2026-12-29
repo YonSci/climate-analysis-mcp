@@ -12,7 +12,7 @@ import xarray as xr
 from shapely.geometry import LineString, Polygon
 
 from . import __version__, names as naming, rainy_season, regions
-from .config import ARID_MM, BASELINE, BOUNDARIES, DISCLAIMER, OUTPUTS, SEASON_MM
+from .config import ARID_MM, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM
 
 ALBERS = "ESRI:102022"      # Africa Albers Equal Area Conic
 BLUE = ["#eaf2fb", "#c3daf3", "#93bce6", "#5d98d3", "#3072b3", "#174a7c", "#0b2747"]
@@ -236,7 +236,7 @@ def _publication(path, variable, start_year, end_year, work=None) -> dict:
     if not p.is_relative_to(OUTPUTS.resolve()) or p.suffix != ".nc" or not p.exists():
         raise ValueError(f"No such result file. Give the path of a .nc file under {OUTPUTS}.")
     with xr.open_dataset(p) as f:
-        names = [v for v in f.data_vars if v not in ("p_value", "significant", "cv_change_significant", "season_rain")]
+        names = [v for v in f.data_vars if v not in NOT_MAPPED]
         variable = variable or names[0]
         t = f.time.dt.year.values if "time" in f.dims else None
         if variable in names:
@@ -274,7 +274,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
         raise ValueError(f"No such result file. Give the path of a .nc file under {OUTPUTS}.")
     with xr.open_dataset(p) as f:
         ds = f.load()
-    names = [v for v in ds.data_vars if v not in ("p_value", "significant", "cv_change_significant", "season_rain")]
+    names = [v for v in ds.data_vars if v not in NOT_MAPPED]
     variable = variable or names[0]
     if variable not in names:
         raise ValueError(f"{variable!r} is not in this file. Use one of {names}.")

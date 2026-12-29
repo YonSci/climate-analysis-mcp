@@ -142,18 +142,18 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
 @tool
 def generate_report(region: str | None = None, title: str | None = None, question: str | None = None, mode: Literal["analyze", "existing"] = "analyze",
                     results: list[str] | None = None, baseline: list[int] | None = None, comparison: list[int] | None = None, trend_period: list[int] | None = None,
-                    seasons: list[str] | None = None, indicators: list[str] | None = None, audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy",
+                    seasons: list[str] | None = None, indicators: list[str] | None = None, subject: Literal["rainfall", "temperature", "both"] | None = None, audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy",
                     profile: Literal["brief", "assessment", "technical"] = "assessment", formats: list[Literal["pdf", "html", "docx"]] = ["pdf", "html", "docx"],
                     language: Literal["en"] = "en", allow_partial: bool = True, map_style: Literal["publication"] = "publication", include_annex: bool = True) -> dict:
     """Start a climate report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and checks. Allow about 5 minutes.
     Everything is in one folder, outputs/reports/DATE_TITLE/, and the files carry the same name. Give a short title that names the work and the area, and tell the user the folder.
 
     mode 'analyze': give a region ('Africa', a country, a group or a box); missing results are calculated. mode 'existing': give results (files from list_available, or ids of finished jobs) and no region, seasons or indicators.
-    indicators: see report_indicators in list_available, e.g. rainfall, rainfall_cv, PRCPTOT, CDD, Rx5day, R95p, SPI12, dry_spells. profile: brief (short), assessment (default) or technical (more indices).
+    indicators: see report_indicators in list_available, e.g. rainfall, rainfall_cv, PRCPTOT, CDD, Rx5day, R95p, SPI12, dry_spells. Without indicators, subject chooses the standard ones: rainfall (default), temperature or both. profile: brief (short), assessment (default) or technical (more indices).
     baseline must be [1981, 2010]; comparison is [2011, last year] and trend_period [1981, last year]. All text and numbers are written by rules from stored results. Use the findings of the finished job as they are:
     do not add numbers, causes or impacts, and say that no person has reviewed the report yet."""
     given = {k: v for k, v in dict(region=region, title=title, question=question, mode=mode, results=results, baseline=baseline, comparison=comparison, trend_period=trend_period, seasons=seasons,
-                                   indicators=indicators, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
+                                   indicators=indicators, subject=subject, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
     resolve_report(ReportRequest(**given))              # wrong options are answered at once
     return jobs.start("generate_report", given)
 

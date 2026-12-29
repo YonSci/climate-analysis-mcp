@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import __version__, captions, names
 from ..config import OUTPUTS
 from . import check, figures, render, stats
-from .evidence import Builder
+from .evidence import ADDED, Builder
 from .request import ReportRequest, resolve
 from .story import Story
 
@@ -257,6 +257,7 @@ def answer(folder: Path) -> dict:
     main = next((b for b in r["blocks"] if b.get("id") == "key"), None)
     failed = [c for c in v["checks"] if c["status"] == "failed"]
     return {"report_id": v["report_id"], "state": v["state"], "folder": str(folder), "files": {k: str(f) for k, f in _edition_files(folder).items()}, "bundle": str(next(folder.glob("*.zip"), "")), "statistics": str(folder / "statistics.csv"),
+            "additional_results": [k for k, x in json.loads((folder / "audit" / "manifest.json").read_text(encoding="utf-8")).get("results_used", {}).items() if x.get("used_as") == ADDED],
             "findings": [i["text"] for i in first["items"]], "coverage_pct": {row[0]: row[-1] for row in main["rows"]} if main else {}, "gaps": v["gaps"], "withheld_places": sorted({g["place"] for g in v["withheld"]})[:20],
             "checks": v["summary"], "failed_checks": [f"{c['rule']}: {c['observed'][:200]}" for c in failed][:5],
             "failed_formats": sorted({c["affected"][0] for c in failed if c["rule"].startswith("Making")}), "review": v["review"] or "No scientific review has been recorded."}

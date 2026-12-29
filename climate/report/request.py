@@ -20,6 +20,24 @@ PROFILES = {"brief": ("rainfall", "rainfall_cv", "Rx5day", "CDD", "SPI12"),
             "assessment": ("rainfall", "rainfall_cv", "PRCPTOT", "CDD", "Rx5day", "R95p", "SPI12", "dry_spells"),
             "technical": ("rainfall", "rainfall_cv", "PRCPTOT", "R1mm", "SDII", "R20mm", "CDD", "Rx5day", "R95p", "R95pTOT", "SPI12", "dry_spells")}
 
+HEAT = ("tmean", "tmax", "tmin", "TXx", "TXge35", "WSDI")
+HEAT_PROFILES = {"brief": ("tmean", "TXge35"), "assessment": HEAT, "technical": HEAT}
+TEXT = {        # subject: default title and question
+    "rainfall": ("Rainfall variability, extremes and drought", "Where and when have rainfall patterns changed, how large are the changes, and how reliable is the evidence?"),
+    "temperature": ("Temperature change and heat", "Where and when have temperatures changed, how large are the changes, and how reliable is the evidence?"),
+    "both": ("Rainfall and temperature change", "Where and when have rainfall and temperature changed, how large are the changes, and how reliable is the evidence?")}
+
+
+def subject_of(ind) -> str:
+    hot = [k in HEAT for k in ind]
+    return "temperature" if all(hot) else "both" if any(hot) else "rainfall"
+
+
+def last_year(names, allow_partial: bool) -> int:
+    """The last year on disk of the variables a report needs. An incomplete report does not wait for a variable without any data."""
+    have = [n for n in names if analysis.years_on_disk(n)] if allow_partial else names
+    return analysis.last_year(have or names)
+
 
 class ReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,6 +51,7 @@ class ReportRequest(BaseModel):
     trend_period: tuple[int, int] | None = None
     seasons: list[str] | None = None
     indicators: list[str] | None = None
+    subject: Literal["rainfall", "temperature", "both"] | None = None        # which standard indicators, when none are named
     audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy"
     profile: Literal["brief", "assessment", "technical"] = "assessment"
     formats: list[Literal["pdf", "html", "docx"]] = ["pdf", "html", "docx"]
@@ -138,7 +157,7 @@ def resolve(req: ReportRequest) -> dict:
     if req.mode == "existing":
         if not req.results:
             raise ValueError("mode 'existing' needs results: result files or job ids. Use mode 'analyze' to calculate them.")
-        given = [k for k in ("region", "seasons", "indicators") if getattr(req, k) is not None]
+        given = [k for k in ("region", "seasons", "indicators", "subject") if getattr(req, k) is not None]
         if given:
             raise ValueError(f"mode 'existing' takes {', '.join(given)} from the results; leave them out, or use mode 'analyze'.")
         files = _files_of(req.results)
@@ -150,10 +169,14 @@ def resolve(req: ReportRequest) -> dict:
         if not req.region:
             raise ValueError("Give a region: 'Africa', a country, a country group or 'bbox:south,west,north,east'.")
         files, region = [], req.region
-        ind = list(dict.fromkeys(indicator(k) for k in (req.indicators or PROFILES[req.profile])))
+        if req.indicators and req.subject:
+            raise ValueError("Give indicators or a subject, not both.")
+        rain, hot = PROFILES[req.profile], HEAT_PROFILES[req.profile]
+        usual = {"temperature": hot, "both": (*rain, *hot)}.get(req.subject, rain)
+        ind = list(dict.fromkeys(indicator(k) for k in (req.indicators or usual)))
         sea = list(dict.fromkeys(season(s) for s in (req.seasons or ["annual", "MAM", "JJAS", "OND", "DJF"])))
         start = BASE[0]
-        end = req.trend_period[1] if req.trend_period else req.comparison[1] if req.comparison else analysis.last_year(["pr"])
+        end = req.trend_period[1] if req.trend_period else req.comparison[1] if req.comparison else last_year(sorted({v for k in ind for v in variables(k)}), req.allow_partial)
     if not ind:
         raise ValueError("Give at least one indicator.")
     rid, label, iso = regions.resolve(region)
@@ -172,12 +195,13 @@ def resolve(req: ReportRequest) -> dict:
     if set(ind) & set(VARIABILITY) and "annual" not in sea and req.mode == "analyze":
         sea = ["annual", *sea]                          # annual values carry the summary
     sea = sorted(sea, key=["annual", *SEASONS].index)
-    return {"region": region, "region_id": rid, "region_name": label, "iso3": iso, "mode": req.mode, "files": [f.relative_to(OUTPUTS.resolve()).as_posix() for f in files],
+    subject = subject_of(ind)
+    return {"region": region, "region_id": rid, "subject": subject, "region_name": label, "iso3": iso, "mode": req.mode, "files": [f.relative_to(OUTPUTS.resolve()).as_posix() for f in files],
             "baseline": list(BASE), "comparison": [BASE[1] + 1, end], "trend_period": [start, end], "check_trend_start": req.check_trend_start, "seasons": sea,
             "indicators": ind, "audience": req.audience, "profile": req.profile, "formats": list(dict.fromkeys(req.formats)), "language": req.language, "allow_partial": req.allow_partial,
             "map_style": req.map_style, "include_annex": req.include_annex and req.profile != "brief", "min_coverage_pct": req.min_coverage_pct,
-            "title": (req.title or "").strip() or f"Rainfall variability, extremes and drought: {'Africa' if rid == 'africa' else label}",
-            "question": (req.question or "").strip() or "Where and when have rainfall patterns changed, how large are the changes, and how reliable is the evidence?"}
+            "title": (req.title or "").strip() or f"{TEXT[subject][0]}: {'Africa' if rid == 'africa' else label}",
+            "question": (req.question or "").strip() or TEXT[subject][1]}
 
 
 ZONE_NAMES = [z[0] for z in rainy_season.ZONES]

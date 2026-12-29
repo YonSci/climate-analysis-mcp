@@ -75,7 +75,15 @@ def _trend(v, years, method):
     return slope, kendalltau(years, v)[1]
 
 
-def _hamed_rao(v, years, with_variance=False):
+def _limits(slopes, var, level):
+    """Confidence limits of Sen's slope (Sen 1968) for each column: slopes sorted, var the variance of S."""
+    n, c = len(slopes), norm.ppf(0.5 + level / 2) * np.sqrt(var)
+    a, b = np.floor((n - c) / 2).astype(int), np.ceil((n + c) / 2).astype(int)
+    k = np.arange(slopes.shape[1])
+    return slopes[np.maximum(a - 1, 0), k], slopes[np.minimum(b, n - 1), k]
+
+
+def _hamed_rao(v, years, with_variance=False, level=None):
     """Sen's slope per decade and Hamed-Rao p-value of many series (year, cell) at once.
 
     Same as pymannkendall.hamed_rao_modification_test (all lags whose rank autocorrelation is significant at 5 %; ties in the
@@ -86,7 +94,8 @@ def _hamed_rao(v, years, with_variance=False):
     n = len(v)
     i, j = np.triu_indices(n, 1)
     d = v[j] - v[i]
-    slope = np.median(d / (years[j] - years[i])[:, None], axis=0)
+    slopes = np.sort(d / (years[j] - years[i])[:, None], axis=0)
+    slope = np.median(slopes, axis=0)
     step = np.median(d / (j - i)[:, None], axis=0)
     s = np.sign(d).sum(0)
     ties = (v[:, None] == v[None]).sum(0).astype(float)                         # size of the tied group of every value
@@ -101,9 +110,12 @@ def _hamed_rao(v, years, with_variance=False):
             extra += np.where(np.abs(r) > limit, (n - lag) * (n - lag - 1) * (n - lag - 2) * r, 0)
         var = var * np.maximum(1 + 2 / (n * (n - 1) * (n - 2)) * extra, 1)
         z = np.where(s == 0, 0, (s - np.sign(s)) / np.sqrt(var))
-    p = 2 * (1 - norm.cdf(np.abs(z)))
+    p = 2 * norm.sf(np.abs(z))              # not 1 - cdf, which is exactly 0 for very strong trends
     flat = np.ptp(v, axis=0) == 0
     out = np.where(flat, 0.0, slope * 10), np.where(flat, 1.0, p)
+    if level:
+        low, high = _limits(slopes, var, level)
+        out = *out, low * 10, high * 10
     return (*out, var) if with_variance else out
 
 
@@ -113,12 +125,20 @@ def sen_interval(v, years, level: float = 0.95) -> dict:
     v, years = np.asarray(v, float), np.asarray(years, float)
     if len(v) < 3 or not np.isfinite(v).all():
         return {"slope": np.nan, "low": np.nan, "high": np.nan, "p": np.nan}
-    slope, p, var = (float(np.ravel(q)[0]) for q in _hamed_rao(v[:, None], years, True))
-    i, j = np.triu_indices(len(v), 1)
-    s = np.sort((v[j] - v[i]) / (years[j] - years[i])) * 10
-    c = norm.ppf(0.5 + level / 2) * np.sqrt(var)
-    a, b = int(np.floor((len(s) - c) / 2)), int(np.ceil((len(s) + c) / 2))
-    return {"slope": slope, "low": float(s[max(a - 1, 0)]), "high": float(s[min(b, len(s) - 1)]), "p": p}
+    slope, p, low, high = (float(q[0]) for q in _hamed_rao(v[:, None], years, level=level))
+    return {"slope": slope, "low": low, "high": high, "p": p}
+
+
+def sensitivity(y: xr.DataArray, starts=(1985, 1991), cut: int = 5, shortest: int = 20) -> list[dict]:
+    """The trend of one yearly series for other first and last years: the full series, later starts, and an end `cut` years earlier."""
+    v, years = np.asarray(y.values, float), y.year.values.astype(int)
+    out = []
+    for last in (years[-1], years[-1] - cut):
+        for first in (years[0], *(q for q in starts if q > years[0])):
+            q = (years >= first) & (years <= last)
+            if q.sum() >= shortest:
+                out.append({"years": f"{first}-{last}", **sen_interval(v[q], years[q])})
+    return out
 
 
 def fdr(p: np.ndarray, tested: np.ndarray, alpha: float = 0.10) -> tuple[np.ndarray, float]:
@@ -129,14 +149,17 @@ def fdr(p: np.ndarray, tested: np.ndarray, alpha: float = 0.10) -> tuple[np.ndar
     tested = tested & np.isfinite(p)
     q = np.sort(p[tested])
     ok = np.nonzero(q <= alpha * np.arange(1, len(q) + 1) / max(len(q), 1))[0]
-    limit = float(q[ok[-1]]) if len(ok) else 0.0
-    return tested & (p <= limit) & (limit > 0), limit
+    if not len(ok):
+        return np.zeros_like(tested), 0.0
+    limit = float(q[ok[-1]])                    # may be 0 when a p-value is too small for the computer
+    return tested & (p <= limit), limit
 
 
 def trend(y: xr.DataArray, method: str = "original") -> xr.Dataset:
     """Sen's slope per decade and Mann-Kendall p-value.
 
-    method='original' is the test of the district notebooks; 'hamed_rao' widens it for autocorrelation.
+    method='original' is the test of the district notebooks; 'hamed_rao' widens it for autocorrelation and also gives
+    the 95 % confidence limits of the slope.
     """
     if method not in ("original", "hamed_rao"):
         raise ValueError("method must be 'original' or 'hamed_rao'.")
@@ -145,13 +168,13 @@ def trend(y: xr.DataArray, method: str = "original") -> xr.Dataset:
     if method == "hamed_rao":
         a = y.transpose("year", ...)
         v = a.values.reshape(a.sizes["year"], -1).astype("float64")
-        out = np.full((2, v.shape[1]), np.nan)
+        out = np.full((4, v.shape[1]), np.nan)
         cells = np.nonzero(np.isfinite(v).all(0))[0]
         for k in range(0, len(cells), 2000):
             c = cells[k:k + 2000]
-            out[:, c] = _hamed_rao(v[:, c], a.year.values.astype(float))
+            out[:, c] = _hamed_rao(v[:, c], a.year.values.astype(float), level=0.95)
         at = {k: a[k] for k in a.dims[1:]}
-        return xr.Dataset({k: xr.DataArray(o.reshape(a.shape[1:]), dims=a.dims[1:], coords=at) for k, o in zip(("slope_per_decade", "p_value"), out)})
+        return xr.Dataset({k: xr.DataArray(o.reshape(a.shape[1:]), dims=a.dims[1:], coords=at) for k, o in zip(("slope_per_decade", "p_value", "slope_low", "slope_high"), out)})
     slope, p = xr.apply_ufunc(_trend, y, kwargs={"years": y.year.values, "method": method},
                               input_core_dims=[["year"]], output_core_dims=[[], []], vectorize=True)
     return xr.Dataset({"slope_per_decade": slope, "p_value": p})

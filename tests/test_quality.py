@@ -78,11 +78,48 @@ def test_trend_period_baseline_label_and_coverage(data):
         put("tasmax", y, lambda da: da.__iadd__(max(0, da.time.dt.year.values[0] - 2000) * 0.1))
     r = analysis.analyze("tmax", "Lesotho", "DJF", 1981, 2015, trend_start=2002, trend_end=2015)
     assert r["baseline_years_used"] == "1982-2010 (29 years)" and r["trend_years"] == "2002-2015" and r["trend_per_decade"] == pytest.approx(1, abs=0.05)
-    assert r["area_tested_pct_of_region"] == 100 and r["area_significant_increase_pct"] + r["area_not_significant_pct"] == pytest.approx(100)
+    assert r["area_tested_pct_of_region"] == pytest.approx(43.5, abs=.1) and r["area_significant_increase_pct"] + r["area_not_significant_pct"] == pytest.approx(100)
     with pytest.raises(ValueError, match="fixed periods"):
         maps.make_map(r["grid_file"], "mean", 2011, 2015)
     with pytest.raises(ValueError, match="10 years"):
         analysis.analyze("tmax", "Lesotho", "annual", 1981, 2015, trend_start=2010)
+
+
+def test_shifted_grids_are_refused(data):
+    for y in range(1981, 1984):
+        put("pr", y); put("tasmax", y, lat=LAT + .25); put("tasmin", y, lat=LAT + .25)               # same shape and on the project grid, one cell further north
+    for n in ("pr", "tasmax", "tasmin"): assert not quality.problems(n, quality.records(n, [1981]))
+    with pytest.raises(ValueError, match="cells are not the same"): quality.require(["pr", "tasmax", "tasmin"], 1981, 1983)
+    with pytest.raises(ValueError, match="same cells"): analysis._load(["pr", "tasmax"], 1981, 1981, slice(None), slice(None))
+    put("tasmin", 1981); assert any("not the same as those of tasmax" in p for p in quality.inspect("tasmin", 1981)["problems"])
+    assert not analysis.check("agera5", 1981, 1983)["passed"]
+    put("pr", 1982, lat=LAT[::-1]); assert any("project grid" in p for p in quality.inspect("pr", 1982)["problems"])       # upside down
+
+
+def test_wet_months_have_their_own_file(data):
+    for y in range(1981, 1984): put("pr", y)
+    f = {tuple(m or ()): analysis.compute_index(["CDDcal", "CDD"], "Lesotho", 1981, 1983, wet_months=m, workers=1)["indices"] for m in (None, [6, 7, 8, 9], [2, 3, 4, 5])}
+    for k in ("CDDcal", "CDD"): assert len({v[k]["file"] for v in f.values()}) == 3 and all(Path(v[k]["file"]).exists() for v in f.values())
+
+
+def test_tested_area_counts_places_without_data(data):
+    half = setv((slice(None), slice(None), slice(0, 2)), np.nan)
+    for y in range(1981, 2016): put("tasmax", y, lambda da: (da.__iadd__((da.time.dt.year.values[0] - 1981) * .05), half(da)))
+    r = analysis.analyze("tmax", "Lesotho", "annual", 1981, 2015); a, b, c = (r[k] for k in ("area_tested_pct_of_region", "area_too_dry_to_test_pct_of_region", "area_without_data_pct_of_region"))
+    iso = ["LSO"]
+    with xr.open_dataset(r["grid_file"]) as d: w = regions.region_weights(iso, d)[0]; ok = np.isfinite(d["mean"].values.ravel())
+    assert 0 < a < 60 and a == pytest.approx(100 * w[ok].sum() / regions.area(iso), abs=.06) and b == 0 and a + c == pytest.approx(100, abs=.11) and r["area_significant_increase_pct"] == 100
+    assert r["trend_for_other_periods"][0]["slope"] == pytest.approx(.5, abs=.01)
+
+
+def test_results_name_their_exact_input_and_code(data, monkeypatch):
+    for y in range(1981, 1984): put("pr", y)
+    f = analysis.compute_index(["CDD"], "Lesotho", 1981, 1983, workers=1); path = f["indices"]["CDD"]["file"]
+    with xr.open_dataset(path) as d: a = dict(d.attrs)
+    assert all(len(a[k]) == 64 for k in ("input_sha256", "boundaries_sha256", "code_sha256")) and a["code_commit"] and f["provenance"]["file_sha256"] == quality.file_sha256(path)
+    old = quality.checksums(["pr"], [1983]); put("pr", 1983, setv((3, 1, 1), 77.)); assert quality.checksums(["pr"], [1983]) != old
+    sig = a["signature"]; assert analysis._is_current(path, sig); monkeypatch.setattr(analysis, "boundaries_sha256", lambda: "other"); assert not analysis._is_current(path, sig)
+    s = lambda: analysis.signature(["pr"], 1981, 1982, analysis="drought"); before = s(); monkeypatch.setitem(analysis.METHODS, "drought", 2); assert s() != before
 
 
 def test_un_boundary_rules():

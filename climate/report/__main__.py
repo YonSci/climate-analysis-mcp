@@ -21,6 +21,7 @@ def main():
     m.add_argument("--title")
     m.add_argument("--profile", choices=["brief", "assessment", "technical"])
     m.add_argument("--indicators", nargs="+")
+    m.add_argument("--subject", choices=["rainfall", "temperature", "both"])
     m.add_argument("--seasons", nargs="+")
     m.add_argument("--formats", nargs="+")
     m.add_argument("--results", nargs="+", help="existing result files or job ids; nothing is calculated")
@@ -35,7 +36,7 @@ def main():
     try:
         if a.what == "make":
             req = json.loads(Path(a.request).read_text(encoding="utf-8")) if a.request else {}
-            req |= {k: v for k in ("region", "title", "profile", "indicators", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
+            req |= {k: v for k in ("region", "title", "profile", "indicators", "subject", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
             if a.results:
                 req["mode"] = "existing"
             x = engine.generate(req, lambda t: print("..", t))
