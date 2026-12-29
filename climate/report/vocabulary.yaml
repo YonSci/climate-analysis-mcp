@@ -1,0 +1,46 @@
+# Words of the optional section "Synthesis (AI-assisted)". The names of the indicators are not repeated here: they come from evidence.NAME,
+# the names that every report prints. The reports have one wording for all audiences, so both registers use the same names.
+version: "1"
+
+registers: {technical_and_policy: technical, technical: technical, policy: policy}
+
+# Label of a fact by the last part of its id. {x} is the indicator. Other records are described by their own "statistic".
+labels:
+  trend: "Trend in {x}"
+  trend_pct: "Relative trend in {x}"
+  change: "Change in {x}"
+  change_pct: "Relative change in {x}"
+  change_sd: "Change in {x}, in standard deviations"
+  ref: "Reference level of {x}"
+  recent: "Recent level of {x}"
+  sd: "Year-to-year standard deviation of {x}"
+  area_up: "Area with a significant increase in {x}"
+  area_down: "Area with a significant decrease in {x}"
+  area_none: "Tested area without a detected trend in {x}"
+  area_tested: "Area tested for {x}"
+  area_untested: "Area not tested (too dry) for {x}"
+  area_no_data: "Area without data for {x}"
+
+status:
+  detected: "a trend was detected, also from the later start year; its direction may be stated"
+  sensitive: "a trend was detected in the full period only; the sentence must say that it is sensitive to the start year"
+  not_detected: "no trend was detected; do not describe an increase or a decrease"
+  descriptive: "a stored value for which the report makes no decision on a trend: a mean, an area share, a difference between two periods, or a trend of the comparison with gauges; give its size, and do not say that a trend was detected"
+  withheld: "the coverage is too low or the definition does not apply; it may not be used"
+
+linking: ["coincides with", "is consistent with", "occurs alongside", "contrasts with"]
+sensitive: ["sensitive"]
+
+rules:
+  - "Write one to five paragraphs, each a list of sentences, in English, with at most 350 words after the numbers are filled in."
+  - "Never write a number, in digits or in words. Write {ID} where a value belongs; the program fills in the value with its unit. Example: Rainfall in {ID:place} has a trend of {ID} ({ID_p:p})."
+  - "Forms of a gap: {ID} value with unit and sign; {ID:abs} without the sign; {ID:num} without the unit; {ID:place} the place; {ID:period} the years. A fact with p or interval also has {ID_p:p}, {ID_low} and {ID_high}."
+  - "Years of the fixed periods come from the gaps listed under periods."
+  - "Use only ids of this report. Every sentence needs at least one id of a fact or of a limitation."
+  - "Respect the status of each fact, as explained under status."
+  - "Do not name causes, and do not attribute a result to climate change, El Niño or another driver. The data do not test causes."
+  - "Do not write about the future."
+  - "Do not write about losses, yields, food security, displacement or deaths. The report has no data on impacts."
+  - "Give no advice. Recommendations stay in the sections written by rules."
+  - "Connect results only with the words listed under linking."
+  - "Call an indicator by the name used in the labels."

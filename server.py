@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from climate import analysis, gis, jobs, maps, regions, registry, returns
 from climate.config import DATA
-from climate.report import engine as reports
+from climate.report import engine as reports, facts
 from climate.report.request import INDICATORS, TEMPLATES, ReportRequest, resolve as resolve_report
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)       # stdout belongs to the MCP protocol
@@ -234,6 +234,13 @@ def validate_report(report_id: str) -> dict:
     """Check a saved report again: unchanged files, every sentence and table against the stored numbers, and the same content in PDF, HTML and Word.
     Also gives the clearance stages: data quality, calculation, evidence, publication checks, scientific review and authorisation. The last two are recorded by persons on the command line (python -m climate.report review / authorise), never by an assistant."""
     return reports.validate(reports.folder_of(report_id))
+
+
+@tool
+def get_report_evidence(report_id: str, topics: list[str] | None = None) -> dict:
+    """Read the stored results of a saved report as a short list of facts: id, label, value as the report prints it, p, interval, status and coverage, with the limits that the report states and the rules for writing about them.
+    Without topics, the results that the text of the report uses. topics selects others by indicator, place or season, e.g. ['rainfall', 'Kenya']. Describe a result only as its status allows. Changes nothing."""
+    return facts.view(reports.folder_of(report_id), topics)
 
 
 @tool
