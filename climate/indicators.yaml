@@ -1,0 +1,385 @@
+# Registry of all climate indicators. The server, maps, captions and reports read their names, units and methods here.
+# A new annual index that uses one of the methods in climate/methods.py needs only an entry in this file.
+#
+# engine      registry = calculated by climate/methods.py from this entry; code = has its own code; none = not calculated yet
+# tool        the MCP tool that gives it
+# method_version  raise it when a definition changes: stored results are then calculated again
+# calibrated  uses the 1981-2010 baseline; carries_over: spells continue across the end of the year, and the first year has no value
+# missing_data_policy  strict = a cell needs every day (or month) of the record
+defaults: {frequency: annual, missing_data_policy: strict, method_version: 1, engine: registry, tool: compute_index, year: calendar, parameters: {}}
+
+indicators:
+# ---------------------------------------------------------------- rainfall extremes
+- {id: PRCPTOT, name: Annual rainfall on wet days (>= 1 mm), category: rainfall_extremes, units: mm, required_variables: [pr], method: wet_day_total, reference: ETCCDI, engine: code, year: rainfall}
+- {id: R1mm, name: Wet days (>= 1 mm), category: rainfall_extremes, units: days, required_variables: [pr], method: count_days, reference: ETCCDI, engine: code, year: rainfall}
+- {id: R20mm, name: Very heavy rain days (>= 20 mm), category: rainfall_extremes, units: days, required_variables: [pr], method: count_days, reference: ETCCDI, engine: code, year: rainfall}
+- {id: SDII, name: Mean rainfall per wet day, category: rainfall_extremes, units: mm/day, required_variables: [pr], method: wet_day_mean, reference: ETCCDI, engine: code, year: rainfall}
+- {id: R95p, name: Rainfall on very wet days, category: rainfall_extremes, units: mm, required_variables: [pr], method: percentile_total, reference: ETCCDI, engine: code, year: rainfall, calibrated: true}
+- {id: R95pTOT, name: Share of rainfall from very wet days, category: rainfall_extremes, units: "%", required_variables: [pr], method: percentile_total, reference: ETCCDI, engine: code, year: rainfall, calibrated: true, method_version: 3}
+- {id: Rx5day, name: Annual maximum 5-day rainfall, category: rainfall_extremes, units: mm, required_variables: [pr], method: maximum_n_day_total, reference: ETCCDI, engine: code, year: rainfall}
+- id: Rx1day
+  name: Annual maximum 1-day rainfall
+  category: rainfall_extremes
+  units: mm
+  required_variables: [pr]
+  method: maximum_n_day_total
+  parameters: {days: 1}
+  reference: ETCCDI
+  year: rainfall
+  definition: Largest rainfall amount of a single day in the year.
+  map: {title: Wettest day of the year (Rx1day), mean: Mean annual wettest day, one: Wettest day of the year, what: Largest rainfall amount of a single day, key: Rainfall (mm), breaks: [5, 10, 20, 30, 40, 50, 60, 80, 100, 125], ramp: BLUE}
+- id: R10mm
+  name: Heavy rain days (>= 10 mm)
+  category: rainfall_extremes
+  units: days
+  required_variables: [pr]
+  method: count_days
+  parameters: {variable: pr, op: ">=", threshold: 10}
+  reference: ETCCDI
+  year: rainfall
+  definition: Number of days with at least 10 mm.
+  map: {title: Heavy rain days (R10mm), mean: Mean annual number of heavy rain days, one: Number of heavy rain days, what: Days with at least 10 mm of rain, key: Days (days/year), breaks: [1, 5, 10, 20, 30, 40, 50, 60, 80, 100], ramp: BLUE}
+- id: R99p
+  name: Rainfall on extremely wet days
+  category: rainfall_extremes
+  units: mm
+  required_variables: [pr]
+  method: percentile_total
+  parameters: {percentile: 99, share: false, min_wet_days: 300}
+  reference: ETCCDI
+  year: rainfall
+  calibrated: true
+  definition: Rainfall of the year on days above the 99th percentile of the wet days (at least 1 mm) of the reference period. Needs 300 wet days in the reference period, so that at least about 3 of them lie above the limit.
+  excluded: fewer than 300 wet days in {b}
+  map: {title: Rain falling on extremely wet days (R99p), mean: Mean annual rainfall on extremely wet days, one: Annual rainfall on extremely wet days, what: "Extremely wet: above the 99th percentile of wet days in {b}", key: Rainfall (mm/year), breaks: [5, 10, 20, 30, 40, 60, 80, 100, 150, 200], ramp: BLUE}
+- id: R99pTOT
+  name: Share of rainfall from extremely wet days
+  category: rainfall_extremes
+  units: "%"
+  required_variables: [pr]
+  method: percentile_total
+  parameters: {percentile: 99, share: true, min_wet_days: 300}
+  reference: ETCCDI
+  year: rainfall
+  calibrated: true
+  definition: R99p divided by the rainfall on days with at least 1 mm, for every cell and year.
+  excluded: fewer than 300 wet days in {b}
+  map: {title: Share of wet-day rainfall from extremely wet days (R99pTOT), mean: Share of annual rainfall from extremely wet days, one: Share of annual rainfall from extremely wet days, what: "Extremely wet: above the 99th percentile of wet days in {b}", key: Share (%), breaks: [1, 2, 3, 4, 5, 6, 8, 10, 12, 15], ramp: BLUE}
+# ---------------------------------------------------------------- wet and dry persistence
+- {id: CDD, name: "Longest dry spell (days < 1 mm), counted across year ends", category: persistence, units: days, required_variables: [pr], method: longest_spell, reference: "ETCCDI, continued across the year end", engine: code, year: rainfall, method_version: 3, carries_over: true}
+- {id: CDDcal, name: "Longest dry spell (days < 1 mm), split at the year end", category: persistence, units: days, required_variables: [pr], method: longest_spell, reference: ETCCDI, engine: code, year: rainfall}
+- id: CWD
+  name: Longest wet spell (days >= 1 mm), counted across year ends
+  category: persistence
+  units: days
+  required_variables: [pr]
+  method: longest_spell
+  parameters: {variable: pr, op: ">=", threshold: 1}
+  reference: ETCCDI, continued across the year end
+  year: rainfall
+  carries_over: true
+  definition: Longest run of days with at least 1 mm. Runs continue across the end of the year and are limited to 365 days. The first year of the record has no value.
+  map: {title: Longest wet spell (CWD), mean: Mean annual longest wet spell, one: Longest wet spell, what: Days in a row with at least 1 mm of rain, key: Duration (days), breaks: [2, 3, 5, 7, 10, 15, 20, 30, 45, 60], ramp: BLUE}
+- id: DSF
+  name: Number of dry spells of 7 days or more
+  category: persistence
+  units: spells
+  required_variables: [pr]
+  method: spell_count
+  parameters: {variable: pr, op: "<", threshold: 1, min_days: 7}
+  reference: project definition, after ETCCDI dry days
+  year: rainfall
+  carries_over: true
+  definition: Number of runs of at least 7 days with less than 1 mm in the whole year, counted in the year in which a run reaches its 7th day. One long dry season counts once, so few spells do not mean a wet climate.
+  map: {title: Dry spells of 7 days or more, mean: Mean annual number of dry spells, one: Number of dry spells, what: Runs of at least 7 days with less than 1 mm of rain, key: Spells (number/year), breaks: [1, 2, 4, 6, 8, 10, 12, 14, 16], ramp: DRY}
+- id: WSF
+  name: Number of wet spells of 3 days or more
+  category: persistence
+  units: spells
+  required_variables: [pr]
+  method: spell_count
+  parameters: {variable: pr, op: ">=", threshold: 1, min_days: 3}
+  reference: project definition, after ETCCDI wet days
+  year: rainfall
+  carries_over: true
+  definition: Number of runs of at least 3 days with at least 1 mm, counted in the year in which a run reaches its 3rd day.
+  map: {title: Wet spells of 3 days or more, mean: Mean annual number of wet spells, one: Number of wet spells, what: Runs of at least 3 days with at least 1 mm of rain, key: Spells (number/year), breaks: [1, 2, 4, 6, 8, 10, 12, 15, 18, 21], ramp: BLUE}
+# ---------------------------------------------------------------- temperature extremes
+- {id: TXx, name: Annual maximum of daily Tmax, category: temperature_extremes, units: degC, required_variables: [tasmax], method: annual_extreme, reference: ETCCDI, engine: code}
+- {id: TXge35, name: Days with Tmax of 35 degC or more, category: temperature_extremes, units: days, required_variables: [tasmax], method: count_days, reference: ET-SCI, engine: code, method_version: 2}
+- id: TXn
+  name: Annual minimum of daily Tmax
+  category: temperature_extremes
+  units: degC
+  required_variables: [tasmax]
+  method: annual_extreme
+  parameters: {variable: tasmax, how: min}
+  reference: ETCCDI
+  definition: Lowest daily maximum temperature of the year, the coolest day.
+  map: {title: Coolest day of the year (TXn), mean: Mean annual coolest day, one: Coolest day of the year, what: Lowest daily maximum temperature of each year, key: Temperature (°C), breaks: [0, 5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5], ramp: ORANGE}
+- id: TNx
+  name: Annual maximum of daily Tmin
+  category: temperature_extremes
+  units: degC
+  required_variables: [tasmin]
+  method: annual_extreme
+  parameters: {variable: tasmin, how: max}
+  reference: ETCCDI
+  definition: Highest daily minimum temperature of the year, the warmest night.
+  map: {title: Warmest night of the year (TNx), mean: Mean annual warmest night, one: Warmest night of the year, what: Highest daily minimum temperature of each year, key: Temperature (°C), breaks: [12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30, 32.5], ramp: ORANGE}
+- id: TNn
+  name: Annual minimum of daily Tmin
+  category: temperature_extremes
+  units: degC
+  required_variables: [tasmin]
+  method: annual_extreme
+  parameters: {variable: tasmin, how: min}
+  reference: ETCCDI
+  definition: Lowest daily minimum temperature of the year, the coldest night.
+  map: {title: Coldest night of the year (TNn), mean: Mean annual coldest night, one: Coldest night of the year, what: Lowest daily minimum temperature of each year, key: Temperature (°C), breaks: [-5, -2.5, 0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20], ramp: ORANGE}
+- id: TX90p
+  name: Warm days (Tmax above the 90th percentile)
+  category: temperature_extremes
+  units: "%"
+  required_variables: [tasmax]
+  method: percentile_days
+  parameters: {variable: tasmax, percentile: 90}
+  reference: "ETCCDI; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Share of days with a maximum temperature above the 90th percentile of the same calendar days (5-day window) of the reference period. For a year of the reference period the limit is calculated without that year, so that the end of the reference period makes no artificial step.
+  map: {title: Warm days (TX90p), mean: Mean share of warm days, one: Share of warm days, what: "Maximum temperature above the 90th percentile of {b}", key: Share (% of days), breaks: [5, 7.5, 10, 12.5, 15, 20, 25, 30, 40], ramp: ORANGE}
+- id: TX10p
+  name: Cool days (Tmax below the 10th percentile)
+  category: temperature_extremes
+  units: "%"
+  required_variables: [tasmax]
+  method: percentile_days
+  parameters: {variable: tasmax, percentile: 10}
+  reference: "ETCCDI; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Share of days with a maximum temperature below the 10th percentile of the same calendar days (5-day window) of the reference period, calculated without the year itself inside the reference period.
+  map: {title: Cool days (TX10p), mean: Mean share of cool days, one: Share of cool days, what: "Maximum temperature below the 10th percentile of {b}", key: Share (% of days), breaks: [2, 4, 6, 8, 10, 12, 14, 17, 20], ramp: BLUE}
+- id: TN90p
+  name: Warm nights (Tmin above the 90th percentile)
+  category: temperature_extremes
+  units: "%"
+  required_variables: [tasmin]
+  method: percentile_days
+  parameters: {variable: tasmin, percentile: 90}
+  reference: "ETCCDI; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Share of days with a minimum temperature above the 90th percentile of the same calendar days (5-day window) of the reference period, calculated without the year itself inside the reference period.
+  map: {title: Warm nights (TN90p), mean: Mean share of warm nights, one: Share of warm nights, what: "Minimum temperature above the 90th percentile of {b}", key: Share (% of days), breaks: [5, 7.5, 10, 12.5, 15, 20, 25, 30, 40], ramp: ORANGE}
+- id: TN10p
+  name: Cool nights (Tmin below the 10th percentile)
+  category: temperature_extremes
+  units: "%"
+  required_variables: [tasmin]
+  method: percentile_days
+  parameters: {variable: tasmin, percentile: 10}
+  reference: "ETCCDI; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Share of days with a minimum temperature below the 10th percentile of the same calendar days (5-day window) of the reference period, calculated without the year itself inside the reference period.
+  map: {title: Cool nights (TN10p), mean: Mean share of cool nights, one: Share of cool nights, what: "Minimum temperature below the 10th percentile of {b}", key: Share (% of days), breaks: [2, 4, 6, 8, 10, 12, 14, 17, 20], ramp: BLUE}
+# ---------------------------------------------------------------- cold and heat spells
+- {id: WSDI, name: Warm spell duration index, category: heat_and_cold_spells, units: days, required_variables: [tasmax], method: percentile_spell_days, reference: ETCCDI, engine: code, calibrated: true}
+- id: CSDI
+  name: Cold spell duration index
+  category: heat_and_cold_spells
+  units: days
+  required_variables: [tasmin]
+  method: percentile_spell_days
+  parameters: {variable: tasmin, percentile: 10, min_days: 6}
+  reference: "ETCCDI; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Days in spells of at least 6 days in a row with a minimum temperature below the 10th percentile of the same calendar days of the reference period, calculated without the year itself inside the reference period. Spells continue across the end of the year.
+  map: {title: Days in cold spells (CSDI), mean: Mean annual days in cold spells, one: Days in cold spells, what: "At least six days in a row below the 10th percentile of {b}", key: Days (days/year), breaks: [0.5, 1, 2, 3, 5, 7.5, 10, 15, 20], ramp: BLUE}
+- id: SU25
+  name: Summer days (Tmax > 25 degC)
+  category: heat_and_cold_spells
+  units: days
+  required_variables: [tasmax]
+  method: count_days
+  parameters: {variable: tasmax, op: ">", threshold: 25}
+  reference: ETCCDI
+  definition: Number of days with a maximum temperature above 25 °C.
+  map: {title: Summer days (SU25), mean: Mean annual number of summer days, one: Number of summer days, what: Days with a maximum temperature above 25 °C, key: Days (days/year), breaks: [30, 60, 90, 120, 150, 180, 240, 300, 330, 360], ramp: ORANGE}
+- id: TR20
+  name: Tropical nights (Tmin > 20 degC)
+  category: heat_and_cold_spells
+  units: days
+  required_variables: [tasmin]
+  method: count_days
+  parameters: {variable: tasmin, op: ">", threshold: 20}
+  reference: ETCCDI
+  definition: Number of days with a minimum temperature above 20 °C.
+  map: {title: Tropical nights (TR20), mean: Mean annual number of tropical nights, one: Number of tropical nights, what: Days with a minimum temperature above 20 °C, key: Nights (days/year), breaks: [1, 30, 60, 90, 120, 150, 180, 240, 300, 330], ramp: ORANGE}
+- id: HWN
+  name: Number of heatwaves
+  category: heat_and_cold_spells
+  units: heatwaves
+  required_variables: [tasmax]
+  method: heatwave
+  parameters: {variable: tasmax, percentile: 90, min_days: 3, measure: number}
+  reference: "ET-SCI, threshold Tmax above the 90th percentile; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Number of runs of at least 3 days with a maximum temperature above the 90th percentile of the same calendar days (5-day window) of the reference period, counted in the year in which a run reaches its 3rd day.
+  map: {title: Number of heatwaves (HWN), mean: Mean annual number of heatwaves, one: Number of heatwaves, what: "At least 3 days in a row above the 90th percentile of {b}", key: Heatwaves (number/year), breaks: [1, 2, 3, 4, 5, 6, 8, 10, 12], ramp: ORANGE}
+- id: HWF
+  name: Days in heatwaves
+  category: heat_and_cold_spells
+  units: days
+  required_variables: [tasmax]
+  method: heatwave
+  parameters: {variable: tasmax, percentile: 90, min_days: 3, measure: days}
+  reference: "ET-SCI, threshold Tmax above the 90th percentile; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Days of the year that belong to a heatwave, a run of at least 3 days with a maximum temperature above the 90th percentile of the same calendar days of the reference period.
+  map: {title: Days in heatwaves (HWF), mean: Mean annual days in heatwaves, one: Days in heatwaves, what: "At least 3 days in a row above the 90th percentile of {b}", key: Days (days/year), breaks: [5, 10, 15, 20, 30, 40, 60, 80, 120], ramp: ORANGE}
+- id: HWD
+  name: Longest heatwave
+  category: heat_and_cold_spells
+  units: days
+  required_variables: [tasmax]
+  method: heatwave
+  parameters: {variable: tasmax, percentile: 90, min_days: 3, measure: longest}
+  reference: "ET-SCI, threshold Tmax above the 90th percentile; leave-one-year-out in the baseline"
+  calibrated: true
+  definition: Length of the longest heatwave of the year, 0 in a year without one. A heatwave that crosses the end of the year counts with the length reached in each year.
+  map: {title: Longest heatwave (HWD), mean: Mean annual longest heatwave, one: Longest heatwave, what: "At least 3 days in a row above the 90th percentile of {b}", key: Duration (days), breaks: [3, 4, 5, 6, 8, 10, 15, 20, 30], ramp: ORANGE}
+- id: HWI
+  name: Mean heatwave intensity above the threshold
+  category: heat_and_cold_spells
+  units: degC
+  required_variables: [tasmax]
+  method: heatwave
+  parameters: {variable: tasmax, percentile: 90, min_days: 3, measure: intensity}
+  reference: "project definition: mean excess above the threshold; ET-SCI HWM gives the temperature itself"
+  calibrated: true
+  gaps: true
+  definition: Mean number of degrees by which heatwave days exceed the 90th percentile of the same calendar days. A year without a heatwave has no value, so means use the other years only.
+  excluded: no heatwave in any year
+  map: {title: Heatwave intensity (HWI), mean: Mean heatwave intensity, one: Heatwave intensity, what: "Mean excess of heatwave days above the 90th percentile of {b}", key: Excess (°C), breaks: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3], ramp: ORANGE}
+# ---------------------------------------------------------------- temperature variability and growing conditions
+- id: DTR
+  name: Mean diurnal temperature range
+  category: temperature_variability
+  units: degC
+  required_variables: [tasmax, tasmin]
+  method: diurnal_range
+  reference: ETCCDI
+  definition: Mean of the daily maximum minus the daily minimum temperature. The few days of AgERA5 with a minimum above the maximum count as zero.
+  map: {title: Diurnal temperature range (DTR), mean: Mean diurnal temperature range, one: Mean diurnal temperature range, what: Daily maximum minus daily minimum temperature, key: Range (°C), breaks: [4, 6, 8, 10, 11, 12, 13, 14, 15, 16], ramp: ORANGE}
+- id: GDD
+  name: Growing degree days (base 10 degC, upper limit 30 degC)
+  category: agricultural_climate
+  units: degree days
+  required_variables: [tasmax, tasmin]
+  method: growing_degree_days
+  parameters: {base: 10, cap: 30}
+  reference: "McMaster and Wilhelm 1997, method 2; limits for maize"
+  definition: Sum over the calendar year of the mean of daily maximum and minimum temperature minus 10 °C, after both were limited to 10 to 30 °C. It covers the whole year, not one growing season, and the limits suit maize.
+  map: {title: Growing degree days (GDD), mean: Mean annual growing degree days, one: Growing degree days, what: "Base 10 °C, upper limit 30 °C, whole calendar year", key: Degree days (°C days), breaks: [2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000], ramp: ORANGE}
+# ---------------------------------------------------------------- water balance
+- id: PET
+  name: Annual potential evapotranspiration (Hargreaves)
+  category: water_balance
+  units: mm
+  required_variables: [tasmax, tasmin]
+  method: water_balance
+  parameters: {measure: pet}
+  reference: Hargreaves and Samani 1985
+  definition: Potential evapotranspiration of the year by the Hargreaves formula, which uses temperature and the radiation outside the atmosphere only. It does not see changes in wind, humidity or cloud.
+  map: {title: Potential evapotranspiration (PET), mean: Mean annual potential evapotranspiration, one: Annual potential evapotranspiration, what: Hargreaves formula from daily temperatures, key: Evapotranspiration (mm/year), breaks: [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600], ramp: ORANGE}
+- id: WB
+  name: Annual rainfall minus potential evapotranspiration
+  category: water_balance
+  units: mm
+  required_variables: [pr, tasmax, tasmin]
+  method: water_balance
+  parameters: {measure: balance}
+  reference: "P - PET, Hargreaves"
+  year: rainfall
+  definition: Rainfall of the year minus potential evapotranspiration (Hargreaves formula). Negative values are the rule in Africa and do not mean drought.
+  map: {title: Rainfall minus potential evapotranspiration, mean: Mean annual climatic water balance, one: Annual climatic water balance, what: Rainfall minus potential evapotranspiration (Hargreaves), key: Balance (mm/year), breaks: [-2000, -1500, -1000, -500, -200, 200, 500, 1000, 1500, 2000], ramp: WET, up: Surplus, down: Deficit}
+- id: AI
+  name: Aridity index (rainfall / potential evapotranspiration)
+  category: water_balance
+  units: "1"
+  required_variables: [pr, tasmax, tasmin]
+  method: water_balance
+  parameters: {measure: aridity}
+  reference: "UNEP 1997 classes; PET by Hargreaves"
+  year: rainfall
+  definition: Rainfall of the year divided by potential evapotranspiration (Hargreaves formula). A low value is dry. The class limits 0.05, 0.2, 0.5 and 0.65 are those of the World Atlas of Desertification for hyper-arid, arid, semi-arid and dry sub-humid land; that atlas used another evapotranspiration formula.
+  map: {title: Aridity index, mean: Mean annual aridity index, one: Aridity index, what: Rainfall divided by potential evapotranspiration (Hargreaves), key: Aridity index (ratio), breaks: [0.05, 0.2, 0.5, 0.65, 1, 1.5], ramp: WETNESS}
+# ---------------------------------------------------------------- meteorological drought
+- {id: SPI12, name: 12-month standardised precipitation index, category: meteorological_drought, units: "1", required_variables: [pr], method: spi, reference: "McKee and others 1993; WMO-No. 1090", engine: code, year: rainfall, calibrated: true, method_version: 3}
+- {id: SPEI12, name: 12-month standardised precipitation-evapotranspiration index, category: meteorological_drought, units: "1", required_variables: [pr, tasmax, tasmin], method: spei, reference: Vicente-Serrano and others 2010, engine: code, year: rainfall, calibrated: true, method_version: 3}
+- {id: SPI, name: "Monthly SPI over 1, 3, 6, 9, 12, 24 or 48 months", category: meteorological_drought, frequency: monthly, units: "1", required_variables: [pr], method: spi, reference: "McKee and others 1993; WMO-No. 1090", engine: code, tool: analyze_drought}
+- {id: SPEI, name: "Monthly SPEI over 1, 3, 6, 9, 12, 24 or 48 months", category: meteorological_drought, frequency: monthly, units: "1", required_variables: [pr, tasmax, tasmin], method: spei, reference: Vicente-Serrano and others 2010, engine: code, tool: analyze_drought}
+# ---------------------------------------------------------------- agricultural drought and atmospheric stress
+- {id: SSMI, name: Standardised soil moisture index (0-1 m) and soil moisture percentile, category: agricultural_drought, frequency: monthly, units: "1", required_variables: [swvl, pr], method: standardised_soil_moisture, reference: Hao and AghaKouchak 2013, engine: code, tool: analyze_drought}
+- {id: soil_moisture, name: "Soil moisture, 0-1 m", category: agricultural_drought, frequency: annual and seasonal, units: "%", required_variables: [swvl, pr], method: mean, reference: ERA5, engine: code, tool: analyze_variability}
+- {id: humidity, name: Relative humidity from monthly means, category: atmospheric_stress, frequency: annual and seasonal, units: "%", required_variables: [tas, tdew], method: humidity, reference: "Allen and others 1998 (FAO 56)", engine: code, tool: analyze_variability}
+- {id: vpd, name: Vapour pressure deficit from monthly means, category: atmospheric_stress, frequency: annual and seasonal, units: hPa, required_variables: [tas, tdew], method: humidity, reference: "Allen and others 1998 (FAO 56)", engine: code, tool: analyze_variability}
+# ---------------------------------------------------------------- rainy season
+- {id: dry_spells, name: Dry spells inside the fixed rainy season, category: rainy_season, frequency: seasonal, units: days, required_variables: [pr], method: dry_spells, reference: project definition, engine: code, tool: analyze_rainy_season}
+- {id: season_onset, name: "Onset, cessation, length and false onset of the rains", category: rainy_season, frequency: seasonal, units: day, required_variables: [pr], method: onset, reference: "after Sivakumar 1988 (onset) and soil water balance (cessation)", engine: code, tool: analyze_onset}
+# ---------------------------------------------------------------- human heat exposure
+- id: HIx
+  name: Annual maximum of the daily heat index
+  category: human_heat
+  units: degC
+  required_variables: [tasmax, vp]
+  method: humid_heat
+  parameters: {measure: heat_index, how: max}
+  reference: "Rothfusz 1990 (US National Weather Service)"
+  definition: Highest daily heat index of the year, from the maximum temperature and the daily mean vapour pressure. The humidity at the hottest hour is estimated, not observed.
+  map: {title: Highest heat index of the year (HIx), mean: Mean annual highest heat index, one: Highest heat index of the year, what: Maximum temperature and daily mean vapour pressure, key: Heat index (°C), breaks: [27, 32, 35, 38, 41, 44, 47, 50, 54], ramp: ORANGE}
+- id: HIge41
+  name: Days with a heat index of 41 degC or more
+  category: human_heat
+  units: days
+  required_variables: [tasmax, vp]
+  method: humid_heat
+  parameters: {measure: heat_index, how: count, threshold: 41}
+  reference: "Rothfusz 1990; level 'danger' of the US National Weather Service"
+  definition: Number of days with a heat index of 41 °C or more, the level “danger” of the US National Weather Service.
+  map: {title: Days with a dangerous heat index, mean: Mean annual days with a dangerous heat index, one: Days with a dangerous heat index, what: Heat index of 41 °C or more, key: Days (days/year), breaks: [1, 5, 10, 20, 30, 60, 90, 120, 180], ramp: ORANGE}
+- id: WBx
+  name: Annual maximum of the daily wet-bulb temperature
+  category: human_heat
+  units: degC
+  required_variables: [tasmax, vp]
+  method: humid_heat
+  parameters: {measure: wet_bulb, how: max}
+  reference: Stull 2011
+  definition: Highest daily wet-bulb temperature of the year, from the maximum temperature and the daily mean vapour pressure with the formula of Stull. The humidity at the hottest hour is estimated, not observed.
+  map: {title: Highest wet-bulb temperature of the year (WBx), mean: Mean annual highest wet-bulb temperature, one: Highest wet-bulb temperature of the year, what: Maximum temperature and daily mean vapour pressure, key: Temperature (°C), breaks: [18, 20, 22, 24, 25, 26, 27, 28, 29, 30], ramp: ORANGE}
+- {id: UTCI, name: Universal thermal climate index, category: human_heat, units: degC, required_variables: [utci], method: utci, reference: "Bröde and others 2012", engine: none, tool: null, note: "Needs hourly wind and radiation, or the dataset derived-utci-historical of the Climate Data Store (hourly, very large). Not built."}
+# ---------------------------------------------------------------- compound extremes
+- id: HDM
+  name: Hot and dry months
+  category: compound
+  units: months
+  required_variables: [pr, tasmax]
+  method: hot_dry_months
+  parameters: {hot: 80, dry: 20}
+  reference: "project definition, after Zscheischler and Seneviratne 2017"
+  calibrated: true
+  definition: Number of months in the year with a mean maximum temperature above the 80th percentile and rainfall below the 20th percentile of the same calendar month of the reference period. Calendar months that are a dry season do not count. If heat and drought were independent, 4 % of the months would qualify.
+  excluded: no month with enough rain
+  map: {title: Hot and dry months, mean: Mean annual number of hot and dry months, one: Number of hot and dry months, what: "Hottest fifth and driest fifth of the same months in {b}", key: Months (number/year), breaks: [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3], ramp: DRY}
+- id: HHD
+  name: Hot and humid days (wet-bulb temperature of 28 degC or more)
+  category: compound
+  units: days
+  required_variables: [tasmax, vp]
+  method: humid_heat
+  parameters: {measure: wet_bulb, how: count, threshold: 28}
+  reference: "Stull 2011; threshold chosen for this project"
+  definition: Number of days with a wet-bulb temperature of 28 °C or more at the hottest time of the day, estimated from the maximum temperature and the daily mean vapour pressure.
+  map: {title: Hot and humid days, mean: Mean annual number of hot and humid days, one: Number of hot and humid days, what: Wet-bulb temperature of 28 °C or more, key: Days (days/year), breaks: [1, 5, 10, 20, 30, 60, 90, 120, 180], ramp: ORANGE}
+# ---------------------------------------------------------------- recurrence
+- {id: return_levels, name: Return levels and return periods of annual extremes, category: recurrence, frequency: whole record, units: unit of the index, required_variables: [index], method: gev_l_moments, reference: Hosking and Wallis 1997, engine: code, tool: analyze_return_levels}

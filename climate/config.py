@@ -7,14 +7,16 @@ REFERENCE = PROJECT / "data"              # boundaries and country groups
 DATA = Path(os.environ.get("CLIMATE_MCP_DATA", PROJECT / "data"))
 OUTPUTS = Path(os.environ.get("CLIMATE_MCP_OUTPUTS", PROJECT / "outputs"))
 BOUNDARIES = REFERENCE / "boundaries"
-NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high", "months_used")      # in result files, but without a map style
+NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high", "months_used", "shape", "fit_r", "ongoing", "minimum_month", "longest_event_start", "longest_event_end",
+              *(f"level_{n}_{s}" for n in (2, 5, 10, 20, 50) for s in ("low", "high")), *(f"{k}_{s}" for k in ("onset", "cessation", "length") for s in ("p", "significant")))      # in result files, but without a map style
 SEASON_MM = 25.0                          # seasonal trends are not tested, nor ratios shown, below this seasonal rainfall
+SOIL_MM = 600.0                           # soil moisture is not used below this annual rainfall: ERA5 soil moisture has breaks there on 1 January 2000, 2010 and 2015
 ARID_MM = 100.0                           # SPI, SPEI and rainfall CV are not shown below this annual rainfall
 
 BASELINE = ("1981-01-01", "2010-12-31")   # calibration and percentile baseline
 RES = 0.25                                # degrees, CHIRPS v3 p25 grid
-UNITS = {"pr": "mm/day", "tasmax": "degC", "tasmin": "degC", "tas": "degC"}
-MONTHLY = ("tas",)                         # variables stored as monthly means; the others are daily
+UNITS = {"pr": "mm/day", "tasmax": "degC", "tasmin": "degC", "tas": "degC", "tdew": "degC", "swvl": "m3/m3", "vp": "hPa"}
+MONTHLY = ("tas", "tdew", "swvl")                         # variables stored as monthly means; the others are daily
 
 SEASONS = {"MAM": (3, 4, 5), "JJAS": (6, 7, 8, 9), "OND": (10, 11, 12), "DJF": (12, 1, 2),
            "FMAM": (2, 3, 4, 5), "ONDJ": (10, 11, 12, 1)}        # Belg and Bega seasons of Ethiopia
@@ -43,12 +45,12 @@ def grid():
 
 
 def year_file(name: str, year: int) -> Path:
-    """Yearly Africa file; name is 'pr' (CHIRPS), 'tasmax' or 'tasmin' (AgERA5), or 'tas' (ERA5 monthly means)."""
+    """Yearly Africa file; name is 'pr' (CHIRPS), 'tasmax' or 'tasmin' (AgERA5), or 'vp' (AgERA5), or 'tas', 'tdew' or 'swvl' (ERA5 monthly means)."""
     return year_dir(name) / f"{name}_{year}.nc"
 
 
 def year_dir(name: str) -> Path:
-    return DATA / "africa" / {"pr": "pr", "tas": "era5_monthly"}.get(name, f"agera5/{name}")
+    return DATA / "africa" / {"pr": "pr", **dict.fromkeys(MONTHLY, "era5_monthly")}.get(name, f"agera5/{name}")
 
 
 def current_file(name: str, year: int) -> Path:
@@ -66,3 +68,26 @@ def times(name: str, year: int, months: int = 12):
 def era5_file(name: str, year: int) -> Path:
     """ERA5 daily statistics: kept apart as a fallback and for comparison, not used by the analysis."""
     return DATA / "africa" / name / f"{name}_{year}.nc"
+
+
+def patient(do, *a, **k):
+    """Tries again for 15 seconds. Windows refuses to open or replace a file while another job, a virus scanner or the search index uses it."""
+    import time
+    for n in range(60):
+        try:
+            return do(*a, **k)
+        except PermissionError:
+            if n == 59:
+                raise
+            time.sleep(0.25)
+
+
+def replace(tmp, final):
+    import os
+    return os.replace(tmp, final) if Path(final).is_dir() else patient(os.replace, tmp, final)
+
+
+def open_data(path, array: bool = False):
+    """xr.open_dataset or xr.open_dataarray of a file that another job may be writing at this moment."""
+    import xarray as xr
+    return patient(xr.open_dataarray if array else xr.open_dataset, path)

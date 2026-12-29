@@ -12,16 +12,16 @@ from datetime import date
 
 from .drought import MONTHS, scale_of
 
-SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells"}
+SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells", "season_onset": "rainy-season", "soil_moisture": "soil-moisture", "one_month": "month"}
 QUANTITY = {"mean_recent": "recent-mean", "std": "standard-deviation", "cv": "coefficient-of-variation", "cv_change": "coefficient-of-variation-change", "change_pct": "change-percent",
             "slope_per_decade": "trend-per-decade", "slope_pct_per_decade": "trend-percent-per-decade", "longest": "longest-spell", "longest_change": "longest-spell-change",
-            "longest_slope_per_decade": "longest-spell-trend-per-decade", "zone": "season-zones", "pct_months_le_1": "months-in-drought-percent", "pct_months_le_1_5": "months-in-severe-drought-percent",
+            "latest_percentile": "December-percentile", "longest_slope_per_decade": "longest-spell-trend-per-decade", "zone": "season-zones", "pct_months_le_1": "months-in-drought-percent", "pct_months_le_1_5": "months-in-severe-drought-percent",
             "pct_months_le_2": "months-in-extreme-drought-percent", "change_pct_months_le_1": "months-in-drought-change", "latest": "December"}
 
 
 def slug(text: str, longest: int = 60) -> str:
     """Letters, digits and hyphens only, cut at a whole word."""
-    t = unicodedata.normalize("NFKD", str(text).replace("’", "").replace("'", "")).encode("ascii", "ignore").decode()
+    t = unicodedata.normalize("NFKD", str(text).replace("’", "").replace("–", "-").replace("'", "")).encode("ascii", "ignore").decode()
     t = re.sub(r"[^A-Za-z0-9]+", "-", t).strip("-")
     if len(t) > longest:
         cut = t[:longest + 1]
@@ -53,10 +53,10 @@ def map_name(stem: str, attrs: dict, region: str, variable: str, years, period: 
         when = "-".join(str(y) for y in dict.fromkeys(years))
     elif scale_of(attrs.get("variable")):
         what = [attrs["variable"], "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
-        when = attrs["season"][-4:] if variable == "latest" else attrs["season"]
+        when = attrs["season"][-4:] if variable.startswith("latest") else attrs["season"]
     else:
         v = attrs.get("variable")
-        what = [SUBJECT.get(v, v or stem), f"{attrs['season']}-season" if v == "dry_spells" else attrs.get("season", ""), QUANTITY.get(variable, variable), *extra]
+        what = [SUBJECT.get(v, v or stem), f"{attrs['season']}-season" if v == "dry_spells" else (attrs["index"] if v == "return_levels" else attrs.get("season", "")), QUANTITY.get(variable, variable), *extra]
         what += ["original-test"] if stem.endswith("_original") and "slope" in variable else []
         when = period or attrs.get("baseline", "")
     part = lambda t: re.sub(r"[^A-Za-z0-9]+", "-", str(t)).strip("-")

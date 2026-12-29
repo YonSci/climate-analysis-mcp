@@ -59,15 +59,13 @@ def panel(path, variable, years, iso) -> SimpleNamespace:
         attrs = da.attrs
         da = da.sel(time=slice(*(str(y) for y in years))).mean("time").assign_attrs(attrs)
         years = tuple(years)
+        maps.refuse_blank(da, variable, years)
     p = st.describe(ds, da, variable, years)
     v = da.values
     here = regions.region_weights(iso, da).reshape(v.shape) > 0
     v = np.where(here, v, np.nan)
     shown = np.isfinite(v)
-    covered = np.ones(v.shape, bool)
-    for n in ds.attrs["input_variables"].split(", "):
-        covered &= pub._coverage(n).reindex(latitude=ds.latitude, longitude=ds.longitude, method="nearest", tolerance=1e-3, fill_value=False).values
-    excluded = here & covered & ~shown if p.excluded else np.zeros(v.shape, bool)
+    excluded = here & pub.covered(ds) & ~shown if p.excluded else np.zeros(v.shape, bool)
     flag = ds[p.significance].values if p.significance else np.zeros(v.shape)
     sig = shown & (flag == 1)
     return SimpleNamespace(ds=ds, da=da, variable=variable, years=years, product=p, values=v, shown=shown, excluded=excluded, no_data=~shown & ~excluded, here=here,
@@ -82,13 +80,7 @@ def _classify(L, p):
 def _shape(iso: tuple):
     """Projected outline of the region, and the frame of its map with the height-to-width ratio kept between 0.6 and 1.15."""
     import geopandas as gpd
-    from shapely.geometry import box
-    c = regions.countries()
-    if iso[0].startswith("bbox:"):
-        s, w, n, e = (float(x) for x in iso[0][5:].split(","))
-        part = c.clip(box(w, s, e, n), keep_geom_type=True)
-    else:
-        part = c[c.iso3.isin(iso)]
+    part = regions.shapes(iso)
     g = gpd.GeoSeries(part.geometry, crs=4326).to_crs(maps.ALBERS).union_all()
     x0, y0, x1, y1 = g.bounds
     m = 0.04 * max(x1 - x0, y1 - y0)
@@ -115,7 +107,7 @@ def _draw(ax, L, iso, africa):
     around = PathPatch(pub.path_of(pub.geography()["coast"]), facecolor="#f1f2f2", edgecolor=st.COAST, lw=0.3, zorder=0.2)
     ax.add_patch(around)
     clip = PathPatch(pub.path_of([g]), transform=ax.transData, facecolor="none", lw=0)
-    pub._geo(ax, L, edges, tone, main=True, clip=clip)
+    pub._geo(ax, L, edges, tone, main=True, clip=clip, shape=g)
     ax.add_patch(PathPatch(pub.path_of([g]), facecolor="none", edgecolor=st.INK, lw=0.7, zorder=4.5, joinstyle="round"))
     return edges
 
@@ -203,22 +195,23 @@ def _strip(fig, pg, L, edges, x, y, w, size):
             pg.text(X0, y + vh + 2.5 + 2.4 * j, t, 6.5 if w > 75 else 6.0, st.QUIET, room=vw + gap + 0.6)
 
 
-def map_figure(panels: list, iso, shared=False):
-    """Up to four maps, two in a row. `shared` = one colour key for all; otherwise every map has its own."""
+def map_figure(panels: list, iso, shared=False, scale="auto"):
+    """Up to six maps, two in a row, or three small ones of a region. `shared` = one colour key for all; otherwise every map has its own."""
     africa = len(iso) > 50
     plt = _plt()
     if shared:                           # class limits from all panels together, so equal colours mean equal values
         L0 = panels[0]
         _, _, lev, ramp, _, _ = maps._style(L0.ds, L0.da, L0.variable, L0.years)
-        lim = [float(q) for q in maps.class_limits(np.concatenate([L.values[L.shown] for L in panels]), lev, ramp, L0.variable)]
+        lim = [float(q) for q in maps.class_limits(np.concatenate([L.values[L.shown] for L in panels]), lev, ramp, L0.variable, scale)]
         colors = (st.diverging if L0.product.kind == "diverging" else st.shades)(next(b for a, b in st.PALETTE if a == ramp), len(lim) + 1)
     for L in panels:
         if shared:
             L.product.breaks, L.product.colors = lim, colors
         _classify(L, L.product)
-    gap, rows = 6.0, (len(panels) + 1) // 2
-    w = 110.0 if len(panels) == 1 else 70.0 if rows > 1 else (WIDTH - 0.6 - gap) / 2        # two rows of maps fit one page
-    left = (WIDTH - (2 * w + gap if len(panels) > 1 else w)) / 2
+    cols = 1 if len(panels) == 1 else 3 if len(panels) in (3, 5, 6) and shared and not africa else 2
+    gap, rows = 6.0 if cols < 3 else 4.0, -(-len(panels) // cols)
+    w = 110.0 if cols == 1 else 70.0 if rows > 1 and cols == 2 else (WIDTH - 0.6 - gap * (cols - 1)) / cols        # two rows of maps fit one page
+    left = (WIDTH - cols * w - gap * (cols - 1)) / 2
     frame = st.FRAME if africa else _shape(tuple(iso))[1]
     h = w * (frame[3] - frame[2]) / (frame[1] - frame[0])
     head, strip, key = 5.0, 16.5 if africa else 2.0, 15.5
@@ -233,8 +226,8 @@ def map_figure(panels: list, iso, shared=False):
     pg.texts = []
     low = 0
     for k, L in enumerate(panels):
-        x = left + (k % 2) * (w + gap)
-        y = (k // 2) * one
+        x = left + (k % cols) * (w + gap)
+        y = (k // cols) * one
         pg.text(x, y + 3.2, f"{L.letter}  {L.label}", TXT["title"], weight="semibold", room=w)
         ax = fig.add_axes([x / WIDTH, 1 - (y + head + h) / H, w / WIDTH, h / H])
         ax.set(xlim=frame[:2], ylim=frame[2:], xticks=[], yticks=[], facecolor=st.OCEAN)
@@ -251,6 +244,24 @@ def map_figure(panels: list, iso, shared=False):
         low = _colour_key(pg, panels[0].product, 20, rows * one, WIDTH - 40)
     end = _symbols(pg, panels, low + 1.8)
     return _crop(fig, pg, H, end + 0.5)
+
+
+def frame(fig, title: str, foot: list[str]):
+    """Adds a title above and source lines below a finished sheet, without changing the size of the maps."""
+    import textwrap
+    H = fig.get_size_inches()[1] * 25.4
+    heads = textwrap.wrap(title, 92)
+    lines = [q for t in foot for q in textwrap.wrap(t, 138)]
+    top, low = 4.0 + 5.0 * len(heads), 3.0 + 3.2 * len(lines)
+    new = H + top + low
+    for ax in fig.axes:
+        x0, y0, w, h = ax.get_position().bounds
+        ax.set_position([x0, (y0 * H + low) / new, w, h * H / new])
+    fig.set_size_inches(WIDTH / 25.4, new / 25.4)
+    for k, t in enumerate(heads):
+        fig.text(0.002, 1 - (4.2 + 5.0 * k) / new, t, fontsize=11, fontweight="semibold", color=st.INK, va="baseline")
+    for k, t in enumerate(lines):
+        fig.text(0.002, (low - 3.0 - 3.2 * k) / new, t, fontsize=6.5, color=st.QUIET, va="baseline")
 
 
 def _scale_bar(pg, x, y, w, metres):
@@ -324,6 +335,24 @@ def series_figure(b, stem, places, kind):
     return fig
 
 
+def cycle_figure(b, names):
+    """Mean rainfall of the months in two periods."""
+    from ..rainy_season import SHORT
+    ev, plt = b.ev, _plt()
+    fig, ax = plt.subplots(figsize=(WIDTH / 25.4, 62 / 25.4))
+    x = np.arange(12)
+    for tag, move, color, key in (("ref", -0.2, "#9fb3c0", "base"), ("recent", 0.2, "#23719a", "new")):
+        ax.bar(x + move, [ev.v(f"cycle.{tag}.m{k + 1}") for k in range(12)], width=0.36, color=color, lw=0, label=names[key])
+    ax.set_xticks(x, SHORT)
+    ax.set_xlim(-0.6, 11.6)
+    ax.grid(axis="y", color="#dfe1e3", lw=0.4)
+    ax.set_axisbelow(True)
+    ax.set_ylabel("Rainfall (mm/month)", fontsize=TXT["text"], color=st.QUIET)
+    ax.legend(fontsize=TXT["small"], frameon=False, ncol=2, loc="lower left", bbox_to_anchor=(0, 1), borderaxespad=0.2)
+    fig.tight_layout(pad=0.4)
+    return fig
+
+
 def forest_figure(b, stems):
     """Relative trend and 95 % interval of every region, one panel for each indicator."""
     from .evidence import SHORT
@@ -359,30 +388,33 @@ def forest_figure(b, stems):
 
 LABEL = {"mean": "Mean, {base}", "mean_recent": "Mean, {new}", "change_pct": "Relative change", "slope_per_decade": "Trend, {trend}", "cv": "Variability, {base}", "cv_change": "Change in variability",
          "pct_months_le_1": "Months in drought, {new}", "change_pct_months_le_1": "Change in months in drought", "longest_change": "Change in the longest dry spell", "longest_slope_per_decade": "Trend in the longest dry spell",
-         "Rx5day": "Wettest five days", "CDD": "Longest dry spell"}
+         "Rx5day": "Wettest five days", "CDD": "Longest dry spell", "onset": "Mean start, {new}", "length_change": "Change in the length", "percent_of_normal": "Percent of normal", "spi_3": "Three months (SPI-3)"}
 
 
 FOLDER = "figures-and-maps"
 FILE = {"means": "mean-rainfall", "trend": "rainfall-trends", "series": "rainfall-by-year", "seasons": "seasonal-rainfall-trends", "cv": "rainfall-variability", "tmax": "maximum-temperature",
         "tmin": "minimum-temperature", "tmean": "mean-temperature", "extremes": "wettest-days-and-dry-spells", "forest": "trends-by-region", "spells": "rainy-season-dry-spells",
-        "drought": "drought", "area": "area-in-drought"}
+        "drought": "drought", "area": "area-in-drought", "cycle": "rainfall-by-month", "onset": "rainy-season", "levels": "return-levels", "heat": "heat", "water": "water-balance", "month": "month"}
 
 
 def draw(block, b, folder: Path, prefix: str = "") -> dict | None:
     d = block["draw"]
+    span = lambda a: f"{a[0]}–{a[1]}"
+    names = {"base": span(b.s["baseline"]), "new": span(b.s["comparison"]), "trend": span(b.s["trend_period"])}
     if d["kind"] == "maps":
         from .evidence import SEASON_NAME
-        span = lambda a: f"{a[0]}–{a[1]}"
         names = {"base": span(b.s["baseline"]), "new": span(b.s["comparison"]), "trend": span(b.s["trend_period"])}
         ps = []
         for k, (key, variable, years) in enumerate(d["panels"]):
             L = panel(b.maps[key], variable, years, b.s["iso3"])
             season = key.split(".")[1] if "." in key else "annual"
-            L.letter, L.label = "ABCD"[k], SEASON_NAME[season] if season != "annual" else LABEL[variable].format(**names)
+            L.letter, L.label = "ABCD"[k], SEASON_NAME[season] if season != "annual" else LABEL[variable].format(**names) if variable in LABEL else L.product.title
             ps.append(L)
         fig = map_figure(ps, b.s["iso3"], d.get("shared", False))
     elif d["kind"] in ("series", "area"):
         fig = series_figure(b, d["stem"], d["places"], d["kind"])
+    elif d["kind"] == "cycle":
+        fig = cycle_figure(b, names)
     else:
         fig = forest_figure(b, d["stems"])
     if fig is None:

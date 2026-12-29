@@ -1,4 +1,4 @@
-"""Publication maps of Africa: fixed page, one style, print and screen exports, caption and metadata.
+"""Publication maps of Africa, or of a country, group, box or own area: fixed page, one style, print and screen exports, caption and metadata.
 
     python -m climate.publication reference            the four reference maps
     python -m climate.publication all                  the whole collection (99 maps)
@@ -101,11 +101,22 @@ def cells_path(mask, lat, lon):
     return path_of([transform(g, lambda a: np.column_stack(_projector()(a[:, 0], a[:, 1])))])
 
 
-@lru_cache(8)
-def _coverage(name: str) -> xr.DataArray:
-    """Cells for which the source has data."""
+@lru_cache(16)
+def _coverage(name: str, years: tuple) -> xr.DataArray:
+    """Cells for which the source has data in the first and last year used. Every calculation refuses data whose land cells differ between years."""
     from . import analysis
-    return analysis._monthly(name, 2010).notnull().all("month")
+    return xr.concat([analysis._monthly(name, y).notnull().all("month") for y in dict.fromkeys(years)], "y").all("y")
+
+
+def covered(ds) -> np.ndarray:
+    """Cells with complete input data: from the reasons stored in the result, or for older files from the input files of its own years."""
+    if "exclusion" in ds.coords:
+        return ds["exclusion"].values != 1
+    out = np.ones((ds.sizes["latitude"], ds.sizes["longitude"]), bool)
+    years = tuple(int(y) for y in ds.attrs["input_years"].split("-"))
+    for n in ds.attrs["input_variables"].split(", "):
+        out &= _coverage(n, years).reindex(latitude=ds.latitude, longitude=ds.longitude, method="nearest", tolerance=1e-3, fill_value=False).values
+    return out
 
 
 # ------------------------------------------------------------------ what is drawn
@@ -126,6 +137,10 @@ class Layers:
     stats: dict
     notes: dict
     dot_rule: str = "1 dot per 1° block"
+    region_id: str = "africa"
+    region: str = "Africa"
+    iso: tuple = ()
+    frame: tuple = st.FRAME
 
 
 def thin(sig: np.ndarray, block: int) -> np.ndarray:
@@ -143,11 +158,11 @@ def thin(sig: np.ndarray, block: int) -> np.ndarray:
     return out
 
 
-def layers(path, variable: str, years=None) -> Layers:
+def layers(path, variable: str, years=None, scale: str = "auto") -> Layers:
     path = Path(path)
     path = path if path.is_absolute() else OUTPUTS / path
-    if path.parent.name != "africa":
-        raise ValueError("The publication style is made for results of the whole continent (region Africa). Use the standard style for other regions.")
+    rid, label, iso = regions.resolve(path.parent.name)
+    whole = rid == "africa"
     with xr.open_dataset(path) as f:
         ds = f.load()
     if variable not in ds.data_vars or variable in NOT_MAPPED:
@@ -163,14 +178,17 @@ def layers(path, variable: str, years=None) -> Layers:
     elif years:
         raise ValueError("This file holds results for fixed periods, so years can not be chosen here.")
     v = da.values
-    p = st.describe(ds, da, variable, years)
+    here = regions.region_weights(iso, da).reshape(v.shape)
+    if not whole:
+        v = np.where(here > 0, v, np.nan)
+    if not np.isfinite(v).any():
+        raise ValueError("The map would be empty: no valid cells.")
+    maps.refuse_blank(da.copy(data=v), variable, years)
+    p = st.describe(ds, da.copy(data=v), variable, years, scale)
     shown = np.isfinite(v)
     cls = np.where(shown, np.digitize(np.where(shown, v, 0), p.breaks), -1)
-    africa = regions.region_weights(regions.countries().iso3, da).reshape(v.shape) > 0
-    covered = np.ones(v.shape, bool)
-    for n in ds.attrs["input_variables"].split(", "):
-        covered &= _coverage(n).sel(latitude=ds.latitude, longitude=ds.longitude).values
-    excluded = africa & covered & ~shown if p.excluded else np.zeros(v.shape, bool)
+    africa, has_data = here > 0, covered(ds)
+    excluded = africa & has_data & ~shown if p.excluded else np.zeros(v.shape, bool)
     no_data = ~shown & ~excluded
     flag = ds[p.significance].values if p.significance else np.zeros(v.shape)
     sig, untested = shown & (flag == 1), shown & (flag == -1)
@@ -180,27 +198,37 @@ def layers(path, variable: str, years=None) -> Layers:
     from shapely import contains_xy, prepare
     land = geography()["land"]
     prepare(land)
-    stats = {"cells_with_value": int(shown.sum()), "cells_excluded": int(excluded.sum()), "cells_no_data_in_africa": int((africa & ~covered).sum()),
-             "cells_per_class": np.bincount(cls[shown], minlength=len(p.colors)).tolist(), "no_data_shown": bool((contains_xy(land, x, y) & no_data).any()),
+    stats = {"cells_with_value": int(shown.sum()), "cells_excluded": int(excluded.sum()), "cells_no_data_in_africa": int((africa & ~has_data).sum()),
+             "cells_per_class": np.bincount(cls[shown], minlength=len(p.colors)).tolist(), "no_data_shown": bool((contains_xy(land, x, y) & no_data).any() if whole else (africa & no_data).any()),
              "min": round(float(np.nanmin(v)), 4), "median": round(float(np.nanmedian(v)), 4), "max": round(float(np.nanmax(v)), 4)}
     if p.significance:
         stats |= {"cells_tested": int((shown & (flag >= 0)).sum()), "cells_significant": int(sig.sum()), "cells_untested": int(untested.sum()),
                   "p_limit": float(ds[p.significance].attrs.get("p_limit", np.nan))}
     if p.kind != "categories":
-        stats["subregion_means"] = captions.subregions(ds, v)
+        stats["subregion_means"] = captions.subregions(ds, v) if whole else {label: round(float((v[shown] * here[shown]).sum() / here[shown].sum()), 3)}
     if p.kind == "diverging":
-        w = np.cos(np.deg2rad(lat))[:, None] * shown
+        w = here * shown                            # exact overlap of cell and region
         up, down = next((b for b in p.breaks if b > 0), np.inf), max((b for b in p.breaks if b < 0), default=-np.inf)
         z = np.where(shown, v, 0)
         stats |= {"area_pct_above_middle": round(float(100 * (w * (z >= up)).sum() / w.sum()), 1), "area_pct_below_middle": round(float(100 * (w * (z < down)).sum() / w.sum()), 1)}
     dots = thin(sig, st.DOT["block"])
     # what each island view can say
     notes = {}
-    for name, (_, (w0, s0, e0, n0), _) in st.ISLANDS.items():
+    for name, (_, (w0, s0, e0, n0), _) in st.ISLANDS.items() if whole else ():
         q = africa & (np.abs(lat - (s0 + n0) / 2) < (n0 - s0) / 2)[:, None] & (np.abs(lon - (w0 + e0) / 2) < (e0 - w0) / 2)[None]
         if not (q & shown).any():
             notes[name] = "excluded" if (q & excluded).any() else "no data"
-    return Layers(path, variable, ds, v, p, cls, excluded, no_data, untested, sig, dots, stats, notes)
+    if whole:
+        return Layers(path, variable, ds, v, p, cls, excluded, no_data, untested, sig, dots, stats, notes)
+    few = sig.sum() <= 600
+    return Layers(path, variable, ds, v, p, cls, excluded, no_data, untested, sig, sig if few else dots, stats, notes, "every cell" if few else "1 dot per 1° block", rid, label, tuple(iso), region_frame(iso))
+
+
+def region_frame(iso) -> tuple:
+    """Frame of a regional page: the region with a margin, in the shape of the panel."""
+    x0, y0, x1, y1 = gpd.GeoSeries(regions.shapes(iso).geometry, crs=4326).to_crs(maps.ALBERS).total_bounds
+    cx, cy, m = (x0 + x1) / 2, (y0 + y1) / 2, 1.08 * max((x1 - x0) / st.MAP_REGION[2], (y1 - y0) / st.MAP_REGION[3])
+    return cx - m * st.MAP_REGION[2] / 2, cx + m * st.MAP_REGION[2] / 2, cy - m * st.MAP_REGION[3] / 2, cy + m * st.MAP_REGION[3] / 2
 
 
 # ------------------------------------------------------------------ drawing
@@ -284,7 +312,19 @@ def _border_tones(L: Layers, X, Y):
     return uniform_filter(f[tuple(k)], 5)
 
 
-def _geo(ax, L, edges, tone, main=True, clip=None):
+def _inside(shape, x, y, lon, lat):
+    """Moves dots that lie outside the region to the middle of the part of their cell inside it."""
+    from shapely import contains_xy
+    from shapely.geometry import Polygon
+    x, y, tr, h = np.array(x, float), np.array(y, float), _projector(), RES / 2
+    for k in np.nonzero(~contains_xy(shape, x, y))[0]:
+        a, b = np.array([-h, h, h, -h]) + lon[k], np.array([-h, -h, h, h]) + lat[k]
+        part = Polygon(np.c_[tr(a, b)]).intersection(shape)
+        x[k], y[k] = (part.representative_point().coords[0] if not part.is_empty else (np.nan, np.nan))
+    return x, y
+
+
+def _geo(ax, L, edges, tone, main=True, clip=None, shape=None):
     """Everything that belongs to one map view, main map and island views alike."""
     from matplotlib.collections import LineCollection, PathCollection
     from matplotlib.colors import ListedColormap
@@ -331,15 +371,20 @@ def _geo(ax, L, edges, tone, main=True, clip=None):
     marks = L.dots if main else L.significant
     if marks.any():
         i, j = np.nonzero(marks)
-        ax.scatter(*_on_land(lon[j], lat[i]), s=(st.DOT["size"] * (1 if main else 1.3)) ** 2, c=st.INK, edgecolors="#ffffff", linewidths=st.DOT["edge"], zorder=5)
+        at = _on_land(lon[j], lat[i])
+        if shape is not None:               # a border cell gets its dot in the part that is shown
+            at = _inside(shape, *at, lon[j], lat[i])
+        ax.scatter(*at, s=(st.DOT["size"] * (1.6 if getattr(L, "region_id", "africa") != "africa" else 1 if main else 1.3)) ** 2, c=st.INK, edgecolors="#ffffff", linewidths=st.DOT["edge"], zorder=5)
 
 
-def _graticule(ax):
+def _graticule(ax, frame=st.FRAME, panel=st.MAP):
     tr = _projector()
-    x0, x1, y0, y1 = st.FRAME
+    x0, x1, y0, y1 = frame
+    wide = (x1 - x0) / 111000
+    gap = next((g for g, least in ((20, 60), (10, 25), (5, 10), (2, 5), (1, 2.5)) if wide > least), 0.5)
     edge = {"x": LineString([(x0, y0), (x1, y0)]), "y": LineString([(x0, y0), (x0, y1)])}
-    mm = (x1 - x0) / st.MAP[2]
-    for k in range(-40, 100, 20):
+    mm = (x1 - x0) / panel[2]
+    for k in np.arange(-40, 100, gap):
         for axis in ("x", "y"):
             if axis == "y" and abs(k) > 40:
                 continue
@@ -349,7 +394,7 @@ def _graticule(ax):
             if hit.geom_type != "Point" or not (x0 + 4 * mm < hit.x < x1 - 4 * mm if axis == "x" else y0 + 4 * mm < hit.y < y1 - 3 * mm):
                 continue                            # only lines that can carry their label
             ax.plot(*line.coords.xy, color=st.GRATICULE, lw=st.LINE["graticule"], zorder=0.5)
-            t = f"{abs(k)}°" + ("" if k == 0 else ("E" if k > 0 else "W") if axis == "x" else ("N" if k > 0 else "S"))
+            t = f"{abs(k):g}°" + ("" if k == 0 else ("E" if k > 0 else "W") if axis == "x" else ("N" if k > 0 else "S"))
             pos = (hit.x, y0 + 1.6 * mm) if axis == "x" else (x0 + 1.4 * mm, hit.y)
             ax.text(*pos, t, fontsize=st.SIZE["label"], color=st.QUIET, ha="center" if axis == "x" else "left", va="center" if axis == "y" else "baseline", zorder=6,
                     bbox=dict(facecolor=st.OCEAN, edgecolor="none", pad=0.8))
@@ -456,6 +501,21 @@ def _islands(fig, pg, L, edges):
     return out
 
 
+def _locator(fig, L) -> dict:
+    """Small map of Africa with the region."""
+    from matplotlib.patches import PathPatch
+    x0, x1, y0, y1 = st.FRAME
+    y, x = (y0 + y1) / 2, (x0 + x1) / 2
+    m = max((x1 - x0) / st.LOCATOR[2], (y1 - y0) / st.LOCATOR[3]) * 0.93
+    ax = _axes(fig, *st.LOCATOR, (x - m * st.LOCATOR[2] / 2, x + m * st.LOCATOR[2] / 2, y - m * st.LOCATOR[3] / 2, y + m * st.LOCATOR[3] / 2))
+    for s in ax.spines.values():
+        s.set_visible(False)
+    ax.add_patch(PathPatch(path_of(geography()["coast"]), facecolor=st.NO_DATA, lw=0))
+    g = gpd.GeoSeries(regions.shapes(L.iso).geometry, crs=4326).to_crs(maps.ALBERS)
+    ax.add_patch(PathPatch(path_of(list(g)), facecolor=st.INK, edgecolor=st.INK, lw=0.4))
+    return {}
+
+
 def figure(L: Layers):
     import matplotlib
     matplotlib.use("Agg")
@@ -466,15 +526,21 @@ def figure(L: Layers):
     pg = Page(fig)
     lat, lon = L.ds.latitude.values, L.ds.longitude.values
     edges = _projector()(*np.meshgrid(maps._edges(lon), maps._edges(lat)))
-    ax = _axes(fig, *st.MAP, st.FRAME)
-    _graticule(ax)
-    _geo(ax, L, edges, _border_tones(L, *edges))
+    whole = L.region_id == "africa"
+    ax = _axes(fig, *(st.MAP if whole else st.MAP_REGION), L.frame)
+    _graticule(ax, L.frame, st.MAP if whole else st.MAP_REGION)
+    if whole:
+        _geo(ax, L, edges, _border_tones(L, *edges))
+    else:
+        from .report.figures import _draw, _scale_bar
+        _draw(ax, L, L.iso, False)
+        _scale_bar(pg, st.MAP_REGION[0], st.MAP_REGION[1] + st.MAP_REGION[3] - 5, st.MAP_REGION[2], (L.frame[1] - L.frame[0]) / st.MAP_REGION[2])
     x, y, w, h = st.HEADER
-    pg.text(x, y + 3.0, "AFRICA", st.SIZE["series"], st.QUIET, "semibold")
+    pg.text(x, y + 3.0, L.region.upper(), st.SIZE["series"], st.QUIET, "semibold")
     pg.text(x, y + 9.4, p.title, st.SIZE["title"], weight="semibold", room=w)
     pg.text(x, y + 14.8, p.subtitle, st.SIZE["subtitle"], st.QUIET, room=w)
     _key(pg, L)
-    views = _islands(fig, pg, L, edges)
+    views = _islands(fig, pg, L, edges) if whole else _locator(fig, L)
     x, y, w, h = st.FOOTER
     pg.rule(x, x + w, y + 2.4)
     t = wrap(captions.source_line(L.ds) + ".", st.SIZE["credit"], w) + "\nProjection: Africa Albers Equal Area Conic. Boundaries: UN Geospatial. Lakes: Natural Earth."
@@ -495,14 +561,14 @@ def name_of(L: Layers, years) -> str:
     return name.replace(f"{v}_mean_", f"{v}_monthly_mean_") if drought.scale_of(v) and L.variable == "mean" else name
 
 
-def export(path, variable: str, years=None, folder: Path = FOLDER, dpi: int = st.DPI, name: str | None = None) -> dict:
+def export(path, variable: str, years=None, folder: Path = FOLDER, dpi: int = st.DPI, name: str | None = None, scale: str = "auto") -> dict:
     """Print PDF, 600 dpi PNG, WebP preview, caption and metadata of one map.
     With a name all files go directly into the folder; without one they get the names and subfolders of the collection."""
     import io
 
     import matplotlib.pyplot as plt
     from PIL import Image, ImageCms
-    L = layers(path, variable, years)
+    L = layers(path, variable, years, scale)
     fig, views = figure(L)
     flat = {"captions": "_caption.txt", "metadata": "_metadata.json"}
     kinds = ("pdf", "png", "webp", "captions", "metadata")
@@ -511,7 +577,7 @@ def export(path, variable: str, years=None, folder: Path = FOLDER, dpi: int = st
     files = files or {k: folder / k / f"{name}.{'json' if k == 'metadata' else 'txt' if k == 'captions' else k}" for k in kinds}
     for f in files.values():
         f.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(files["pdf"], dpi=dpi, metadata={"Title": f"{L.product.title}, Africa, {L.product.period}", "Subject": captions.alt_text(L), "Creator": "Africa climate tools"})
+    fig.savefig(files["pdf"], dpi=dpi, metadata={"Title": f"{L.product.title}, {L.region}, {L.product.period}", "Subject": captions.alt_text(L), "Creator": "Africa climate tools"})
     buf = io.BytesIO()
     fig.savefig(buf, dpi=dpi, format="png")
     plt.close(fig)
@@ -525,7 +591,7 @@ def export(path, variable: str, years=None, folder: Path = FOLDER, dpi: int = st
     meta["island_views"] = views
     files["captions"].write_text(f"{meta['caption']}\n\nAlt text: {meta['alt_text']}\n", encoding="utf-8")
     files["metadata"].write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
-    return {"name": name, "pixels": img.size, **{k: str(f) for k, f in files.items()}}
+    return {"name": name, "pixels": img.size, "scale": L.product.scale, **{k: str(f) for k, f in files.items()}}
 
 
 def _one(job):

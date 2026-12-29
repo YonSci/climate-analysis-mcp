@@ -11,17 +11,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, jobs, maps, regions
+from climate import analysis, gis, jobs, maps, regions, registry, returns
 from climate.config import DATA
 from climate.report import engine as reports
-from climate.report.request import INDICATORS, ReportRequest, resolve as resolve_report
+from climate.report.request import INDICATORS, TEMPLATES, ReportRequest, resolve as resolve_report
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)       # stdout belongs to the MCP protocol
-Index = Literal["SPI12", "SPEI12", "CDD", "CDDcal", "TXx", "TXge35", "WSDI", "PRCPTOT", "R95pTOT", "R95p", "Rx5day", "R1mm", "R20mm", "SDII"]
+Index = Literal[tuple(registry.annual())]                         # from climate/indicators.yaml
+Dataset = Literal[tuple(analysis.DATASETS)]
+Extreme = Literal[returns.MAXIMA + returns.MINIMA]
+Scale = Literal["auto", "fixed", "adaptive"]
 
 mcp = MCPServer("Africa Climate", instructions=(
-    "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 mean temperature (0.25 degree, 1981 onwards, "
-    "baseline 1981-2010). Start with list_available. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought and analyze_rainy_season start background jobs; "
+    "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 temperature, humidity and soil moisture (0.25 degree, 1981 onwards, "
+    "baseline 1981-2010). Start with list_available; list_indicators names every indicator with its method and says which can be calculated now. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought, analyze_rainy_season, analyze_onset and analyze_return_levels start background jobs; "
     "generate_report makes a complete PDF, HTML and Word report. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
     "country groups, not districts. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
 
@@ -49,8 +52,16 @@ def list_available() -> dict:
 
 
 @tool
-def download_data(dataset: Literal["chirps", "agera5", "era5_monthly"], start_year: int = 1981, end_year: int | None = None) -> dict:
-    """Start or resume a background download for all of Africa: 'chirps' (daily rainfall), 'agera5' (daily Tmax and Tmin) or 'era5_monthly' (monthly mean temperature).
+def list_indicators(category: str | None = None) -> dict:
+    """List all climate indicators of the registry: id, name, unit, the tool that gives it, and whether it can be calculated with the data on disk.
+    With a category (e.g. rainfall_extremes) also the variables, method, parameters, policy for missing data, reference, definition and method version."""
+    return {"baseline": registry.BASE, "categories": registry.catalogue(category)}
+
+
+@tool
+def download_data(dataset: Dataset, start_year: int = 1981, end_year: int | None = None) -> dict:
+    """Start or resume a background download for all of Africa: 'chirps' (daily rainfall), 'agera5' (daily Tmax and Tmin), 'era5_monthly' (monthly mean temperature),
+    'era5_moisture' (monthly dew point and soil moisture) or 'agera5_humidity' (daily vapour pressure, several hours for the full record).
     Years already on disk are skipped. The default end is last year (complete years; its data appear in the course of January, final ERA5 about three months after the month). The full record takes hours; era5_monthly is one small request.
     With the present year as end_year, its finished months are downloaded too. They can be checked, but analyses use complete years only."""
     last = last_full_year()
@@ -64,7 +75,7 @@ def download_data(dataset: Literal["chirps", "agera5", "era5_monthly"], start_ye
 
 
 @tool
-def check_data(dataset: Literal["chirps", "agera5", "era5_monthly"], start_year: int, end_year: int) -> dict:
+def check_data(dataset: Dataset, start_year: int, end_year: int) -> dict:
     """Check downloaded files for missing years, days or months, gaps over land, impossible values, wrong units and grid changes.
     Reads every file: allow a few seconds per year."""
     return analysis.check(dataset, start_year, end_year)
@@ -75,7 +86,9 @@ def compute_index(indices: list[Index], region: str = "Africa", start_year: int 
                   rainfall_year_start: int = 1, wet_months: list[int] | None = None) -> dict:
     """Start computing annual extreme indices for Africa, a country, a group or a box (e.g. 'Kenya', 'sadc', 'sahel', 'bbox:-5,33,5,42' as south,west,north,east).
 
-    SPI12, SPEI12 (drought), CDD (longest dry spell, continuing across 31 December), CDDcal (the same, split at the year end as in the district notebooks), TXx, TXge35, WSDI (heat), PRCPTOT, R95pTOT (% of rain), R95p (mm), Rx5day, R1mm (wet days), R20mm (days of 20 mm or more), SDII (rain per wet day) (rainfall).
+    Common ones: SPI12, SPEI12 (drought), PRCPTOT, Rx1day, Rx5day, R95p, R99p, R10mm, R20mm, SDII (rainfall), CDD (longest dry spell, continuing across 31 December), CWD, DSF, WSF (spells),
+    TXx, TNn, TX90p, TN90p, WSDI, CSDI, HWN, HWF, HWD, HWI (heat and cold; HW = heatwaves), DTR, GDD, PET, WB, AI (water balance), HDM (hot and dry months). list_indicators explains all of them.
+    CDDcal is CDD split at the year end, as in the district notebooks. HIx, HIge41, WBx and HHD (humid heat) need the dataset agera5_humidity.
     rainfall_year_start: 1 for calendar years; use 7 for southern Africa, where one rainy season spans two calendar years.
     wet_months: count dry spells in these months only, e.g. [11, 12, 1, 2, 3] for Zambia.
     The finished job gives one file per index, with baseline mean, later mean and trend for the region."""
@@ -89,7 +102,7 @@ def compute_index(indices: list[Index], region: str = "Africa", start_year: int 
 
 
 @tool
-def analyze_variability(variable: Literal["rainfall", "tmax", "tmin", "tmean"], region: str = "Africa",
+def analyze_variability(variable: Literal[tuple(analysis.VARIABLES)], region: str = "Africa",
                         season: Literal["annual", "MAM", "JJAS", "OND", "DJF", "FMAM", "ONDJ"] = "annual", start_year: int = 1981,
                         end_year: int | None = None, rainfall_year_start: int = 1,
                         trend_method: Literal["hamed_rao", "original"] = "hamed_rao", trend_start: int | None = None,
@@ -97,11 +110,12 @@ def analyze_variability(variable: Literal["rainfall", "tmax", "tmin", "tmean"], 
     """Start a variability analysis: baseline mean, year-to-year variability (CV for rainfall, standard deviation for temperature),
     change since the baseline in the mean and (rainfall) in the CV, standardised anomalies, and Sen's slope with a Mann-Kendall test per grid cell and for the region.
     tmax and tmin are means of the daily maximum and minimum (AgERA5); tmean is the mean of all hours (ERA5 monthly means).
+    humidity (relative, %), vpd (vapour pressure deficit, hPa) and soil_moisture (0-1 m, % of the volume) need the dataset era5_moisture. Soil moisture is left out below 600 mm of rain a year, where ERA5 has breaks in 2000, 2010 and 2015.
     start_year to end_year must include the 1981-2010 baseline; trend_start and trend_end limit the trend to a shorter period.
     DJF and ONDJ are labelled by their January. FMAM, JJAS and ONDJ are the seasons of Ethiopia. 'hamed_rao' corrects the test for autocorrelation; 'original' matches the district notebooks."""
     regions.resolve(region)
-    end_year = analysis.last_year([analysis.VARIABLES[variable]]) if end_year is None else end_year
-    analysis.need([analysis.VARIABLES[variable]], start_year, end_year)
+    end_year = analysis.last_year(analysis.inputs(analysis.VARIABLES[variable])) if end_year is None else end_year
+    analysis.need(analysis.inputs(analysis.VARIABLES[variable]) + (["pr"] if variable == "soil_moisture" else []), start_year, end_year)
     return jobs.start("analyze_variability", dict(variable=variable, region=region, season=season, start_year=start_year, end_year=end_year,
                                                   rainfall_year_start=rainfall_year_start, trend_method=trend_method,
                                                   trend_start=trend_start, trend_end=trend_end))
@@ -109,18 +123,20 @@ def analyze_variability(variable: Literal["rainfall", "tmax", "tmin", "tmean"], 
 
 @tool
 def analyze_drought(region: str = "Africa", start_year: int = 2011, end_year: int | None = None, scale: Literal[1, 3, 6, 9, 12, 24, 48] = 12,
-                    month: int | None = None) -> dict:
+                    month: int | None = None, index: Literal["SPI", "SPEI", "SSMI"] = "SPI") -> dict:
     """Start a drought analysis from monthly SPI (calibrated on 1981-2010): share of months in moderate, severe and extreme
     drought, change since the baseline, lowest value and its date, number, longest duration, severity and dates of drought events, the latest SPI, and the share of the area in drought in every month.
     scale: months of rainfall behind each value. 1-3 for short dry periods and soil moisture, 3-6 for crops and seasons, 9-12 (default 12) for a year, 24-48 for rivers, lakes and groundwater.
     Below 12 months, the dry season of each place has no value. month (1-12): also save the SPI at the end of that month in every year, for a map of one year;
-    for the rains of July to September use scale=3, month=9. Reports use SPI-12 only."""
+    for the rains of July to September use scale=3, month=9.
+    index: SPI (rain only, default), SPEI (rain minus potential evapotranspiration, so warming counts) or SSMI (soil moisture; needs era5_moisture, also gives percentiles, and leaves out land below 600 mm of rain a year). Reports use SPI-12 only."""
     if month is not None and not 1 <= month <= 12:
         raise ValueError("month must be between 1 and 12.")
     regions.resolve(region)
-    end_year = analysis.last_year(["pr"]) if end_year is None else end_year
-    analysis.need(["pr"], 1981, end_year)
-    return jobs.start("analyze_drought", dict(region=region, start_year=start_year, end_year=end_year, scale=scale, month=month))
+    names = analysis.DROUGHT_INPUTS[index]
+    end_year = analysis.last_year(names) if end_year is None else end_year
+    analysis.need(names, 1981, end_year)
+    return jobs.start("analyze_drought", dict(region=region, start_year=start_year, end_year=end_year, scale=scale, month=month, index=index))
 
 
 @tool
@@ -135,14 +151,61 @@ def analyze_rainy_season(region: str = "Africa", season: Literal["main", "second
 
 
 @tool
+def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "main", end_year: int | None = None) -> dict:
+    """Start an analysis of the start, end and length of the rainy season in every cell, false starts and years without onset, with the change since 1981-2010 and trends.
+    Rain-based rules, the same everywhere: 20 mm in 3 days and no 10 dry days in the next 30; the end comes when a soil store of 100 mm is empty. They are not the dates of a crop or a national service."""
+    regions.resolve(region)
+    end_year = analysis.last_year(["pr"]) if end_year is None else end_year
+    analysis.need(["pr"], 1981, end_year)
+    return jobs.start("analyze_onset", dict(region=region, season=season, end_year=end_year))
+
+
+@tool
+def analyze_return_levels(index: Extreme, region: str = "Africa", start_year: int = 1981, end_year: int | None = None, year: int | None = None, adjust_trend: bool | None = None) -> dict:
+    """Start an extreme-value analysis of a yearly maximum or minimum: levels with return periods of 2, 5, 10, 20 and 50 years with 90 % limits.
+    year: also map the return period of that year's value, e.g. how rare the wettest day of 2019 was. adjust_trend moves all years to the climate of the last year first (default: temperature yes, rainfall no).
+    Not design rainfall: CHIRPS smooths heavy rain in space."""
+    regions.resolve(region)
+    names = sorted(analysis.indices.required_variables([index]))
+    end_year = analysis.last_year(names) if end_year is None else end_year
+    analysis.need(names, start_year, end_year)
+    return jobs.start("analyze_return_levels", dict(index=index, region=region, start_year=start_year, end_year=end_year, year=year, adjust_trend=adjust_trend))
+
+
+@tool
+def analyze_month(month: str | None = None, region: str = "Africa") -> dict:
+    """Start a comparison of one month (YYYY-MM, default the last on disk) with 1981-2010: rainfall total, difference, percent of normal, rank, SPI-1 and SPI-3, and mean temperature if ERA5 has the month.
+    Finished months of the present year work after download_data with that year. generate_report with template 'bulletin' makes a report of it."""
+    regions.resolve(region)
+    return jobs.start("analyze_month", dict(month=month, region=region))
+
+
+@tool
 def make_map(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, pdf: bool = False,
-             style: Literal["standard", "publication"] = "standard", work: str | None = None) -> dict:
+             style: Literal["standard", "publication"] = "standard", work: str | None = None, scale: Scale = "auto") -> dict:
     """Draw a PNG map from a result file. For variability files choose variable: mean, mean_recent, std, cv, cv_change, change, change_pct, slope_per_decade or slope_pct_per_decade.
     Index files are averaged over start_year to end_year (default: all years). pdf=True also saves a PDF for print.
-    style='publication' (results for all of Africa only) makes a journal-quality page with enlarged island views: 600 dpi PNG, PDF, WebP, caption and metadata. It takes about half a minute.
+    style='publication' makes a journal-quality page for Africa (with enlarged island views), a country, a group, a box or an own area: 600 dpi PNG, PDF, WebP, caption and metadata. It takes about half a minute.
+    scale: 'fixed' keeps the standard classes, so maps can be compared; 'adaptive' makes classes for this map; 'auto' is fixed unless fewer than four classes would show. The answer says which was used.
     work: short name of what the user asked for, such as 'Rainfall trends in Kenya'. Always give it, and use exactly the same text for every map of one request: they are then together in the folder
     outputs/maps/DATE_WORK/, with the date, area and content in every file name. Tell the user the folder."""
-    return maps.make_map(path, variable, start_year, end_year, pdf, style, work)
+    return maps.make_map(path, variable, start_year, end_year, pdf, style, work, scale)
+
+
+@tool
+def make_map_panels(path: str | None = None, variable: str | None = None, periods: list[list[int]] | None = None, panels: list[dict] | None = None, title: str | None = None,
+                    work: str | None = None, scale: Scale = "auto", pdf: bool = False) -> dict:
+    """Draw 2 to 6 maps on one sheet with the same frame and one colour key, so equal colours mean equal values. For an index file give path and periods, e.g. [[1981, 1995], [1996, 2010], [2011, 2025]].
+    Or give panels, a list of {path, variable, start_year, end_year, label}, for example the rainfall trend of four seasons. All maps need the same region, quantity and unit. work: as in make_map."""
+    from climate import panels as sheets
+    return sheets.make_panels(path, variable, periods, panels, title, work, scale, pdf)
+
+
+@tool
+def export_gis(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats: list[Literal["cog", "tiles", "stac"]] = ["cog", "stac"], work: str | None = None) -> dict:
+    """Export one variable of a result file for GIS or a web map: 'cog' (Cloud Optimized GeoTIFF, EPSG:4326, values not changed), 'tiles' (coloured PNG tiles, XYZ, zoom 0-6, with a legend file) and 'stac' (a STAC item with the metadata).
+    A yearly file gives one band for each year; with start_year or end_year it gives the mean. The files hold no borders."""
+    return gis.export(path, variable, start_year, end_year, tuple(formats), work)
 
 
 @tool
@@ -150,23 +213,26 @@ def generate_report(region: str | None = None, title: str | None = None, questio
                     results: list[str] | None = None, baseline: list[int] | None = None, comparison: list[int] | None = None, trend_period: list[int] | None = None,
                     seasons: list[str] | None = None, indicators: list[str] | None = None, subject: Literal["rainfall", "temperature", "both"] | None = None, audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy",
                     profile: Literal["brief", "assessment", "technical"] = "assessment", formats: list[Literal["pdf", "html", "docx"]] = ["pdf", "html", "docx"],
-                    language: Literal["en"] = "en", allow_partial: bool = True, map_style: Literal["publication"] = "publication", include_annex: bool = True) -> dict:
+                    template: Literal[tuple(TEMPLATES)] | None = None, month: str | None = None, exposure: str | None = None, language: Literal["en"] = "en", allow_partial: bool = True, map_style: Literal["publication"] = "publication", include_annex: bool = True) -> dict:
     """Start a climate report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and checks. Allow about 5 minutes.
     Everything is in one folder, outputs/reports/DATE_TITLE/, and the files carry the same name. Give a short title that names the work and the area, and tell the user the folder.
 
     mode 'analyze': give a region ('Africa', a country, a group or a box); missing results are calculated. mode 'existing': give results (files from list_available, or ids of finished jobs) and no region, seasons or indicators.
     indicators: see report_indicators in list_available, e.g. rainfall, rainfall_cv, PRCPTOT, CDD, Rx5day, R95p, SPI12, dry_spells. Without indicators, subject chooses the standard ones: rainfall (default), temperature or both. profile: brief (short), assessment (default) or technical (more indices).
-    baseline must be [1981, 2010]; comparison is [2011, last year] and trend_period [1981, last year]. All text and numbers are written by rules from stored results. Use the findings of the finished job as they are:
+    template: a domain report that sets indicators, seasons, title and question: climatology, trend, rainfall_variability, temperature, drought, agricultural, hydroclimate, extremes, country_profile (one country),
+    risk_evidence (hazards; exposure = name of a CSV file in data/exposure/ with place, indicator, value, unit, year, source) or bulletin (one month, month = 'YYYY-MM', default the last on disk).
+    A state 'blocked' means that no report was made; the folder keeps the reasons. baseline must be [1981, 2010]; comparison is [2011, last year] and trend_period [1981, last year]. All text and numbers are written by rules from stored results. Use the findings of the finished job as they are:
     do not add numbers, causes or impacts, and say that no person has reviewed the report yet."""
     given = {k: v for k, v in dict(region=region, title=title, question=question, mode=mode, results=results, baseline=baseline, comparison=comparison, trend_period=trend_period, seasons=seasons,
-                                   indicators=indicators, subject=subject, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
+                                   indicators=indicators, subject=subject, template=template, month=month, exposure=exposure, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
     resolve_report(ReportRequest(**given))              # wrong options are answered at once
     return jobs.start("generate_report", given)
 
 
 @tool
 def validate_report(report_id: str) -> dict:
-    """Check a saved report again: unchanged files, every sentence and table against the stored numbers, and the same content in PDF, HTML and Word."""
+    """Check a saved report again: unchanged files, every sentence and table against the stored numbers, and the same content in PDF, HTML and Word.
+    Also gives the clearance stages: data quality, calculation, evidence, publication checks, scientific review and authorisation. The last two are recorded by persons on the command line (python -m climate.report review / authorise), never by an assistant."""
     return reports.validate(reports.folder_of(report_id))
 
 

@@ -74,13 +74,17 @@ MISSING = "n/a"
 
 def decimals(value: float, unit: str, kind: str) -> int:
     a = abs(value)
+    if kind.startswith("given"):            # a figure of the user keeps its own decimals
+        return int(kind[5:])
+    if unit == "degree days":
+        return 0
     if unit == "mm":
         return 0 if a >= 99.5 or (kind in ("mean", "change") and a >= 9.95) else 1
     if unit == "degC":
         return 1 if kind == "mean" else 2
     if unit in ("1", "SD"):
         return 2
-    if unit in ("years", "months of record", "cells", "km2"):
+    if unit in ("years", "months of record", "cells", "km2", "rank", "day of the year"):
         return 0
     return 1
 
@@ -91,6 +95,9 @@ def show(value, unit: str, kind: str = "mean", signed: bool = False, absolute: b
         return MISSING
     if kind == "p":
         return "<0.001" if value < 0.001 else f"{value:.3f}"
+    if kind == "date":                      # days counted from 1 January
+        from ..onset import day_name
+        return day_name(value)
     v = abs(value) if absolute else value
     t = f"{abs(v):,.{decimals(v, unit, kind)}f}"
     zero = not t.strip("0.,")
@@ -98,7 +105,7 @@ def show(value, unit: str, kind: str = "mean", signed: bool = False, absolute: b
 
 
 UNIT = {"mm": "mm", "degC": "°C", "%": "%", "percentage points": "percentage points", "days": "days", "1": "", "SD": "standard deviations", "months": "months",
-        "events": "events", "years": "years", "mm/day": "mm/day", "km2": "km²"}
+        "events": "events", "years": "years", "mm/day": "mm/day", "km2": "km²", "heatwaves": "heatwaves", "spells": "spells", "degree days": "°C days", "day of the year": "", "rank": ""}
 
 
 def unit_text(unit: str, decade: bool = False) -> str:

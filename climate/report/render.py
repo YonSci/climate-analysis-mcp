@@ -13,6 +13,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
+from ..config import replace
 from .figures import FOLDER
 
 HERE = Path(__file__).parent
@@ -176,7 +177,7 @@ def pdf(r: dict, folder: Path, out: Path):
     tmp = out.with_suffix(".tmp")
     w.write(tmp)
     w.close()
-    os.replace(tmp, out)
+    replace(tmp, out)
 
 
 # ------------------------------------------------------------------ Word
@@ -315,7 +316,8 @@ class _Doc:
         d.add_paragraph(r["subtitle"], "Subtitle")
         d.add_paragraph().add_run(r["status_text"]).bold = True
         self.grid([[k, v] for k, v in r["facts"]], None, [38, 132], ["", ""])
-        d.add_paragraph("Contents", "Contents Heading")
+        # A long list gets its own page, so that it never leaves a few lines on the next one
+        d.add_paragraph("Contents", "Contents Heading").paragraph_format.page_break_before = len(r["contents"]) > 22
         # A contents field with its entries already filled in, so nothing has to be updated before reading
         entries = r["contents"]
         for k, h in enumerate(entries):

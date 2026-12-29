@@ -14,13 +14,13 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .. import __version__, captions, names
-from ..config import OUTPUTS
-from . import check, figures, render, stats
+from ..config import OUTPUTS, replace
+from . import check, clearance, figures, render, stats
 from .evidence import ADDED, Builder
 from .request import ReportRequest, resolve
 from .story import Story
 
-SCHEMA = "1.0"
+SCHEMA = "1.1"
 FOLDER = OUTPUTS / "reports"
 STATUS = {"ready_for_review": ("Ready for review. Automatic checks passed; no scientific review has been recorded.", "Not reviewed"),
           "draft_partial": ("Draft, incomplete. Some requested results or formats are missing or failed a check; see “Coverage and gaps”. No scientific review has been recorded.", "Draft, incomplete")}
@@ -59,6 +59,15 @@ def _layout(b: dict):
     b["split"] = len(b["rows"]) > 14 or "num" not in b["align"]
 
 
+def _until(scope) -> str:
+    """The last day of the data: the end of the last year, or of the month of a bulletin."""
+    if not scope.get("month"):
+        return f"31 December {scope['trend_period'][1]}"
+    import pandas as pd
+    p = pd.Period(scope["month"])
+    return f"{p.days_in_month} {p.strftime('%B %Y')}"
+
+
 def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
     span = lambda a: f"{a[0]}–{a[1]}"
     src = "; ".join(dict.fromkeys(captions.SOURCES[v["source"]]["name"] for v in b.inventory.values()))
@@ -70,11 +79,11 @@ def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
         if q["type"] == "table":
             _layout(q)
         blocks.append(q)
-    r = {"schema_version": SCHEMA, "kicker": "Climate assessment" if scope["profile"] != "brief" else "Climate brief", "title": scope["title"],
+    r = {"schema_version": SCHEMA, "kicker": scope.get("kicker") or "Climate assessment" if scope["profile"] != "brief" else "Climate brief", "title": scope["title"],
          "subtitle": f"{scope['region_name']}, {span(scope['trend_period'])}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
          "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], ["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])],
-                   ["Data", src], ["Data until", f"31 December {scope['trend_period'][1]}"], ["Prepared", made], ["Prepared by", f"Africa climate tools {__version__} (automated)"]],
-         "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language")},
+                   ["Data", src], ["Data until", _until(scope)], ["Prepared", made], ["Prepared by", f"Africa climate tools {__version__} (automated)"]],
+         "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language", "template", "month")},
          "footer": f"Africa climate tools {__version__}, {made}.", "blocks": blocks}
     r["contents"] = [{"id": q["id"], "level": q["level"], "text": q["text"]} for q in blocks if q["type"] == "heading"]
     return r
@@ -185,11 +194,12 @@ def generate(request: ReportRequest | dict, progress=None, root: Path | None = N
     rid, work, final = _reserve(root, names.report_name(scope["title"], scope["region_name"]))
     (work / figures.FOLDER).mkdir()
     (work / "audit").mkdir()
+    base = {"report_id": rid, "schema_version": SCHEMA, "request": json.loads(req.model_dump_json(exclude_none=True)), "resolved": scope}
+    b = None
     try:
         b = Builder(scope, note)
         ev = b.build()
         checks = list(ev.checks)
-        base = {"report_id": rid, "schema_version": SCHEMA, "request": json.loads(req.model_dump_json(exclude_none=True)), "resolved": scope}
         ev.write_csv(work / "statistics.csv")
         if any(c["status"] == "failed" for c in checks):
             return _blocked(work, final, base, checks, [c["observed"] for c in checks if c["status"] == "failed"])
@@ -204,6 +214,7 @@ def generate(request: ReportRequest | dict, progress=None, root: Path | None = N
         state = "draft_partial" if ev.gaps else "ready_for_review"
         made = f"{now.day} {now:%B %Y}"
         claims = {"settings": story.w.cfg, "cited": story.w.cited, "numbers": story.numbers, "claims": story.w.claims, "gaps": ev.gaps}
+        early = []
         for turn in range(2):
             r = _record(scope, story, b, state, made)
             text = check.evidence(r, claims, check.read_statistics(work / "statistics.csv")) + _maps_match(story, b)
@@ -214,7 +225,9 @@ def generate(request: ReportRequest | dict, progress=None, root: Path | None = N
             if not bad or state == "draft_partial":
                 break
             state = "draft_partial"                     # say so in the editions that can be made
-        checks += text + seen
+            early = bad
+        again = {c["rule"] for c in seen if c["status"] == "failed"}
+        checks += text + seen + [{**c, "rule": c["rule"] + " (first attempt)"} for c in early if c["rule"] not in again]      # the reason for the draft stays on record
         _dump(work / "audit" / "report.json", r)
         _dump(work / "audit" / "evidence.json", {**claims, "series": ev.series, "withheld": ev.withheld, "detected": b.detected, "family_sizes": b.family, "map_p_limits": getattr(b, "p_limit", {})})
         validation = {"report_id": rid, "state": state, "summary": _summary(checks), "checks": checks, "gaps": ev.gaps, "withheld": ev.withheld, "review": None}
@@ -225,7 +238,16 @@ def generate(request: ReportRequest | dict, progress=None, root: Path | None = N
               "data_until": f"{scope['trend_period'][1]}-12-31", "command": f".venv\\Scripts\\python -m climate.report make outputs\\reports\\{rid}\\audit\\request.json",
               "files": {f.relative_to(work).as_posix(): {"sha256": sha(f), "bytes": f.stat().st_size} for f in sorted(work.rglob("*")) if f.is_file()}})
         _bundle(work, rid)
-        os.replace(work, final)
+        replace(work, final)
+    except Exception as e:                              # the reasons are kept also when the calculation could not be finished
+        import traceback
+        (work / "audit" / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+        done = list(b.ev.checks) if b else []
+        why = [c["observed"] for c in done if c["status"] == "failed"]
+        if not why:
+            done.append(check.rule("scientific_inputs", "Making the report", False, "data, calculation and text can be completed", f"{type(e).__name__}: {e}", action="Read audit/error.txt; correct the data or the request and make the report again."))
+            why = [str(e) or type(e).__name__]
+        return _blocked(work, final, base | ({"inputs": getattr(b, "inventory", {}), "results_used": b.ev.files, "gaps": b.ev.gaps} if b else {}), done, why)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
@@ -241,10 +263,14 @@ def _bundle(folder: Path, rid: str):
 
 
 def _blocked(work, final, base, checks, reasons) -> dict:
-    """No edition is made when a critical check fails; the folder explains why."""
+    """No edition is made when a critical check fails; the folder stays and explains why."""
+    shutil.rmtree(work / figures.FOLDER, ignore_errors=True)
+    for f in [f for f in work.iterdir() if f.is_file() and f.suffix in (".html", ".pdf", ".docx", ".zip")]:
+        f.unlink()
     _dump(work / "audit" / "validation.json", {"report_id": base["report_id"], "state": "blocked", "summary": _summary(checks), "checks": checks, "reasons": reasons, "gaps": [], "withheld": [], "review": None})
-    _dump(work / "audit" / "manifest.json", {**base, "tool_version": __version__})
-    os.replace(work, final)
+    _dump(work / "audit" / "request.json", base["request"])
+    _dump(work / "audit" / "manifest.json", {**base, "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "tool_version": __version__, "report_code": _code_version()})
+    replace(work, final)
     return {"report_id": base["report_id"], "state": "blocked", "reasons": reasons[:5], "folder": str(final), "note": "No report was made, because a critical check failed. Details: audit/validation.json."}
 
 
@@ -264,14 +290,14 @@ def answer(folder: Path) -> dict:
 
 
 def folder_of(report_id: str) -> Path:
-    f = FOLDER / report_id
+    f = next((q for q in (FOLDER / str(report_id), FOLDER / "approved" / str(report_id)) if q.is_dir()), FOLDER / str(report_id))
     if not re.fullmatch(r"[A-Za-z0-9_-]+", report_id) or not (f / "audit" / "validation.json").is_file():
         raise ValueError(f"Unknown report {report_id!r}. Existing reports: {', '.join(list_reports()[:5]) or 'none'}.")
     return f
 
 
 def list_reports() -> list[str]:
-    return [f.name for f in sorted(FOLDER.glob("[!.]*_*"), key=lambda p: p.stat().st_mtime, reverse=True) if (f / "audit" / "validation.json").is_file()] if FOLDER.exists() else []
+    return [f.name for f in sorted([*FOLDER.glob("[!.]*_*"), *(FOLDER / "approved").glob("[!.]*_*")], key=lambda p: p.stat().st_mtime, reverse=True) if (f / "audit" / "validation.json").is_file()] if FOLDER.exists() else []
 
 
 def validate(folder: Path) -> dict:
@@ -279,7 +305,7 @@ def validate(folder: Path) -> dict:
     folder = Path(folder)
     old = json.loads((folder / "audit" / "validation.json").read_text(encoding="utf-8"))
     if old["state"] == "blocked":
-        return {"report_id": old["report_id"], "state": "blocked", "reasons": old["reasons"][:5]}
+        return {"report_id": old["report_id"], "state": "blocked", "passed": False, "reasons": old["reasons"][:5], "clearance": clearance.stages(folder, None, False)}
     load = lambda n: json.loads((folder / "audit" / n).read_text(encoding="utf-8"))
     r, claims, manifest = load("report.json"), load("evidence.json"), load("manifest.json")
     changed = [n for n, x in manifest["files"].items() if not (folder / n).is_file() or sha(folder / n) != x["sha256"]]
@@ -289,20 +315,36 @@ def validate(folder: Path) -> dict:
     checks += check.editions(r, files)
     for k, f in files.items():
         checks += {"html": check.html_file, "pdf": check.pdf_file, "docx": check.docx_file}[k](f, r)
+    if log_bad := not clearance.unbroken(clearance.history(folder)):
+        checks.append(check.rule("evidence", "Clearance history", not log_bad, "no entry was changed or removed", "the checksums of the entries do not follow each other"))
     failed = [c for c in checks if c["status"] == "failed"]
     review = folder / "audit" / "review.json"
     rev = json.loads(review.read_text(encoding="utf-8")) if review.is_file() else None
     current = bool(rev) and all((folder / n).is_file() and sha(folder / n) == h for n, h in rev["files"].items())
-    state = "draft_partial" if failed else "reviewed" if current and old["state"] == "ready_for_review" else old["state"]
-    return {"report_id": old["report_id"], "state": state, "passed": not failed, "checks_run": len(checks), "failed_checks": [f"{c['rule']}: {c['observed'][:250]}" for c in failed][:8], "earlier_summary": old["summary"],
-            "review": ({k: rev[k] for k in ("reviewer", "date", "note")} | {"covers_these_files": current}) if rev else "No scientific review has been recorded."}
+    approve = current and rev.get("decision", "approve") == "approve"
+    log = clearance.history(folder)
+    if old["state"] == "approved":
+        current, state = True, "changed_after_approval" if failed or not clearance.unbroken(log) else "approved"
+    else:
+        state = "draft_partial" if failed else ("reviewed" if approve else "changes_requested") if current and old["state"] == "ready_for_review" else old["state"]
+    return {"report_id": old["report_id"], "state": state, "passed": not failed, "checks_run": len(checks), "failed_checks": [f"{c['rule']}: {c['observed'][:250]}" for c in failed][:8], "earlier_summary": old["summary"], "clearance": clearance.stages(folder, rev, current), "clearance_history_intact": clearance.unbroken(log), "notice": clearance.NOTICE,
+            "review": ({k: rev[k] for k in ("reviewer", "role", "date", "decision", "note") if k in rev} | {"covers_these_files": current}) if rev else "No scientific review has been recorded."}
 
 
-def record_review(folder: Path, reviewer: str, note: str = "") -> dict:
-    """Notes who has reviewed which version. Only a person can do this, from the command line."""
+def record_review(folder: Path, reviewer: str, note: str = "", decision: str = "approve", role: str = "") -> dict:
+    """Notes who has reviewed which files, and whether they approve them or ask for changes. Only a person can do this, from the command line."""
+    folder = Path(folder)
     if not reviewer.strip():
         raise ValueError("Give the name of the reviewer.")
+    if decision not in ("approve", "changes"):
+        raise ValueError("decision must be 'approve' or 'changes'.")
+    if decision == "changes" and not note.strip():
+        raise ValueError("Say in the note which changes are needed.")
+    if folder.parent.name == "approved":
+        raise ValueError("An approved revision can not be changed. Review the report it was made from, or a new one.")
     if not validate(folder)["passed"]:
         raise ValueError("The report does not pass its checks, so a review can not be recorded.")
-    _dump(folder / "audit" / "review.json", {"reviewer": reviewer.strip(), "date": date.today().isoformat(), "note": note, "files": {f.name: sha(f) for f in _edition_files(folder).values()}})
+    files = {f.name: sha(f) for f in _edition_files(folder).values()}
+    _dump(folder / "audit" / "review.json", {"reviewer": reviewer.strip(), "role": role.strip(), "date": date.today().isoformat(), "decision": decision, "note": note, "files": files, "notice": clearance.NOTICE})
+    clearance.note(folder, stage="scientific_review", result=decision, by=reviewer.strip(), role=role.strip(), remark=note, reviewed_files=files)
     return validate(folder)

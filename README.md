@@ -2,7 +2,7 @@
 
 **Ask climate questions about Africa in plain language, and get calculated answers, maps and reports.**
 
-Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude twelve tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude eighteen tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
 
 > *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
 > *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
@@ -14,21 +14,26 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 
 *Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
 
-**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twelve tools](#the-twelve-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The eighteen tools](#the-eighteen-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
 ## What it does
 
 | Subject | Results |
 |---|---|
 | **Variability and trends** | Rainfall, maximum, minimum and mean temperature, for the year or a season: mean, year-to-year variability, change since 1981-2010, trend per decade with its significance |
-| **Drought** | Monthly SPI over 1, 3, 6, 9, 12, 24 or 48 months: share of months and of the area in drought, number, length and severity of drought events, lowest value and its date. Yearly SPI-12 and SPEI-12, which also counts evaporation |
-| **Heavy rain** | Wettest five days (Rx5day), rain on very wet days (R95p, R95pTOT), days with 20 mm or more, rain per wet day |
+| **Drought** | Monthly SPI, SPEI (which also counts evaporation) or soil-moisture index over 1 to 48 months: share of months and of the area in drought, number, length and severity of drought events, time to recover, lowest value and its date |
+| **Heavy rain** | Wettest day and five days (Rx1day, Rx5day), rain on very and extremely wet days (R95p, R99p), days with 10 or 20 mm or more, rain per wet day |
+| **Rare events** | Levels reached once in 2 to 50 years, with their 90 % limits, and how rare one year was |
+| **Rainy season** | Start, end and length in every place, false starts, seasons without a start, and their trends |
 | **Dry spells** | Longest dry spell of the year (CDD), and dry spells of 7, 10 and 15 days inside the main and second rainy season of each region |
-| **Heat** | Hottest day (TXx), days of 35 °C or more, warm-spell days (WSDI) |
-| **Maps** | PNG and PDF maps for a country, a group or all of Africa; a print style with caption and alt text for all of Africa |
-| **Reports** | A complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
+| **Heat and cold** | Hottest and coldest days and nights, warm and cold days and nights by percentile, heatwaves (number, days, length, intensity), tropical nights; heat index and wet-bulb temperature with an extra download |
+| **Farming and water** | Potential evapotranspiration, water balance, aridity, growing degree days, hot and dry months; soil moisture and humidity with an extra download |
+| **One month** | Rainfall and temperature of the latest or any month compared with normal |
+| **Maps** | PNG and PDF maps, and a print style with caption and alt text, for Africa, a country, a group, a box or your own area; up to six maps on one sheet with one colour key |
+| **GIS files** | GeoTIFF (cloud optimized), web map tiles and STAC metadata |
+| **Reports** | Eleven kinds, such as climatology, drought, farming, extremes, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
 
-**Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), or any box of latitude and longitude. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
+**Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), any box of latitude and longitude, or your own outline such as a river basin. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
 
 ## Why use it
 
@@ -47,7 +52,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 ```mermaid
 flowchart LR
     U[You ask a question] --> A[AI assistant]
-    A <-->|MCP over stdio| S[server.py<br/>12 tools]
+    A <-->|MCP over stdio| S[server.py<br/>18 tools]
     S --> J[Background job]
     D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
     Q --> C[Calculation<br/>indices, trends, drought]
@@ -74,7 +79,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 
 | Part | Technology | Used for |
 |---|---|---|
-| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twelve tools an assistant can call |
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The eighteen tools an assistant can call |
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
@@ -92,14 +97,17 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 | File | Purpose |
 |---|---|
-| `server.py` | MCP server: the twelve tools and their descriptions |
+| `server.py` | MCP server: the eighteen tools and their descriptions |
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
 | `climate/drought.py`, `rainy_season.py` | Monthly SPI over 1 to 48 months and drought events; dry spells inside the rainy season |
+| `climate/indicators.yaml`, `registry.py`, `methods.py` | The registry: name, unit, method, parameters, reference and map classes of every indicator, and the calculations it names |
+| `climate/onset.py`, `returns.py` | Start and end of the rainy season; return levels |
 | `climate/analysis.py`, `jobs.py` | Africa-wide runs, regional summaries, result records; background jobs |
 | `climate/regions.py`, `data/country_groups.yaml` | Countries, groups and boxes |
 | `climate/maps.py`, `publication.py`, `mapstyle.py`, `captions.py`, `names.py` | Standard and print maps, captions, file names |
+| `climate/panels.py`, `gis.py` | Sheets of several maps; GIS files |
 | `climate/report/` | Reports: request, evidence, text, figures, three formats, checks |
 | `climate/doctor.py` | Checks the installation |
 | `tests/` | Automated tests, and separate recalculations (`audit_*.py`) |
@@ -153,11 +161,14 @@ Start a new conversation and begin with "Using the climate tools":
 - "... map the longest dry spells inside the main rainy season in Malawi."
 - "... compare SPI-12 and SPEI-12 for Ethiopia."
 - "... map the 3-month SPI of July to September 2025 for West Africa."
+- "... when does the rainy season start in Senegal, and has this changed?"
+- "... compare the heatwaves of 1981-1995, 1996-2010 and 2011-2025 in Kenya on one sheet."
+- "... make a climate bulletin for Ethiopia for the last month."
 - "... make a brief report for West Africa as a Word file."
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
 
-## The twelve tools
+## The eighteen tools
 
 | Tool | Purpose |
 |---|---|
@@ -165,30 +176,39 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 | `download_data` | Download or continue a dataset |
 | `check_data` | Look for missing days, gaps, impossible values and wrong units |
 | `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
+| `list_indicators` | Every indicator with its method, and whether it can be calculated now |
 | `compute_index` | Yearly climate indices |
 | `analyze_drought` | Frequency, length and severity of droughts |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
+| `analyze_onset` | Start, end and length of the rainy season |
+| `analyze_return_levels` | How strong events are that come once in 2 to 50 years |
+| `analyze_month` | One month compared with normal |
 | `make_map` | Map of a result |
+| `make_map_panels` | Two to six maps on one sheet with one colour key |
+| `export_gis` | GeoTIFF, web map tiles and STAC metadata |
 | `generate_report` | Complete report as PDF, HTML and Word |
 | `validate_report` | Check a saved report again |
 | `job_status`, `cancel_job` | Follow or stop a background job |
 
 ## Quality and checks
 
-- **Automated tests** (more than 100) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`.
+- **Automated tests** (more than 200) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`.
 - **Separate recalculation:** scripts that share no calculation code with the program repeat drought events and dry spells at 11 places, the SPI over 1 to 48 months at 8 places, temperature at 9 places, and the main numbers of a report.
 - **Comparison with other data:** rainfall trends were compared with GPCC rain-gauge data; see [docs/validation.md](docs/validation.md), also for where the two disagree.
+- **Pictures are tested too:** maps of made-up data are compared with stored reference pictures, so a moved, missing or recoloured part is found.
 - **Reports check themselves:** every number in the text and tables is compared with the stored results, and PDF, HTML and Word with each other. A report with a serious fault is not made.
 
 ## Limits
 
-- **No scientific peer review** has been made of the results or reports. Reports say so on their first page until a person records a review.
+- **No scientific peer review** has been made of the results or reports. Reports say so on their first page until a person records a review. An approved revision needs a second person; the program can not verify who they are.
 - **Not compared with weather stations.** Rainfall was compared with gridded gauge data only, temperature not at all.
 - **Congo Basin:** very few gauges report there now. Its drying in CHIRPS is not established.
 - **Early years:** CHIRPS uses ERA5 rainfall for all of 1981 and about half of 1982 and 1984. Repeat important rainfall trends from 1985.
 - **Daily rainfall is less certain than totals**, because CHIRPS splits five-day totals with ERA5. This affects dry spells and heavy rain.
 - **Rainy seasons have fixed months** for each region, so results can jump where the months change.
 - **Mean temperature** comes from ERA5, maximum and minimum from AgERA5. ERA5 warms faster than the middle of the two: 0.33 against 0.28 °C per decade for Africa in 1981-2025, with the largest gap found in the Congo Basin (0.38 against 0.24). Name the source with every temperature trend.
+- **Return levels are not design rainfall.** CHIRPS is smoother than rain gauges, and 45 years say little about rarer events.
+- **Start and end of the rainy season** follow one rain-based rule for all of Africa, not the rule of a crop or a national service.
 - **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
 
 ## Data and terms

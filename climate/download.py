@@ -3,6 +3,8 @@
     python -m climate.download chirps 1981 2025
     python -m climate.download agera5 1981 2025
     python -m climate.download era5_monthly 1981 2025
+    python -m climate.download era5_moisture 1981 2025     (monthly dew point and soil moisture)
+    python -m climate.download agera5_humidity 1981 2025   (daily vapour pressure, for humid heat)
     python -m climate.download era5 1981 2025        (daily, fallback, separate folder, slow queue)
 
 The present year as end year gives its finished months, in a separate folder (data/africa/current).
@@ -28,7 +30,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from .config import AFRICA, DATA, MIN_FREE_GB, UNITS, current_file, era5_file, grid, times, year_file
+from .config import AFRICA, DATA, MIN_FREE_GB, UNITS, current_file, era5_file, grid, times, year_file, replace
 
 log = logging.getLogger("climate.download")
 CHIRPS = "https://data.chc.ucsb.edu/products/CHIRPS/v3.0/daily/final/rnl/p25/{0:%Y}/chirps-v3.0.rnl.{0:%Y.%m.%d}.tif"
@@ -77,7 +79,7 @@ def _save(da: xr.DataArray, name: str, year: int, f: Path | None = None, months:
     enc = {"zlib": True, "complevel": 4, "shuffle": True, "dtype": "float32", "_FillValue": np.float32(np.nan),
            "chunksizes": (min(92, len(days)), 74, 84)}
     da.astype("float32").rename(name).to_netcdf(tmp, encoding={name: enc}, engine="netcdf4")
-    os.replace(tmp, f)       # a stopped run never leaves a half-written year behind
+    replace(tmp, f)       # a stopped run never leaves a half-written year behind
     if whole:
         current_file(name, year).unlink(missing_ok=True)        # its months are now part of the complete year
     return f
@@ -105,7 +107,7 @@ def _chirps_day(session, day) -> np.ndarray:
             tmp = part.with_suffix(f".{os.getpid()}.tmp")
             with open(tmp, "wb") as f:
                 np.save(f, x)
-            os.replace(tmp, part)
+            replace(tmp, part)
             return x
         except NotPublished:
             raise
@@ -220,6 +222,10 @@ def era5_monthly_convert(archive: Path, years, part: bool = False) -> list[Path]
 
 
 def _era5_monthly_get(years, months: int, part: bool = False) -> list[Path]:
+    return _cds_monthly(["2m_temperature"], years, months, lambda f: era5_monthly_convert(f, years, part))
+
+
+def _cds_monthly(variables, years, months: int, convert) -> list[Path]:
     """All these years in one small request."""
     import cdsapi
     check_disk()
@@ -230,7 +236,7 @@ def _era5_monthly_get(years, months: int, part: bool = False) -> list[Path]:
         for attempt in range(5):
             try:
                 cdsapi.Client(quiet=True, progress=False).retrieve(ERA5_MONTHLY, {
-                    "product_type": ["monthly_averaged_reanalysis"], "variable": ["2m_temperature"], "year": [str(y) for y in years],
+                    "product_type": ["monthly_averaged_reanalysis"], "variable": variables, "year": [str(y) for y in years],
                     "month": [f"{m:02d}" for m in range(1, months + 1)], "time": ["00:00"], "data_format": "netcdf",
                     "download_format": "unarchived", "area": list(AFRICA)}, str(target))
                 break
@@ -241,7 +247,63 @@ def _era5_monthly_get(years, months: int, part: bool = False) -> list[Path]:
                     raise
                 log.info("ERA5 monthly means: request failed (%s), next try in 1 minute", str(ex)[:150])
                 time.sleep(60)
-        return era5_monthly_convert(target, years, part)
+        if zipfile.is_zipfile(target):
+            with zipfile.ZipFile(target) as z:
+                inside = [n for n in z.namelist() if n.endswith(".nc")]
+                if len(inside) != 1:
+                    raise RuntimeError(f"ERA5 monthly means: {len(inside)} files in the archive, expected 1.")
+                data = z.read(inside[0])
+            target = Path(tmp) / "unpacked.nc"
+            target.write_bytes(data)
+        return convert(target)
+
+
+SOIL = {"swvl1": 7, "swvl2": 21, "swvl3": 72}             # thickness of the layers in cm: 0-1 m together
+
+
+def era5_moisture_convert(archive: Path, years) -> list[Path]:
+    """Monthly dew point and soil moisture of the top metre, moved to the CHIRPS grid. Sea and lake points of ERA5 hold no soil
+    water; they are left out of the interpolation, so coasts do not look dry."""
+    lat, lon = grid()
+    with xr.open_dataset(archive) as d:
+        if not {"d2m", *SOIL} <= set(d.data_vars) or d.d2m.attrs.get("units") != "K":
+            raise RuntimeError(f"ERA5 moisture: unexpected content {sorted(d.data_vars)}.")
+        d = d[["d2m", *SOIL]].load()
+    d = d.rename({"valid_time": "time"}) if "valid_time" in d.dims else d
+    version = np.broadcast_to(np.asarray(d.expver.values if "expver" in d.coords else "0001").astype(str), (d.sizes["time"],))
+    d = d.reset_coords(drop=True).sortby("latitude").sortby("longitude").assign_coords(time=pd.DatetimeIndex(d.time.values).normalize())
+    if d.latitude[0] > lat[0] or d.latitude[-1] < lat[-1] or d.longitude[0] > lon[0] or d.longitude[-1] < lon[-1]:
+        raise RuntimeError("ERA5 moisture: the file does not cover Africa.")
+    water = sum(d[k] * cm for k, cm in SOIL.items()) / sum(SOIL.values())
+    soil = ((water > 1e-4).any("time") & water.notnull().all("time")).astype("float32")
+    move = lambda x: x.interp(latitude=lat, longitude=lon, method="linear")
+    part = move(soil)
+    out, early = [], []
+    for y in years:
+        k = np.nonzero(d.time.dt.year.values == y)[0]
+        k = k[np.argsort(d.time.values[k])]
+        if len(k) != 12 or not all(v.lstrip("0") == "1" for v in version[k]):
+            early.append(y)
+            continue
+        dew = move(d.d2m.isel(time=k)).transpose("time", "latitude", "longitude") - 273.15
+        dew.attrs = {"units": "degC", "long_name": "Monthly mean 2 m dew point", "source": "ERA5 monthly means, interpolated from 0.25 degree to the CHIRPS grid"}
+        wet = (move((water * soil).isel(time=k)) / part.where(part >= 0.25)).transpose("time", "latitude", "longitude")
+        wet.attrs = {"units": "m3/m3", "long_name": "Soil moisture, 0-1 m", "source": "ERA5 monthly means, layers 1-3 weighted by thickness, interpolated between land points to the CHIRPS grid"}
+        out += [_save(dew, "tdew", y), _save(wet, "swvl", y)]
+    if early:
+        raise NotPublished(f"ERA5 for {', '.join(map(str, early))} is not complete or still preliminary." + (" The other years were saved." if out else ""))
+    return out
+
+
+def _era5_moisture(start: int, end: int, progress) -> list[Path]:
+    if end >= date.today().year:
+        raise NotPublished(f"ERA5 {end} is not complete yet; the last full year is {date.today().year - 1}.")
+    missing = [y for y in range(start, end + 1) if not all(_usable(year_file(n, y), y) for n in NAMES["era5_moisture"])]
+    if missing:
+        _cds_monthly(["2m_dewpoint_temperature", *(f"volumetric_soil_water_layer_{i}" for i in (1, 2, 3))], missing, 12, lambda f: era5_moisture_convert(f, missing))
+    if progress:
+        progress(end - start + 1, end - start + 1)
+    return [year_file(n, y) for y in range(start, end + 1) for n in NAMES["era5_moisture"]]
 
 
 def _era5_monthly(start: int, end: int, progress) -> list[Path]:
@@ -256,7 +318,8 @@ def _era5_monthly(start: int, end: int, progress) -> list[Path]:
 
 
 AGERA5 = "sis-agrometeorological-indicators"
-AGERA5_STAT = {"tasmax": ("24_hour_maximum", "Temperature_Air_2m_Max_24h"), "tasmin": ("24_hour_minimum", "Temperature_Air_2m_Min_24h")}
+AGERA5_STAT = {"tasmax": ("24_hour_maximum", "Temperature_Air_2m_Max_24h"), "tasmin": ("24_hour_minimum", "Temperature_Air_2m_Min_24h"),
+               "vp": ("24_hour_mean", "Vapour_Pressure_Mean")}
 
 
 def agera5_request(name: str, year: int, stop: threading.Event, months: int = 12):
@@ -267,7 +330,7 @@ def agera5_request(name: str, year: int, stop: threading.Event, months: int = 12
     for attempt in range(100):
         try:
             return cdsapi.Client(quiet=True, progress=False).retrieve(AGERA5, {
-                "variable": ["2m_temperature"], "statistic": [AGERA5_STAT[name][0]], "year": [str(year)],
+                "variable": ["vapour_pressure" if name == "vp" else "2m_temperature"], "statistic": [AGERA5_STAT[name][0]], "year": [str(year)],
                 "month": [f"{m:02d}" for m in range(1, months + 1)], "day": [f"{d:02d}" for d in range(1, 32)],
                 "version": "2_0", "area": list(AFRICA)})
         except Exception as ex:
@@ -295,7 +358,7 @@ def agera5_convert(archive: Path, name: str, year: int, part: bool = False) -> P
         for n in sorted(x for x in z.namelist() if x.endswith(".nc")):
             with xr.open_dataset(io.BytesIO(z.read(n)), engine="h5netcdf") as d:
                 a = d[AGERA5_STAT[name][1]].isel(time=0).load()
-                if a.attrs.get("units") != "K":
+                if a.attrs.get("units") != ("hPa" if name == "vp" else "K"):
                     raise RuntimeError(f"AgERA5 {name} {year}: unexpected units {a.attrs.get('units')!r}.")
                 days.append(d.time.values[0])
             if first is not None and not (np.array_equal(first[0], a.lat.values) and np.array_equal(first[1], a.lon.values)):
@@ -307,10 +370,10 @@ def agera5_convert(archive: Path, name: str, year: int, part: bool = False) -> P
             ok = np.isfinite(a.values)
             w = wy @ ok.astype(float) @ wx
             t = wy @ np.where(ok, a.values, 0).astype(float) @ wx
-            out.append(np.where(w > 0, t / np.where(w > 0, w, 1) - 273.15, np.nan).astype("float32"))
+            out.append(np.where(w > 0, t / np.where(w > 0, w, 1) - (0 if name == "vp" else 273.15), np.nan).astype("float32"))
     da = xr.DataArray(np.stack(out), dims=("time", "latitude", "longitude"),
                       coords={"time": pd.DatetimeIndex(days).normalize(), "latitude": lat, "longitude": lon},
-                      attrs={"units": "degC", "long_name": f"Daily {'maximum' if name == 'tasmax' else 'minimum'} 2 m temperature",
+                      attrs={"units": UNITS[name], "long_name": "Daily mean vapour pressure" if name == "vp" else f"Daily {'maximum' if name == 'tasmax' else 'minimum'} 2 m temperature",
                              "source": "AgERA5 v2.0 (local-time days), area-averaged from 0.1 degree to the CHIRPS grid"})
     if part:
         m = _complete_months(da.time.values, name, year)
@@ -391,7 +454,7 @@ def months_on_disk(name: str, year: int) -> int:
         return 0
 
 
-WAIT = {"pr": 14, "tasmax": 10, "tasmin": 10, "tas": 6}        # days after the end of a month before it is worth asking for it
+WAIT = {"pr": 14, "tasmax": 10, "tasmin": 10, "vp": 10, "tas": 6}        # days after the end of a month before it is worth asking for it
 
 
 def _part_year(names, year: int) -> list[Path]:
@@ -434,6 +497,8 @@ def download(dataset: str, start: int, end: int, progress=None) -> list[Path]:
     this = date.today().year
     if dataset == "era5" or end < this - 1:
         return _full_years(dataset, start, end, progress)
+    if dataset == "era5_moisture":
+        return _full_years(dataset, start, end, progress)       # complete years only
     names = NAMES.get(dataset)
     if end > this or not names or not 1981 <= start <= end:
         if names and end > this:
@@ -458,18 +523,20 @@ def download(dataset: str, start: int, end: int, progress=None) -> list[Path]:
     return out
 
 
-NAMES = {"chirps": ["pr"], "agera5": ["tasmax", "tasmin"], "era5_monthly": ["tas"], "era5": ["tasmax", "tasmin"]}
+NAMES = {"chirps": ["pr"], "agera5": ["tasmax", "tasmin"], "era5_monthly": ["tas"], "era5_moisture": ["tdew", "swvl"], "agera5_humidity": ["vp"], "era5": ["tasmax", "tasmin"]}
 
 
 def _full_years(dataset: str, start: int, end: int, progress=None) -> list[Path]:
     names = NAMES.get(dataset)
     if names is None:
-        raise ValueError(f"Unknown dataset {dataset!r}. Use 'chirps', 'agera5' or 'era5_monthly'.")
+        raise ValueError(f"Unknown dataset {dataset!r}. Use 'chirps', 'agera5', 'era5_monthly', 'era5_moisture' or 'agera5_humidity'.")
     if not 1981 <= start <= end:
         raise ValueError("Years must satisfy 1981 <= start <= end.")
     todo = [(n, y) for y in range(start, end + 1) for n in names]
-    if dataset == "agera5":
+    if dataset in ("agera5", "agera5_humidity"):
         return _agera5(todo, progress)
+    if dataset == "era5_moisture":
+        return _era5_moisture(start, end, progress)
     if dataset == "era5_monthly":
         return _era5_monthly(start, end, progress)
     out = []
@@ -488,7 +555,7 @@ def _full_years(dataset: str, start: int, end: int, progress=None) -> list[Path]
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("dataset", choices=["chirps", "agera5", "era5_monthly", "era5"])
+    a.add_argument("dataset", choices=["chirps", "agera5", "era5_monthly", "era5_moisture", "agera5_humidity", "era5"])
     a.add_argument("start", type=int)
     a.add_argument("end", type=int)
     a = a.parse_args()

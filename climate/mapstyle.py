@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import drought, maps, rainy_season
+from . import drought, maps, rainy_season, registry
 from .config import BASELINE
 
 # ------------------------------------------------------------------ page, in mm from the top left corner
@@ -17,6 +17,8 @@ PAGE = (180.0, 205.0)
 MARGIN = 6.0
 HEADER = (6.0, 6.0, 168.0, 19.0)            # x, y, width, height
 MAP = (6.0, 25.0, 136.0, 125.0)
+MAP_REGION = (6.0, 25.0, 136.0, 157.0)      # one country or group: the map also takes the place of the island views
+LOCATOR = (146.0, 151.0, 28.0, 31.0)
 KEY = (146.0, 25.0, 28.0, 125.0)
 STRIP = (6.0, 150.0, 168.0, 32.0)
 FOOTER = (6.0, 182.0, 168.0, 17.0)
@@ -50,7 +52,7 @@ WARMER = ["#1c5a9c", "#5f98cf", "#a9c9e6", "#f0efea", "#f0b7a2", "#d56a50", "#8f
 YEARS = maps.YEARS
 ZONES = ["#8c6bb1", "#e0a030", "#238b45", "#d6604d", "#9ecae1", "#1b5e8c", "#a6c85a", "#5a5a5a"]
 PALETTE = [(maps.BLUE, RAIN), (maps.DRY, DRYNESS), (maps.DRY[::-1], DRYNESS[::-1]), (maps.ORANGE, HEAT), (maps.WET, WETTER), (maps.DRIER, DRIER),
-           (maps.HOT, WARMER), (maps.YEARS, YEARS)]
+           (maps.HOT, WARMER), (maps.YEARS, YEARS), (maps.WETNESS, maps.WETNESS)]
 
 ISLANDS = {   # name on the map, west, south, east, north, and what the view leaves out
     "Cabo Verde": ("Cabo Verde", (-25.6, 14.55, -22.4, 17.45), None),
@@ -143,6 +145,7 @@ class Product:
     untested: str = ""
     significance: str | None = None             # name of the flag variable
     names: dict = field(default_factory=dict)
+    scale: str = "fixed"                        # fixed classes, or adaptive ones made for this map
 
     def __setattr__(self, k, v):
         if k in ("excluded", "untested"):
@@ -165,6 +168,8 @@ INDEX = {
     "TXge35": ("Mean annual number of very hot days", "Number of very hot days", "Days with a maximum temperature of 35 °C or more", "Days (days/year)"),
     "WSDI": ("Mean annual days in warm spells", "Days in warm spells", "At least six days in a row above the 90th percentile of {b}", "Days (days/year)"),
 }
+INDEX.update({k: (i.map.mean, i.map.one, i.map.what, i.map.key) for k, i in registry.from_registry().items()})
+ANOMALY = {"SPI": "rainfall", "SPEI": "water-balance", "SSMI": "soil-moisture"}
 SPI = {"SPI12": ("rainfall", "SPI-12"), "SPEI12": ("water-balance", "SPEI-12")}
 DROUGHT = {
     "pct_months_le_1": ("Share of months in moderate drought or worse", "Months with SPI-12 of −1 or lower", "Share (% of months)"),
@@ -179,7 +184,9 @@ DROUGHT = {
     "longest_event_mean": ("Mean SPI-12 of the longest drought event", "Months in a row with SPI-12 below 0, reaching −1", "SPI-12 (standard units)"),
     "longest_event_minimum": ("Lowest SPI-12 of the longest drought event", "Months in a row with SPI-12 below 0, reaching −1", "SPI-12 (standard units)"),
     "max_severity": ("Severity of the most severe drought event", "Sum of monthly SPI-12 below 0, sign reversed", "Severity (sum of SPI-12)"),
+    "recovery": ("Mean time to recover from drought", "From the lowest SPI-12 of an event to its end", "Duration (months)"),
     "events": ("Number of drought events", "SPI-12 below 0 without a break, reaching −1", "Drought events"),
+    "latest_percentile": ("Soil moisture percentile", "Soil moisture (0–1 m), relative to {b}", "Percentile"),
     "latest": ("12-month rainfall anomaly", "SPI-12 for January–December, relative to {b}", "SPI-12 (standard units)"),
 }
 SPELL = {
@@ -190,27 +197,37 @@ SPELL = {
     "seasons_with_15": ("rainy seasons with a dry spell of 15 days or more", "Share (% of seasons)", "Change (percentage points)"),
 }
 RAINS = {"main": ("the main rains", "main rainy season"), "second": ("the second rains", "second rainy season")}
-QUANTITY = {"rainfall": "rainfall", "tmax": "maximum temperature", "tmin": "minimum temperature", "tmean": "mean temperature"}
-DEFINITION = {"rainfall": "", "tmax": "Mean of the daily maximum temperature", "tmin": "Mean of the daily minimum temperature", "tmean": "Mean of all hours"}
+QUANTITY = {"rainfall": "rainfall", "tmax": "maximum temperature", "tmin": "minimum temperature", "tmean": "mean temperature", **{k: typeset(v[0]).replace("(0-1", "(0–1") for k, v in maps.STATE.items()}}
+DEFINITION = {"rainfall": "", "tmax": "Mean of the daily maximum temperature", "tmin": "Mean of the daily minimum temperature", "tmean": "Mean of all hours", "humidity": "From monthly mean temperature and dew point", "vpd": "From monthly mean temperature and dew point", "soil_moisture": "ERA5 land model, share of the soil volume"}
 
 
-def describe(ds, da, variable: str, years) -> Product:
+def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
     """Wording, classes and colours of one map. Class limits are those of the standard maps."""
     subject, season = ds.attrs.get("variable", variable), ds.attrs.get("season", "annual")
     _, _, lev, ramp, why, _ = maps._style(ds, da, variable, years)
     v = da.values
     base = typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
-    lev = maps.class_limits(v, lev, ramp, variable)
+    usual, lev = lev, maps.class_limits(v, lev, ramp, variable, scale)
     anchors = next(new for old, new in PALETTE if old == ramp)
     div = ramp in (maps.WET, maps.DRIER, maps.HOT)
     n = len(lev) + 1
     colors = diverging(anchors, n) if div else shades(anchors, n)
     p = Product("", "", "", [float(x) for x in lev], colors, "", "diverging" if div else "sequential")
+    p.scale = maps.scale_used(usual, lev)
     arid = "annual mean below 100 mm"
     if why:
-        p.excluded = {maps.ARID: arid, maps.ARID_SEASON: "mean <100 mm/year or <25 mm/season"}.get(why, why)
+        p.excluded = {maps.ARID: arid, maps.SOIL: f"annual mean below {maps.SOIL_MM:.0f} mm (breaks in the soil data)", maps.ARID_SEASON: "mean <100 mm/year or <25 mm/season"}.get(why, why)
 
-    if variable in INDEX or variable in SPI:
+    if x := maps.extra(ds, da, variable):
+        p.period = x.get("year") or typeset(str(da.attrs.get("period", ""))).replace("_vs_", " minus ")
+        p.title, p.key, p.up, p.down, p.significance = typeset(x["title"]), x["key"], x["up"], x["down"], x["sig"]
+        p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month") else f"{p.period} · {typeset(x['sub'])}"
+        p.excluded = {maps.ARID: arid}.get(x["why"], x["why"] or "")
+        p.untested = "a season without a date" if x["sig"] else ""
+        if x["dates"]:
+            p.labels = [f"before {maps.day_text(lev[0])}", *(f"from {maps.day_text(q)}" for q in lev)]
+        return p
+    if (variable in INDEX or variable in SPI) and "month" not in ds.attrs:
         a, b = years
         p.period = typeset(f"{a}-{b}") if a != b else str(a)
         if variable in SPI:
@@ -226,23 +243,27 @@ def describe(ds, da, variable: str, years) -> Product:
                 p.excluded = "fewer than 100 wet days in " + base
             elif variable == "SDII":
                 p.excluded = "no wet day in any year" if a != b else "no wet day in the year"
+            elif variable in registry.from_registry():
+                i = registry.get(variable)
+                p.excluded, p.up, p.down = (i.excluded or "").format(b=base), i.map.up, i.map.down
         return p
 
     n = drought.scale_of(subject)
     if n and variable == subject:                   # one month of every year
         a, b = years
         months = typeset(drought.window(n, ds.attrs["month"]))
-        p.period, p.key, p.up, p.down = typeset(f"{a}-{b}") if a != b else str(a), f"SPI-{n} (standard units)", "Wetter", "Drier"
+        p.period, p.key, p.up, p.down = typeset(f"{a}-{b}") if a != b else str(a), f"{drought.label(subject)} (standard units)", "Wetter", "Drier"
+        what = ANOMALY[subject.rstrip("0123456789")]
         name = "Monthly" if n == 1 else f"{n}-month"
-        p.title = f"{name} rainfall anomaly {'in' if n == 1 else 'to'} {drought.MONTHS[ds.attrs['month'] - 1]} {a}" if a == b else f"Mean {name.lower()} rainfall anomaly"
-        p.subtitle = f"{months[0].upper()}{months[1:]} {a} · SPI-{n} relative to {base}" if a == b else f"{p.period} · SPI-{n} for {months} · Relative to {base}"
-        if n < 12:
+        p.title = f"{name} {what} anomaly {'in' if n == 1 else 'to'} {drought.MONTHS[ds.attrs['month'] - 1]} {a}" if a == b else f"Mean {name.lower()} {what} anomaly"
+        p.subtitle = f"{months[0].upper()}{months[1:]} {a} · {drought.label(subject)} relative to {base}" if a == b else f"{p.period} · {drought.label(subject)} for {months} · Relative to {base}"
+        if n < 12 and "SPI" in subject:
             p.excluded = "dry season, or annual mean below 100 mm"
         return p
     if n:
         p.period = typeset(season)
-        name, what, p.key = (t.replace("SPI-12", f"SPI-{n}").replace("12-month", f"{n}-month") for t in DROUGHT[variable])
-        if n < 12 and variable == "latest":
+        name, what, p.key = (t.replace("SPI-12", drought.label(subject)).replace("12-month rainfall", f"{n}-month {ANOMALY[subject.rstrip('0123456789')]}") for t in DROUGHT[variable])
+        if n < 12 and "SPI" in subject and variable == "latest":
             p.excluded = "dry season, or annual mean below 100 mm"
         p.title, p.subtitle = name, f"{p.period} · {what.format(b=base)}"
         if variable == "change_pct_months_le_1":
@@ -252,7 +273,12 @@ def describe(ds, da, variable: str, years) -> Product:
         if variable == "latest":
             p.period = season[-4:]
             w = typeset(drought.window(n, 12))
-            p.title, p.subtitle = f"{name} in {p.period}" if n == 12 else f"{name} {'in' if n == 1 else 'to'} December {p.period}", f"{w[0].upper()}{w[1:]} {p.period} · SPI-{n} relative to {base}"
+            p.title, p.subtitle = f"{name} in {p.period}" if n == 12 else f"{name} {'in' if n == 1 else 'to'} December {p.period}", f"{w[0].upper()}{w[1:]} {p.period} · {drought.label(subject)} relative to {base}"
+        elif variable == "latest_percentile":
+            p.period, p.up, p.down = season[-4:], "Wetter", "Drier"
+            w = typeset(drought.window(n, 12))
+            p.subtitle = f"{w[0].upper()}{w[1:]} {p.period} · Relative to {base}"
+            p.labels = [f"<{lev[0]:g}", *(f"{a:g}–{b:g}" for a, b in zip(lev, lev[1:])), f"≥{lev[-1]:g}"]
         elif variable == "events":
             p.labels = ["None", *(f"{a + 0.5:.0f}" if b - a == 1 else f"{a + 0.5:.0f}–{b - 0.5:.0f}" for a, b in zip(lev, lev[1:])), f"≥{lev[-1] + 0.5:.0f}"]
         elif variable == "minimum_year":
@@ -299,12 +325,13 @@ def describe(ds, da, variable: str, years) -> Product:
     s = typeset(maps.SEASON[season])
     b = typeset(ds.attrs.get("baseline", base))
     p.period = typeset(da.attrs.get("period", b)).replace("_vs_", " minus ")
-    unit = "mm" if rain else "°C"
+    state = maps.STATE.get(subject)
+    unit = "mm" if rain else state[1] if state else "°C"
     per = ("/year" if season == "annual" else "/season") if rain else ""
     what = "Seasonal totals" if season != "annual" else "Annual totals"
     seen = p.period.split(" minus ")[0]
     if variable in ("mean", "mean_recent"):
-        p.title, p.key = f"Mean {s} {q.removeprefix('mean ')}", f"{'Rainfall' if rain else 'Temperature'} ({unit}{per})"
+        p.title, p.key = f"Mean {s} {q.removeprefix('mean ')}", f"{'Rainfall' if rain else 'Mean' if state else 'Temperature'} ({unit}{per})"
         p.subtitle = f"{seen} · {what if rain else DEFINITION[subject]}"
     elif variable == "std":
         p.title, p.key, p.subtitle = f"Year-to-year variation of {s} {q}", f"Standard deviation ({unit})", f"{seen} · Standard deviation of the yearly values"
@@ -318,13 +345,13 @@ def describe(ds, da, variable: str, years) -> Product:
         p.title = f"{'Relative change' if variable == 'change_pct' else 'Change'} in {s} {q}"
         p.key = "Change (% of mean)" if variable == "change_pct" else f"Change ({unit}{per})"
         p.subtitle = f"{a[0]} mean minus {a[1]} mean" + (f" · As a share of the {a[1]} mean" if variable == "change_pct" else "")
-        p.up, p.down = ("Wetter", "Drier") if rain else ("Warmer", "Cooler")
+        p.up, p.down = ("Wetter", "Drier") if rain else state[7:9] if state else ("Warmer", "Cooler")
     elif variable in ("slope_per_decade", "slope_pct_per_decade"):
         pct = variable == "slope_pct_per_decade"
         p.title = f"{'Relative trend' if pct else 'Trend'} in {s} {q}"
         p.key = "Trend (% of mean per decade)" if pct else f"Trend ({unit}/decade)"
         p.subtitle = f"{p.period} · Sen’s slope of " + (f"{'annual' if season == 'annual' else 'seasonal'} rainfall totals" + (f" · As a share of the {b} mean" if pct else "") if rain else f"the {'annual' if season == 'annual' else 'seasonal'} mean")
-        p.up, p.down = ("Increasing", "Decreasing") if rain else ("Warming", "Cooling")
+        p.up, p.down = ("Increasing", "Decreasing") if rain else ("Increasing", "Decreasing") if state else ("Warming", "Cooling")
         p.significance, p.untested = "significant", "mean <100 mm/year" + ("" if season == "annual" else " or <25 mm/season") if rain else "no trend value"
     else:
         raise ValueError(f"No publication wording for {variable!r}.")

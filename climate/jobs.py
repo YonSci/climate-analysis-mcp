@@ -10,7 +10,7 @@ import time
 import traceback
 import uuid
 
-from .config import OUTPUTS, PROJECT
+from .config import OUTPUTS, PROJECT, replace
 
 JOBS = OUTPUTS / "jobs"
 STALE = 90      # seconds without a heartbeat
@@ -43,7 +43,7 @@ def _write(j):
     tmp.write_text(json.dumps(j, indent=1), encoding="utf-8")
     for _ in range(20):                 # Windows refuses to replace a file that is being read
         try:
-            os.replace(tmp, f)
+            replace(tmp, f)
             return True
         except PermissionError:
             time.sleep(0.05)
@@ -164,6 +164,8 @@ def _run(job_id):
             res = analysis.analyze_drought(progress=progress, **a)
         elif j["kind"] == "analyze_rainy_season":
             res = analysis.analyze_rainy_season(progress=progress, **a)
+        elif j["kind"] in ("analyze_return_levels", "analyze_onset", "analyze_month"):
+            res = getattr(analysis, j["kind"])(progress=progress, **a)
         elif j["kind"] == "generate_report":
             from .report import engine
             res = engine.generate(a, lambda text: beat(stage=text))

@@ -48,6 +48,51 @@ def zonal_mean(W, da: xr.DataArray, names) -> xr.DataArray:
     return xr.DataArray(m, dims=[*lead, "region"], coords={**{k: x[k] for k in lead}, "region": list(names)})
 
 
+def area_file(name: str):
+    """GeoJSON file of an area of the user, such as a river basin: data/areas/NAME.geojson."""
+    from .config import DATA
+    return DATA / "areas" / f"{name}.geojson"
+
+
+def _area_names() -> list[str]:
+    return sorted(f.stem for f in area_file("x").parent.glob("*.geojson")) if area_file("x").parent.exists() else []
+
+
+@lru_cache(8)
+def _own_area(token: str) -> gpd.GeoDataFrame:
+    g = gpd.read_file(area_file(token.split(":")[1]))
+    if g.crs is None or not len(g) or not set(g.geom_type) <= {"Polygon", "MultiPolygon"}:
+        raise ValueError(f"The area {token.split(':')[1]} must be a GeoJSON file with polygons.")
+    g = gpd.GeoDataFrame(geometry=[g.to_crs(4326).geometry.make_valid().union_all()], crs=4326)
+    return countries().clip(g, keep_geom_type=True).reset_index(drop=True)
+
+
+def shapes(iso) -> gpd.GeoDataFrame:
+    """The land of a region, country by country: from ISO3 codes, one 'bbox:S,W,N,E' or one 'area:NAME:HASH'."""
+    c = countries()
+    if iso[0].startswith("bbox:"):
+        s, w, n, e = (float(x) for x in iso[0][5:].split(","))
+        return c.clip(box(w, s, e, n), keep_geom_type=True).reset_index(drop=True)
+    if iso[0].startswith("area:"):
+        return _own_area(iso[0])
+    return c[c.iso3.isin(iso)].reset_index(drop=True)
+
+
+def is_shape(iso) -> bool:
+    """A box or an own area, which cuts through countries."""
+    return iso[0].startswith(("bbox:", "area:"))
+
+
+def _box_of(folder: str) -> str:
+    """'bbox:12,-15,17,35' from the folder name 'box_12N-17N_15W-35E'."""
+    import re
+    m = re.fullmatch(r"box_([\d.]+)([NS])-([\d.]+)([NS])_([\d.]+)([EW])-([\d.]+)([EW])", folder)
+    if not m:
+        raise ValueError(f"Unknown region {folder!r}.")
+    s, n, w, e = (float(m[i]) * (-1 if m[i + 1] in "SW" else 1) for i in (1, 3, 5, 7))
+    return f"bbox:{s:g},{w:g},{n:g},{e:g}"
+
+
 def _norm(s: str) -> str:
     import unicodedata
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
@@ -69,6 +114,18 @@ def resolve(region: str) -> tuple[str, str, list[str]]:
     """(short id, display name, ISO3 list) of a country, a country group, 'Africa' (all 55 UN units) or the African land
     in a box 'bbox:south,west,north,east' in degrees."""
     c = countries()
+    if region.startswith("box_"):
+        region = _box_of(region)
+    if region.lower().startswith(("area:", "area_")):
+        name = region[5:]
+        f = area_file(name)
+        if name not in _area_names():
+            raise ValueError(f"No area {name!r}. Save its outline as a GeoJSON file in {f.parent}" + (f"; there are: {', '.join(_area_names())}." if _area_names() else "."))
+        import hashlib
+        token = f"area:{name}:{hashlib.sha256(f.read_bytes()).hexdigest()[:12]}"           # another outline under the same name is another region
+        if not len(_own_area(token)):
+            raise ValueError(f"The area {name} holds no African land.")
+        return f"area_{name}", name.replace("_", " "), [token]
     if region.strip().lower().startswith("bbox:"):
         try:
             s, w, n, e = (float(x) for x in region.split(":", 1)[1].split(","))
@@ -97,23 +154,12 @@ def resolve(region: str) -> tuple[str, str, list[str]]:
 
 @lru_cache(16)
 def _weights(iso: tuple, lat: tuple, lon: tuple) -> np.ndarray:
-    c = countries()
-    if iso[0].startswith("bbox:"):
-        s, w, n, e = (float(x) for x in iso[0][5:].split(","))
-        part = c.clip(box(w, s, e, n), keep_geom_type=True).reset_index(drop=True)
-        return overlap_weights(part, np.array(lat), np.array(lon)).sum(axis=0, keepdims=True)
-    return overlap_weights(c[c.iso3.isin(iso)].reset_index(drop=True), np.array(lat), np.array(lon)).sum(axis=0, keepdims=True)
+    return overlap_weights(shapes(iso), np.array(lat), np.array(lon)).sum(axis=0, keepdims=True)
 
 
 @lru_cache(64)
 def _area(iso: tuple) -> float:
-    c = countries()
-    if iso[0].startswith("bbox:"):
-        s, w, n, e = (float(x) for x in iso[0][5:].split(","))
-        part = c.clip(box(w, s, e, n), keep_geom_type=True)
-    else:
-        part = c[c.iso3.isin(iso)]
-    return float(part.to_crs(6933).area.sum())
+    return float(shapes(iso).to_crs(6933).area.sum())
 
 
 def area(iso) -> float:

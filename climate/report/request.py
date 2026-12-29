@@ -2,17 +2,23 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Literal
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import analysis, indices, rainy_season, regions
-from ..config import BASELINE, OUTPUTS, SEASONS
+from ..drought import MONTHS
+from .. import analysis, indices, rainy_season, regions, registry
+from ..config import BASELINE, DATA, OUTPUTS, SEASONS
 
 BASE = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
-INDEX_KEYS = tuple(k for k in indices.INDICES if k != "CDDcal")
+INDEX_KEYS = tuple(k for k in indices.INDICES if k != "CDDcal" and not registry.get(k).gaps)       # an index with empty years gives no area mean
 VARIABILITY = ("rainfall", "tmax", "tmin", "tmean")
-INDICATORS = ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean", "dry_spells", *INDEX_KEYS)
+INDICATORS = ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean", "dry_spells", "onset", "return_levels", *INDEX_KEYS)
+LEVELS_OF = ("Rx1day", "TXx")                       # the indices behind "return_levels"
+TEMPLATES = yaml.safe_load(Path(__file__).with_name("templates.yaml").read_text(encoding="utf-8"))
 ALIASES = {"totalrainfall": "rainfall", "rain": "rainfall", "precipitation": "rainfall", "cv": "rainfall_cv", "rainfallvariability": "rainfall_cv",
            "wetdayrainfall": "PRCPTOT", "longestdryspell": "CDD", "maximumfivedayrainfall": "Rx5day", "drought": "SPI12", "spi": "SPI12", "verywetdays": "R95p",
            "rainyseasondryspells": "dry_spells"}
@@ -29,8 +35,10 @@ TEXT = {        # subject: default title and question
 
 
 def subject_of(ind) -> str:
-    hot = [k in HEAT for k in ind]
-    return "temperature" if all(hot) else "both" if any(hot) else "rainfall"
+    """What the indicators are about, by the data they need."""
+    wet = [k for k in ind if "pr" in variables(k)]
+    dry = [k for k in ind if set(variables(k)) - {"pr"} and k not in ("SPEI12", "WB", "AI", "PET", "return_levels", "HDM")]
+    return "both" if wet and dry else "temperature" if dry else "rainfall"
 
 
 def last_year(names, allow_partial: bool) -> int:
@@ -52,6 +60,9 @@ class ReportRequest(BaseModel):
     seasons: list[str] | None = None
     indicators: list[str] | None = None
     subject: Literal["rainfall", "temperature", "both"] | None = None        # which standard indicators, when none are named
+    template: Literal[tuple(TEMPLATES)] | None = None                       # a domain template: indicators, seasons, title and question
+    month: str | None = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")      # bulletin only: the month, default the last on disk
+    exposure: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]+$")         # risk_evidence only: name of a file data/exposure/NAME.csv
     audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy"
     profile: Literal["brief", "assessment", "technical"] = "assessment"
     formats: list[Literal["pdf", "html", "docx"]] = ["pdf", "html", "docx"]
@@ -61,6 +72,13 @@ class ReportRequest(BaseModel):
     include_annex: bool = True
     min_coverage_pct: float = Field(80.0, ge=0, le=100)
     check_trend_start: int = 1985                       # trends are repeated from this year, because early CHIRPS years lack satellite data
+
+
+EXPOSURE = ("place", "indicator", "value", "unit", "year", "source")
+
+
+def exposure_file(name: str) -> Path:
+    return DATA / "exposure" / f"{name}.csv"
 
 
 def _key(s: str) -> str:
@@ -85,7 +103,9 @@ def season(name: str) -> str:
 def variables(ind: str) -> list[str]:
     if ind in VARIABILITY:
         return [analysis.VARIABLES[ind]]
-    return ["pr"] if ind in ("rainfall_cv", "dry_spells") else sorted(indices.required_variables([ind]))
+    if ind == "return_levels":
+        return sorted(indices.required_variables(LEVELS_OF))
+    return ["pr"] if ind in ("rainfall_cv", "dry_spells", "onset", "month") else sorted(indices.required_variables([ind]))
 
 
 def _files_of(results) -> list:
@@ -157,7 +177,7 @@ def resolve(req: ReportRequest) -> dict:
     if req.mode == "existing":
         if not req.results:
             raise ValueError("mode 'existing' needs results: result files or job ids. Use mode 'analyze' to calculate them.")
-        given = [k for k in ("region", "seasons", "indicators", "subject") if getattr(req, k) is not None]
+        given = [k for k in ("region", "seasons", "indicators", "subject", "template") if getattr(req, k) is not None]
         if given:
             raise ValueError(f"mode 'existing' takes {', '.join(given)} from the results; leave them out, or use mode 'analyze'.")
         files = _files_of(req.results)
@@ -171,10 +191,16 @@ def resolve(req: ReportRequest) -> dict:
         files, region = [], req.region
         if req.indicators and req.subject:
             raise ValueError("Give indicators or a subject, not both.")
+        if req.template and req.subject:
+            raise ValueError("Give a template or a subject, not both.")
+        t = TEMPLATES.get(req.template, {})
+        if req.template == "bulletin" and (req.indicators or req.seasons):
+            raise ValueError("The bulletin has fixed content; leave out indicators and seasons.")
         rain, hot = PROFILES[req.profile], HEAT_PROFILES[req.profile]
         usual = {"temperature": hot, "both": (*rain, *hot)}.get(req.subject, rain)
-        ind = list(dict.fromkeys(indicator(k) for k in (req.indicators or usual)))
-        sea = list(dict.fromkeys(season(s) for s in (req.seasons or ["annual", "MAM", "JJAS", "OND", "DJF"])))
+        usual = t.get("brief" if req.profile == "brief" else "indicators") or usual
+        ind = list(dict.fromkeys(k if k == "month" else indicator(k) for k in (req.indicators or usual)))
+        sea = list(dict.fromkeys(season(s) for s in (req.seasons or t.get("seasons") or ["annual", "MAM", "JJAS", "OND", "DJF"])))
         start = BASE[0]
         end = req.trend_period[1] if req.trend_period else req.comparison[1] if req.comparison else last_year(sorted({v for k in ind for v in variables(k)}), req.allow_partial)
     if not ind:
@@ -195,13 +221,26 @@ def resolve(req: ReportRequest) -> dict:
     if set(ind) & set(VARIABILITY) and "annual" not in sea and req.mode == "analyze":
         sea = ["annual", *sea]                          # annual values carry the summary
     sea = sorted(sea, key=["annual", *SEASONS].index)
-    subject = subject_of(ind)
+    subject, t = subject_of(ind), TEMPLATES.get(req.template, {})
+    if t.get("one_country") and (len(iso) != 1 or regions.is_shape(iso)):
+        raise ValueError("A country profile needs one country as region.")
+    if req.month and req.template != "bulletin" or req.exposure and req.template != "risk_evidence":
+        raise ValueError("month belongs to the template 'bulletin' and exposure to the template 'risk_evidence'.")
+    month = (req.month or analysis.last_month("pr")) if req.template == "bulletin" else None
+    if month and month[:4] < str(BASE[1] + 1):
+        raise ValueError(f"The bulletin compares a month after {BASE[1]} with {BASE[0]}-{BASE[1]}.")
+    if req.exposure and not exposure_file(req.exposure).is_file():
+        raise ValueError(f"No such file: {exposure_file(req.exposure)}. It needs the columns {', '.join(EXPOSURE)}.")
+    title, question = (t["title"], t["question"]) if t else TEXT[subject]
+    if month:
+        title = f"{title} {MONTHS[int(month[5:]) - 1]} {month[:4]}"
     return {"region": region, "region_id": rid, "subject": subject, "region_name": label, "iso3": iso, "mode": req.mode, "files": [f.relative_to(OUTPUTS.resolve()).as_posix() for f in files],
             "baseline": list(BASE), "comparison": [BASE[1] + 1, end], "trend_period": [start, end], "check_trend_start": req.check_trend_start, "seasons": sea,
             "indicators": ind, "audience": req.audience, "profile": req.profile, "formats": list(dict.fromkeys(req.formats)), "language": req.language, "allow_partial": req.allow_partial,
             "map_style": req.map_style, "include_annex": req.include_annex and req.profile != "brief", "min_coverage_pct": req.min_coverage_pct,
-            "title": (req.title or "").strip() or f"{TEXT[subject][0]}: {'Africa' if rid == 'africa' else label}",
-            "question": (req.question or "").strip() or TEXT[subject][1]}
+            "template": req.template, "kicker": t.get("kicker"), "month": month, "exposure": req.exposure,
+            "title": (req.title or "").strip() or f"{title}: {'Africa' if rid == 'africa' else label}",
+            "question": (req.question or "").strip() or question}
 
 
 ZONE_NAMES = [z[0] for z in rainy_season.ZONES]

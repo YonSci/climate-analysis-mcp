@@ -414,7 +414,7 @@ def test_many_rainless_totals_have_no_spi():
 
 def test_names_of_spi_lengths():
     from climate import names
-    assert drought.scale_of("SPI3") == 3 and drought.scale_of("SPEI12") is None and drought.scale_of(None) is None
+    assert drought.scale_of("SPI3") == 3 and drought.scale_of("SPEI12") == 12 and drought.scale_of("CDD") is None and drought.scale_of(None) is None
     assert [drought.window(n, m) for n, m in ((1, 9), (3, 9), (3, 1), (12, 12), (12, 9), (24, 12))] == ["September", "July-September", "November-January", "January-December", "October-September", "the 24 months to December"]
     a = names.map_name("SPI3_September_1981_2025", {"month": 9}, "Kenya", "SPI3", (2025, 2025), None); assert a.endswith("Kenya_September_SPI3_2025")
     assert names.map_name("SPI6_monthly_2011_2025", {"variable": "SPI6", "season": "2011-2025"}, "Kenya", "events", None, None).endswith("Kenya_SPI6_events_2011-2025")

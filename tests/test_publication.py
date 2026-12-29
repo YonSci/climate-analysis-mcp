@@ -36,10 +36,8 @@ def test_no_block_with_a_significant_cell_loses_its_dot():
     assert not (d & ~s).any() and block(d) == block(s) and d.sum() == len(block(s))
 
 
-def test_only_the_whole_continent(tmp_path, monkeypatch):
-    f = tmp_path / "ken" / "x.nc"; f.parent.mkdir(); xr.Dataset({"mean": ("a", [1.0])}).to_netcdf(f); monkeypatch.setattr(maps, "OUTPUTS", tmp_path)
-    with pytest.raises(ValueError, match="whole continent"):
-        maps.make_map(str(f), "mean", style="publication")
+def test_unknown_style_is_refused(tmp_path, monkeypatch):
+    f = tmp_path / "indices/ken/x.nc"; f.parent.mkdir(parents=True); xr.Dataset({"mean": ("a", [1.0])}).to_netcdf(f); monkeypatch.setattr(maps, "OUTPUTS", tmp_path)
     with pytest.raises(ValueError, match="style must be"):
         maps.make_map(str(f), "mean", style="fancy")
 
@@ -49,3 +47,22 @@ def test_text_that_does_not_fit_is_an_error_not_a_smaller_text():
     plt.rcParams.update(st.register_fonts()); pg = pub.Page(plt.figure(figsize=(7, 8)))
     with pytest.raises(ValueError, match="does not fit"):
         pg.text(0, 0, "A very long title " * 8, 14, room=168)
+
+
+def test_a_mean_of_a_standardised_index_over_the_baseline_is_refused():
+    z = xr.DataArray(np.full((2, 3), 0.02)); no = "one blank colour"
+    for name, years in (("SPI12", (1981, 2010)), ("SPEI3", (1985, 2010)), ("SSMI1", (1981, 2010))):
+        with pytest.raises(ValueError, match=no):
+            maps.refuse_blank(z, name, years)
+    maps.refuse_blank(z, "SPI12", (2011, 2025)); maps.refuse_blank(z, "SPI12", (1984, 1984)); maps.refuse_blank(z, "CDD", (1981, 2010)); maps.refuse_blank(z + 0.4, "SPI12", (1981, 1990)); maps.refuse_blank(z, "mean", None)
+
+
+def test_every_way_to_a_map_uses_that_rule(tmp_path, monkeypatch):
+    from climate.report import figures
+    f = tmp_path / "indices/africa/SPI12_1981_2025.nc"; f.parent.mkdir(parents=True); monkeypatch.setattr(maps, "OUTPUTS", tmp_path)
+    t = np.array([f"{y}-01-01" for y in range(1981, 2026)], "datetime64[ns]")
+    da = xr.DataArray(np.zeros((45, 4, 4), "float32"), dims=("time", "latitude", "longitude"), coords={"time": t, "latitude": np.arange(4) * 0.25 + 5.125, "longitude": np.arange(4) * 0.25 + 20.125}, attrs={"long_name": "SPI-12", "units": "1"})
+    da.to_dataset(name="SPI12").to_netcdf(f)
+    for draw in (lambda: maps.make_map(str(f), "SPI12", 1981, 2010), lambda: pub.layers(f, "SPI12", (1981, 2010)), lambda: figures.panel(f, "SPI12", (1981, 2010), ["CAF"])):
+        with pytest.raises(ValueError, match="one blank colour"):
+            draw()

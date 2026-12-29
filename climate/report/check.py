@@ -37,6 +37,24 @@ class _Stored:
         self.results = results
 
 
+def _own_rules(i, r, v, near, study) -> list[str]:
+    """Relations of the records that are not a period comparison of yearly values."""
+    root, what = i.rsplit(".", 1)
+    kind, out = root.split(".")[0], []
+    ref, new = (f"{a}–{b}" for a, b in (study["baseline"], study["comparison"]))
+    if kind == "onset" and what.endswith("_change") and r.value is not None and not near(r.value, v(f"{root}.{what[:-7]}_recent") - v(f"{root}.{what[:-7]}_ref"), 1e-4):
+        out.append(f"{i}: not recent minus reference")
+    if kind in ("onset", "cycle") and (what.endswith("_ref") or root == "cycle.ref") and r.period != ref or (what.endswith("_recent") or root == "cycle.recent") and r.period != new:
+        out.append(f"{i}: period {r.period}")
+    if kind == "month" and what == "anomaly" and r.value is not None and not near(r.value, v(f"{root}.total") - v(f"{root}.normal"), 1e-4):
+        out.append(f"{i}: not total minus normal")
+    if kind == "month" and what == "pct" and r.value is not None and not near(r.value, 100 * v(f"{root}.total") / v(f"{root}.normal"), 1e-4):
+        out.append(f"{i}: does not follow from total and normal")
+    if kind == "levels" and "_" not in what and r.value is not None and None not in (lo := v(i + "_low"), hi := v(i + "_high")) and not lo <= hi:
+        out.append(f"{i}: the limits are in the wrong order")
+    return out
+
+
 def records(results: dict[str, Result], study: dict, check_start: int) -> dict:
     """Every record must have the period, unit and denominator its name stands for, and records that depend on each other must add up."""
     bad, (b0, b1), (n0, n1), (t0, t1) = [], study["baseline"], study["comparison"], study["trend_period"]
@@ -45,10 +63,11 @@ def records(results: dict[str, Result], study: dict, check_start: int) -> dict:
     firsts = lambda y, end: {f"{y}–{end}", f"{y + 1}–{end}"}                      # a season or dry spell across the year end starts one year later
     for i, r in results.items():
         root, what = i.rsplit(".", 1)
-        if root.split(".")[0] in ("gauges", "SPI12_area"):
+        if root.split(".")[0] in ("gauges", "SPI12_area", "place", "cycle", "levels", "exposure", "onset", "month"):
+            bad += _own_rules(i, r, v, near, study)
             continue
         share = root.split(".")[0] in ("rainfall_cv", "drought")
-        want = (firsts(b0, b1) if what in ("ref", "sd") else {f"{n0}–{n1}"} if what in ("recent", "severe", "extreme", "events", "longest") else {f"{check_start}–{t1}"} if what.startswith("trend_check")
+        want = (firsts(b0, b1) if what in ("ref", "sd") else {f"{n0}–{n1}"} if what in ("recent", "severe", "extreme", "events", "longest", "worst", "recovery") else {f"{check_start}–{t1}"} if what.startswith("trend_check")
                 else {f"{n0}–{n1} minus {q}" for q in firsts(b0, b1)} if what.startswith("change") or (share and what.startswith("area_")) else firsts(t0, t1))
         if r.period not in want:
             bad.append(f"{i}: period {r.period} instead of {' or '.join(sorted(want))}")
@@ -88,7 +107,9 @@ def evidence(report: dict, claims: dict, results: dict[str, Result]) -> list[dic
     out.append(records(results, report["study"], int(claims["settings"]["check"][:4])))
     bad, w = [], Writer(_Stored(results), claims["settings"])
     w.cited = list(claims["cited"])
-    span = report["study"]["trend_period"]
+    span = list(report["study"]["trend_period"])
+    if report["study"].get("month"):
+        span[1] = max(span[1], int(report["study"]["month"][:4]))
     for c in claims["claims"]:
         try:
             text, used, _ = w.fill(c["template"], c["results"])
@@ -106,7 +127,7 @@ def evidence(report: dict, claims: dict, results: dict[str, Result]) -> list[dic
             years = [int(y) for y in re.findall(r"\b(?:19|20)\d\d\b", r.period)]
             if r.status != "ok" or r.value is None:
                 bad.append(f"{c['id']}: uses the withheld result {i}")
-            elif years and (min(years) < span[0] or max(years) > span[1]):
+            elif years and not i.startswith("exposure.") and (min(years) < span[0] or max(years) > span[1]):
                 bad.append(f"{c['id']}: {i} covers {r.period}, outside the study period")
     out.append(rule("evidence", "Sentences", not bad, "every number, unit, direction word, place and period in a sentence follows from its records", f"{len(claims['claims'])} sentences, {len(bad)} differences: {bad[:3]}", bad))
     said = " ".join(c["text"] for c in claims["claims"] if c["kind"] == "gap")

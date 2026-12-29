@@ -119,7 +119,7 @@ def test_results_name_their_exact_input_and_code(data, monkeypatch):
     assert all(len(a[k]) == 64 for k in ("input_sha256", "boundaries_sha256", "code_sha256")) and a["code_commit"] and f["provenance"]["file_sha256"] == quality.file_sha256(path)
     old = quality.checksums(["pr"], [1983]); put("pr", 1983, setv((3, 1, 1), 77.)); assert quality.checksums(["pr"], [1983]) != old
     sig = a["signature"]; assert analysis._is_current(path, sig); monkeypatch.setattr(analysis, "boundaries_sha256", lambda: "other"); assert not analysis._is_current(path, sig)
-    s = lambda: analysis.signature(["pr"], 1981, 1982, analysis="drought"); before = s(); monkeypatch.setitem(analysis.METHODS, "drought", 2); assert s() != before
+    s = lambda: analysis.signature(["pr"], 1981, 1982, analysis="drought"); before = s(); monkeypatch.setitem(analysis.METHODS, "drought", 99); assert s() != before
 
 
 def test_un_boundary_rules():
@@ -249,3 +249,43 @@ def test_job_launch_failure_and_cancel(data, monkeypatch):
     assert jobs.cancel("abc")["state"] == "cancelled" and p.wait(5) is not None
     with pytest.raises(ValueError, match="not running"):
         jobs.cancel("abc")
+
+
+def test_a_file_in_use_is_tried_again(tmp_path, monkeypatch):
+    import os
+    monkeypatch.setattr(time, "sleep", lambda s: None); real, n = os.replace, []
+    def busy(a, b):
+        n.append(1)
+        if len(n) < 4: raise PermissionError(5, "Access is denied")
+        return real(a, b)
+    monkeypatch.setattr(os, "replace", busy); (tmp_path / "a").write_text("new"); (tmp_path / "b").write_text("old")
+    config.replace(tmp_path / "a", tmp_path / "b"); assert (tmp_path / "b").read_text() == "new" and len(n) == 4
+    with pytest.raises(PermissionError): config.patient(lambda: (_ for _ in ()).throw(PermissionError()))
+
+
+def test_rounding_below_zero_in_dry_soil_is_accepted_and_read_as_zero(data, monkeypatch):
+    t = pd.date_range("1981-01-01", periods=12, freq="MS"); f = config.year_file("swvl", 1981); f.parent.mkdir(parents=True, exist_ok=True)
+    def soil(low):
+        v = np.full((12, len(LAT), len(LON)), 0.2, "float32"); v[:, 0, 0] = low
+        xr.DataArray(v, dims=("time", "latitude", "longitude"), name="swvl", coords={"time": t, "latitude": LAT, "longitude": LON}, attrs={"units": config.UNITS["swvl"]}).to_netcdf(f)
+        return quality.records("swvl", [1981])[1981]["problems"]
+    assert not any("outside" in p for p in soil(-1.2e-5)); x = analysis._monthly_sums("swvl", 1981); assert float(x.min()) == 0 and float(x[0, 1, 1]) == pytest.approx(620, rel=1e-4)
+    assert any("outside" in p for p in soil(-0.05))
+
+
+def test_soil_moisture_is_left_out_where_era5_has_breaks(data):
+    """Cell (1, 1) has 180 mm of rain a year: no soil moisture result there, and the file says why."""
+    def soil(y, v=0.2):
+        t = pd.date_range(f"{y}-01-01", periods=12, freq="MS"); f = config.year_file("swvl", y); f.parent.mkdir(parents=True, exist_ok=True)
+        x = v + 0.03 * np.random.default_rng(y).standard_normal((12, len(LAT), len(LON)))
+        xr.DataArray(x.astype("float32"), dims=("time", "latitude", "longitude"), name="swvl", coords={"time": t, "latitude": LAT, "longitude": LON}, attrs={"units": config.UNITS["swvl"]}).to_netcdf(f)
+    for y in range(1981, 2016):
+        put("pr", y, lambda da: (setv((slice(None), 1, 1), 0.5)(da), setv((slice(None), 2, 2), np.nan)(da))); soil(y)        # (2, 2): no rainfall data
+    a = analysis.analyze("soil_moisture", "Lesotho", end_year=2015); d = analysis.analyze_drought("Lesotho", 2011, 2015, scale=3, index="SSMI")
+    assert "2000, 2010 and 2015" in a["caution"] and "2000, 2010 and 2015" in d["caution"] and "600 mm" in d["note"]
+    for f, v in ((a["grid_file"], "mean"), (d["grid_file"], "pct_months_le_1")):
+        with xr.open_dataset(f) as z:
+            c = z.sel(latitude=LAT[1], longitude=LON[1]); assert np.isnan(float(c[v])) and int(c.exclusion) == analysis.SOIL_BREAKS and int(np.isfinite(z[v]).sum()) > 5
+            assert "breaks" in maps._style(z.load(), z[v], v, None)[4]
+            c = z.sel(latitude=LAT[2], longitude=LON[2]); assert np.isnan(float(c[v])) and int(c.exclusion) == analysis.NO_DATA
+    assert len(analysis.REASONS) == analysis.SOIL_BREAKS + 1

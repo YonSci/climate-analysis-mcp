@@ -12,10 +12,11 @@ import numpy as np
 import xarray as xr
 from pydantic import BaseModel, ConfigDict
 
-from .. import analysis, captions, indices, quality, rainy_season, regions, variability
-from ..config import ARID_MM, OUTPUTS, RES, SEASON_MM, SEASONS, grid
+from .. import analysis, captions, indices, onset, quality, rainy_season, regions, registry, variability
+from ..drought import MONTHS
+from ..config import ARID_MM, OUTPUTS, RES, SEASON_MM, SEASONS, grid, open_data
 from . import stats
-from .request import VARIABILITY, variables
+from .request import EXPOSURE, LEVELS_OF, VARIABILITY, exposure_file, variables
 
 SEASON_NAME = {"annual": "annual", "MAM": "March–May", "JJAS": "June–September", "OND": "October–December", "DJF": "December–February", "FMAM": "February–May", "ONDJ": "October–January"}
 NAME = {"rainfall": "Rainfall", "rainfall_cv": "Year-to-year variability of rainfall", "tmax": "Mean daily maximum temperature", "tmin": "Mean daily minimum temperature",
@@ -40,6 +41,13 @@ DEFINITION = {
     "SPEI12": "Standardised index of January–December rainfall minus evapotranspiration (Hargreaves formula), log-logistic distribution, limited to −3 to 3. Not shown below 100 mm of rain a year.",
     "TXx": "Highest daily maximum temperature of the year.", "TXge35": "Number of days with a maximum temperature of 35 °C or more.",
     "WSDI": "Days in spells of at least six days in a row above the 90th percentile of the reference period."}
+NEW = {k: i for k, i in registry.from_registry().items() if not i.gaps}            # their wording comes from the registry
+NAME |= {k: i.name.split(" (")[0] for k, i in NEW.items()} | {"Rx1day": "Wettest day of the year", "TNn": "Coldest night of the year", "TNx": "Warmest night of the year", "TXn": "Coldest day of the year", "month": "Rainfall and temperature of the month", "onset": "Onset and end of the main rainy season", "return_levels": "Return levels of extremes"}
+SHORT |= {k: f"{NAME[k]} ({k})" for k in NEW} | {k: NAME[k] for k in ("onset", "return_levels", "month")}
+DEFINITION |= {k: i.definition for k, i in NEW.items()} | {
+    "month": "Rainfall total and mean temperature of one month, compared with the mean of the same month in the reference period.",
+    "onset": f"Onset: first wet day from which {onset.START_DAYS} days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row follow within {onset.LOOK} days. End: a soil store of at most {onset.STORE:.0f} mm that loses {onset.LOSS:.0f} mm a day is empty. The thresholds are the same everywhere.",
+    "return_levels": "Value reached or passed on average once in the given number of years. Generalised extreme value distribution, fitted in every cell by L-moments to the yearly extremes; 90 % limits from a parametric bootstrap."}
 UNIT = {"rainfall": "mm", "tmax": "degC", "tmin": "degC", "tmean": "degC", "dry_spells": "days", **{k: v[2] for k, v in indices.INDICES.items()}}
 
 
@@ -67,6 +75,10 @@ class Result(BaseModel):
     status: Literal["ok", "withheld", "not_available"] = "ok"
     source: str
     note: str | None = None
+
+
+class Blocked(ValueError):
+    """The input data did not pass the checks: the report is stopped, and its audit folder says why."""
 
 
 class Evidence:
@@ -108,13 +120,8 @@ class Places:
     """The places of a report on one part of the project grid, with exact overlap areas (km2)."""
     def __init__(self, scope: dict):
         import geopandas as gpd
-        from shapely.geometry import box
-        c, iso = regions.countries(), scope["iso3"]
-        if iso[0].startswith("bbox:"):
-            s, w, n, e = (float(x) for x in iso[0][5:].split(","))
-            part = c.clip(box(w, s, e, n), keep_geom_type=True).reset_index(drop=True)
-        else:
-            part = c[c.iso3.isin(iso)].reset_index(drop=True)
+        iso = scope["iso3"]
+        part = regions.shapes(iso)
         x0, y0, x1, y1 = part.total_bounds
         lat, lon = grid()
         self.lat, self.lon = lat[(lat > y0 - RES) & (lat < y1 + RES)], lon[(lon > x0 - RES) & (lon < x1 + RES)]
@@ -131,7 +138,7 @@ class Places:
             # Sensitivity: most of the uncertain drying lies in one country of this subregion
             rows.append(("sro_eastern_without_cod", "Eastern Africa without the Democratic Republic of the Congo", part.iso3.isin(set(members["sro_eastern"]["members"]) - {"COD"}).values))
             extra = ["sro_eastern_without_cod"]
-        if len(part) > 1 and not iso[0].startswith("bbox:"):
+        if len(part) > 1 and not regions.is_shape(iso):
             for k, i in enumerate(part.iso3):
                 rows.append((i.lower(), part["name"][k], np.arange(len(part)) == k))
                 (self.annex if scope["region_id"] == "africa" else self.main).append(i.lower())
@@ -167,9 +174,10 @@ class Files:
     def __init__(self, scope, ev, progress=None):
         self.s, self.ev, self.progress = scope, ev, progress or (lambda text: None)
         self.start, self.end = scope["trend_period"]
+        self.fresh = set()
 
     def _use(self, path, how):
-        with xr.open_dataset(path) as f:
+        with open_data(path) as f:
             a = dict(f.attrs)
         rel = Path(path).resolve().relative_to(OUTPUTS.resolve()).as_posix()
         self.ev.files[rel] = {"sha256": quality.file_sha256(path), "input_sha256": a.get("input_sha256"), "code_commit": a.get("code_commit"), "signature": a.get("signature"), "tool": a.get("tool"), "created": a.get("created"), "source": a.get("source"), "input_years": a.get("input_years"),
@@ -187,7 +195,7 @@ class Files:
             options, how = (mine, CHOSEN) if mine else (options, ADDED)
         for path, sig in options:
             if path.exists() and analysis._is_current(path, sig):
-                return self._use(path, how)
+                return self._use(path, "calculated for this report" if self._name(path) in self.fresh else how)
         if self.s["mode"] == "existing":
             raise ValueError(f"{what}: the stored result is missing or was made from other input files, settings or methods. Calculate it again, or use mode 'analyze'.")
         self.progress(f"calculating {what}")
@@ -197,9 +205,26 @@ class Files:
         own = (self.s["region_id"], self.s["region"])
         return [("africa", "Africa")] + ([own] if own[0] != "africa" else [])
 
+    def _index_files(self, k):
+        return [(analysis.index_file(k, rid, self.start, self.end, 1, None), analysis.index_signature(k, regions.resolve(name)[2], self.start, self.end)) for rid, name in self._regions()]
+
+    def prepare(self, keys):
+        """Calculates all missing indices together, so the daily data are read once and not again for every index."""
+        if self.s["mode"] == "existing":
+            return
+        missing = [k for k in dict.fromkeys(keys) if not any(p.exists() and analysis._is_current(p, s) for p, s in self._index_files(k))]
+        rain = [k for k in missing if set(indices.required_variables([k])) == {"pr"}]
+        for part in (rain, [k for k in missing if k not in rain]):          # apart, because temperature needs three times the memory
+            if len(part) > 1:
+                self.progress(f"calculating {len(part)} indices: {', '.join(part)}")
+                try:
+                    x = analysis.compute_index(part, self.s["region"], self.start, self.end)
+                except ValueError:                  # then each one alone, so that the reason is named for the right index
+                    continue
+                self.fresh |= {self._name(i["file"]) for i in x["indices"].values()}
+
     def index(self, k):
-        opts = [(analysis.index_file(k, rid, self.start, self.end, 1, None), analysis.index_signature(k, regions.resolve(name)[2], self.start, self.end)) for rid, name in self._regions()]
-        return self._find(opts, lambda: analysis.compute_index([k], self.s["region"], self.start, self.end)["indices"][k]["file"], f"index {k}")
+        return self._find(self._index_files(k), lambda: analysis.compute_index([k], self.s["region"], self.start, self.end)["indices"][k]["file"], f"index {k}")
 
     def variability(self, var, season):
         """Significance is judged over the cells of one map, so only results for the region of the report itself are used."""
@@ -222,6 +247,18 @@ class Files:
         path = self._find(opts, lambda: analysis.analyze_rainy_season(self.s["region"], "main", self.start, self.end)["grid_file"], "dry spells of the rainy season")
         self._use(path.with_name(path.stem + "_yearly.nc"), "yearly values of the same calculation")
         return path
+
+
+    def onset(self):
+        opts = [(OUTPUTS / "rainy_season" / rid / f"onset_main_{self.start}_{self.end}.nc",
+                 analysis.signature(["pr"], self.start, self.end, analysis="onset and cessation", season="main", region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR, rules=analysis.ONSET, **onset.SETTINGS)) for rid, _ in self._regions()]
+        return self._find(opts, lambda: analysis.analyze_onset(self.s["region"], "main", self.start, self.end)["grid_file"], "onset and end of the rainy season")
+
+    def levels(self, k):
+        names, adjust = indices.required_variables([k]), not k.startswith("Rx")
+        opts = [(OUTPUTS / "return_levels" / rid / f"{k}_{self.start}_{self.end}.nc", analysis.signature(sorted(names), self.start, self.end, analysis="return levels", index=k, region=rid, adjust_trend=adjust, year=None,
+                 index_signature=analysis.index_signature(k, regions.resolve(name)[2], self.start, self.end))) for rid, name in self._regions()]
+        return self._find(opts, lambda: analysis.analyze_return_levels(k, self.s["region"], self.start, self.end)["grid_file"], f"return levels of {k}")
 
 
 def rel(path) -> str:
@@ -261,6 +298,14 @@ class Builder:
             if v in ind:
                 for s in self.s["seasons"]:
                     self.guard(v, lambda: self.period_values(v, s), s)
+        if "pr" in self.inventory:
+            self.guard("rainfall", self.cycle)
+        self.place_facts()
+        if "month" in ind:
+            self.guard("month", self.month)
+        if self.s.get("exposure"):
+            self.exposure()
+        self.files.prepare([k for k in (*ind, *(LEVELS_OF if "return_levels" in ind else ())) if k in indices.INDICES])
         for k in ind:
             if k in indices.INDICES:
                 self.guard(k, lambda: self.index(k))
@@ -268,6 +313,10 @@ class Builder:
             self.guard("SPI12", self.drought)
         if "dry_spells" in ind:
             self.guard("dry_spells", self.dry_spells)
+        if "onset" in ind:
+            self.guard("onset", self.onset)
+        if "return_levels" in ind:
+            self.guard("return_levels", self.levels)
         if self.s["mode"] == "existing":
             left = [f for f in self.s["files"] if f not in self.ev.files]
             self.ev.check("Chosen results", not left, "every chosen result file is used, and additional ones are named in manifest.json",
@@ -305,7 +354,7 @@ class Builder:
             self.inventory[n] = {"sha256": sums, "years": f"{self.start}–{self.end}", "files": len(rec), "problems": len(bad), "missing_pct": max((x["missing_pct"] for x in good), default=None),
                                  "source": next(k for k in captions.sources(type("D", (), {"attrs": {"input_variables": n}})))}
         if any(c["status"] == "failed" for c in self.ev.checks):
-            raise ValueError("The input data did not pass the checks: " + "; ".join(c["observed"] for c in self.ev.checks if c["status"] == "failed"))
+            raise Blocked("The input data did not pass the checks: " + "; ".join(c["observed"] for c in self.ev.checks if c["status"] == "failed"))
 
     # -------------------------------------------------------------- yearly series and period comparison
 
@@ -369,7 +418,7 @@ class Builder:
         self.maps[f"{var}.{season}"] = path
         y = analysis.yearly(name, season, self.start, self.end)
         v, years, _ = self.series(var, season, y, unit, rel(path))
-        with xr.open_dataset(path) as f:
+        with open_data(path) as f:
             g = {k: p.flat(f[k]) for k in ("mean", "change", "slope_per_decade", "p_value", "significant", "cv", "cv_change", "cv_change_significant") if k in f}
             limit = f["significant"].attrs.get("p_limit")
             cut = xr.where(f["mean"].notnull(), 1.0, np.nan)
@@ -425,7 +474,7 @@ class Builder:
         self.progress(NAME[k])
         path = self.files.index(k)
         self.maps[k] = path
-        with xr.open_dataset(path) as f:
+        with open_data(path) as f:
             x = f[k].load()
         x = x.assign_coords(time=x.time.dt.year).rename(time="year")
         x = x.sel(year=slice(self.start, self.end))
@@ -437,6 +486,9 @@ class Builder:
             excluded, why = self.annual_reference() < ARID_MM, "less than 100 mm of rain a year"
         elif k in ("R95p", "R95pTOT"):
             excluded, why = np.isfinite(self.annual_reference()) & ~np.isfinite(v).any(0), "fewer than 100 wet days in the reference period"
+        elif k in NEW and "exclusion" in x.coords:
+            code = self.p.flat(x["exclusion"].astype("float32"))
+            excluded, why = code >= analysis.ARID, NEW[k].excluded and NEW[k].excluded.format(b=registry.BASE.replace("-", "–")) or "the definition gives no value there"
         elif k == "SDII":
             excluded, why = np.isfinite(self.annual_reference()) & ~np.isfinite(v).all(0), "years without a wet day"
         v, years, keep = self.series(k, "annual", x, UNIT[k], rel(path), excluded, why)
@@ -457,15 +509,15 @@ class Builder:
         ev, p = self.ev, self.p
         path = self.files.drought()
         self.maps["drought"] = path
-        with xr.open_dataset(path) as f:
-            g = {k: p.flat(f[k]) for k in ("pct_months_le_1", "pct_months_le_1_5", "pct_months_le_2", "change_pct_months_le_1", "events", "longest_event", "longest_drought")}
+        with open_data(path) as f:
+            g = {k: p.flat(f[k]) for k in ("pct_months_le_1", "pct_months_le_1_5", "pct_months_le_2", "change_pct_months_le_1", "events", "longest_event", "longest_drought", "max_severity", "recovery")}
         dry = self.annual_reference() < ARID_MM
         months, before = 12 * (self.end - self.new[0] + 1), 12 * (self.base[1] - self.base[0] + 1) - 11
         for place in p.ids:
             i = p.i(place)
             w, total = p.W[i], p.area[i]
             open_to = total - float(w[dry].sum())
-            q = {k: stats.area_mean(x, w, open_to, self.s["min_coverage_pct"]) if open_to > 0.005 * total else {"mean": np.nan, "coverage_pct": 0.0, "valid_area": 0.0} for k, x in g.items()}
+            q = {k: stats.area_mean(x, w, open_to, 50.0 if k == "recovery" else self.s["min_coverage_pct"]) if open_to > 0.005 * total else {"mean": np.nan, "coverage_pct": 0.0, "valid_area": 0.0} for k, x in g.items()}
             c = q["pct_months_le_1"]
             m = dict(indicator="SPI12", place=place, place_name=p.names[place], season="all months", source=rel(path), coverage_pct=round(100 * c["valid_area"] / total, 2), eligible_coverage_pct=round(min(c["coverage_pct"], 100), 2),
                      denominator="months with a value, area with at least 100 mm of rain a year", note=None if np.isfinite(c["mean"]) else "Too little of the place has at least 100 mm of rain a year.")
@@ -479,15 +531,17 @@ class Builder:
             m["denominator"] = "area with at least 100 mm of rain a year"
             ev.add(f"{at}.events", q["events"]["mean"], "events", "mean", statistic="drought events per cell, area mean", period=new, **n, **m)
             ev.add(f"{at}.longest", q["longest_event"]["mean"], "months", "mean", statistic="longest drought event of each cell, area mean", period=new, **n, **m)
+            ev.add(f"{at}.worst", q["max_severity"]["mean"], "SPI months", "mean", statistic="largest sum of SPI-12 below zero in one event, area mean", period=new, **n, **m)
+            ev.add(f"{at}.recovery", q["recovery"]["mean"], "months", "mean", statistic="time from the lowest SPI-12 to the end of an event, mean over cells with an ended event", period=new, **n, **{**m, "denominator": "cells with an ended event"})
 
     def dry_spells(self):
         self.progress("dry spells of the rainy season")
         ev, p = self.ev, self.p
         path = self.files.dry_spells()
         self.maps["dry_spells"] = path
-        with xr.open_dataset(path) as f:
+        with open_data(path) as f:
             zone, change = p.flat(f["zone"]), p.flat(f["longest_change"])
-        with xr.open_dataset(path.with_name(path.stem + "_yearly.nc")) as f:
+        with open_data(path.with_name(path.stem + "_yearly.nc")) as f:
             x = f["longest"].load()
         v, years = p.flat(x), x.year.values
         w = p.W[0]
@@ -517,11 +571,154 @@ class Builder:
                 ev.add(f"{at}.{tag}_high", s["high"], "days", "trend", True, per_decade=True, statistic="upper 95 % limit of the slope", **e)
                 ev.add(f"{at}.{tag}_p", s["p"], "1", "p", statistic="p-value, Mann-Kendall test with Hamed-Rao correction", **e)
 
+    # -------------------------------------------------------------- facts of the place, seasonal cycle, onset, levels, one month, exposure
+
+    def place_facts(self):
+        ev, p = self.ev, self.p
+        m = dict(indicator="place", place="all", place_name=p.names["all"], season="none", period="undated", source="data/boundaries/countries.geojson")
+        ev.add("place.all.area", float(p.area[0]), "km2", "mean", statistic="land area in the map data", **m)
+        self.zone_rows = []
+        if "pr" not in self.inventory:
+            return
+        z, w = self.zone_map, p.W[0]
+        for k, (name, months, second) in enumerate(rainy_season.ZONES):
+            part = 100 * w[z == k].sum() / p.area[0]
+            if part >= 1:
+                ev.add(f"place.zone{k}.share", part, "%", "share", statistic="share of the area in the rainfall zone", denominator="area of the place", **{**m, "place": f"zone{k}", "place_name": name})
+                self.zone_rows.append((k, name, analysis_months(months), analysis_months(second) if second else "–"))
+
+    def cycle(self):
+        """Mean rainfall of every month in both periods, and the rainfall zone of every cell."""
+        ev, p = self.ev, self.p
+        x = np.stack([p.flat(analysis._monthly("pr", y)) for y in range(self.start, self.end + 1)])
+        w, years = p.W[0], np.arange(self.start, self.end + 1)
+        ok = np.isfinite(x).all((0, 1))
+        a, b = (x[(years >= q[0]) & (years <= q[1])].mean(0) for q in (self.base, self.new))
+        clim = xr.DataArray(np.where(np.isfinite(a), a, np.nan).reshape(12, len(p.lat), len(p.lon)), dims=("month", "latitude", "longitude"), coords={"month": range(1, 13), "latitude": p.lat, "longitude": p.lon})
+        self.zone_map = np.where(ok & (w > 0), rainy_season.zones(clim).ravel(), -1)
+        if 100 * w[ok].sum() / p.area[0] < self.s["min_coverage_pct"]:
+            return
+        for tag, q, yrs in (("ref", a, self.base), ("recent", b, self.new)):
+            for k in range(12):
+                ev.add(f"cycle.{tag}.m{k + 1}", (q[k][ok] * w[ok]).sum() / w[ok].sum(), "mm", "mean", statistic="mean rainfall of the month", indicator="rainfall", place="all", place_name=p.names["all"], season=MONTHS[k], period=f"{yrs[0]}–{yrs[1]}",
+                       n=yrs[1] - yrs[0] + 1, coverage_pct=round(100 * w[ok].sum() / p.area[0], 2), source="data/africa/pr")
+
+    def onset(self):
+        self.progress("onset and end of the rainy season")
+        ev, p = self.ev, self.p
+        path = self.files.onset()
+        self.maps["onset"] = path
+        keys = [f"{k}{s}" for k in ("onset", "cessation", "length") for s in ("_reference", "", "_change", "_significant", "_slope_per_decade")] + ["false_onset", "no_onset"]
+        with open_data(path) as f:
+            g, code = {k: p.flat(f[k]) for k in keys}, p.flat(f["exclusion"].astype("float32"))
+        w, self.onset_zones = p.W[0], []
+        for z, (name, months, _) in enumerate(rainy_season.ZONES):
+            c = (self.zone_map == z) & (w > 0) & (code != analysis.NO_DATA) & (code != analysis.NO_RAINS)
+            if w[c].sum() < 0.01 * p.area[0]:
+                continue
+            at, both = f"onset.zone{z}", f"{self.new[0]}–{self.end} minus {self.base[0]}–{self.base[1]}"
+            m = dict(indicator="onset", place=f"zone{z}", place_name=name, season=analysis_months(months), source=rel(path))
+            some = False
+            for k in ("onset", "cessation", "length"):
+                q = c & np.isfinite(g[f"{k}_change"])
+                part = 100 * w[q].sum() / w[c].sum()
+                mean = lambda x: float((x[q] * w[q]).sum() / w[q].sum()) if part >= 50 else np.nan
+                a, b = mean(g[f"{k}_reference"]), mean(g[k])
+                some |= np.isfinite(a)
+                e = dict(coverage_pct=round(100 * w[q].sum() / p.area[0], 2), eligible_coverage_pct=round(part, 2), denominator="cells of the zone with a date in two thirds of the seasons", **m)
+                unit, kind = ("days", "mean") if k == "length" else ("day of the year", "date")
+                ev.add(f"{at}.{k}_ref", a, unit, kind, statistic=f"mean {k}", period=f"{self.base[0]}–{self.base[1]}", **e)
+                ev.add(f"{at}.{k}_recent", b, unit, kind, statistic=f"mean {k}", period=f"{self.new[0]}–{self.end}", **e)
+                ev.add(f"{at}.{k}_change", b - a, "days", "change", True, statistic=f"change of the mean {k}", period=both, **e)
+            for k in ("false_onset", "no_onset"):
+                q = c & np.isfinite(g[k])
+                ev.add(f"{at}.{k}", (g[k][q] * w[q]).sum() / w[q].sum() if w[q].sum() > 0.5 * w[c].sum() else np.nan, "%", "share", statistic=f"seasons with {k.replace('_', ' ')}", period=f"{self.new[0]}–{self.end}", denominator="seasons", **m)
+            if some:
+                self.onset_zones.append((z, name, analysis_months(months)))
+        if not self.onset_zones:
+            raise ValueError("no rainfall zone of the area has a date in enough seasons")
+
+    def levels(self):
+        ev, p = self.ev, self.p
+        self.level_keys = []
+        for k in LEVELS_OF:
+            self.progress(f"return levels of {k}")
+            path = self.files.levels(k)
+            self.maps[f"levels_{k}"] = path
+            with open_data(path) as f:
+                g, unit = {n: p.flat(f[n]) for n in f.data_vars if n.startswith("level_")}, f["level_20"].attrs["units"]
+                code = p.flat(f["exclusion"].astype("float32"))
+            for place in p.main:
+                i = p.i(place)
+                w, out = p.W[i], code >= analysis.ARID
+                open_to = p.area[i] - float(w[out].sum())
+                for n in (2, 10, 20, 50):
+                    for s in ("", "_low", "_high"):
+                        q = stats.area_mean(g[f"level_{n}{s}"], w, open_to, self.s["min_coverage_pct"]) if open_to > 0.005 * p.area[i] else {"mean": np.nan, "coverage_pct": 0.0}
+                        ev.add(f"levels.{k}.{place}.y{n}{s}", q["mean"], unit, "mean", indicator="return_levels", place=place, place_name=p.names[place], season="annual", period=f"{self.start}–{self.end}", n=self.end - self.start + 1, source=rel(path),
+                               statistic=f"area mean of the {n}-year return level of {k} of single cells" + {"": "", "_low": ", lower 90 % limit", "_high": ", upper 90 % limit"}[s], eligible_coverage_pct=round(min(q["coverage_pct"], 100), 2), denominator="area with at least 100 mm of rain a year" if k.startswith("Rx") else "area of the place")
+            if ev.ok(f"levels.{k}.all.y20"):
+                self.level_keys.append(k)
+
+    def month(self):
+        self.progress("the month against normal")
+        ev, p, month = self.ev, self.p, self.s["month"]
+        y, m = int(month[:4]), int(month[5:])
+        path = Path(analysis.analyze_month(month, self.s["region"])["grid_file"])
+        self.files._use(path, "calculated for this report")
+        self.maps["month"] = path
+        with open_data(path) as f:
+            g = {k: p.flat(f[k]) for k in f.data_vars}
+        x = np.stack([p.flat(analysis._months_of("pr", k).sel(month=m, drop=True)) for k in range(self.base[0], y + 1)])
+        ok, name, ref = np.isfinite(x).all(0), f"{MONTHS[m - 1]} {y}", f"{self.base[0]}–{self.base[1]}"
+        self.month_places = []
+        for place in p.main:
+            i = p.i(place)
+            w, at = p.W[i] * ok, f"month.{place}"
+            if w.sum() < self.s["min_coverage_pct"] / 100 * p.area[i]:
+                ev.withheld.append({"indicator": "month", "season": None, "place": place, "reason": "Too little of the area has data."})
+                continue
+            s = np.nan_to_num(x) @ w / w.sum()
+            a, normal = s[-1], s[:self.base[1] - self.base[0] + 1].mean()
+            e = dict(indicator="month", place=place, place_name=p.names[place], season=MONTHS[m - 1], source=rel(path), coverage_pct=round(100 * w.sum() / p.area[i], 2))
+            ev.add(f"{at}.total", a, "mm", "mean", statistic="rainfall of the month", period=name, n=1, **e)
+            ev.add(f"{at}.normal", normal, "mm", "mean", statistic="mean rainfall of the same month", period=ref, n=self.base[1] - self.base[0] + 1, **e)
+            ev.add(f"{at}.anomaly", a - normal, "mm", "change", True, statistic="rainfall minus normal", period=name, reference=ref, **e)
+            ev.add(f"{at}.pct", 100 * a / normal if normal >= 5 else np.nan, "%", "share", statistic="rainfall in percent of normal", period=name, reference=ref, denominator="mean rainfall of the same month", **e)
+            ev.add(f"{at}.rank", float((s < a).sum() + 1), "rank", "mean", statistic="rank from the driest", period=f"{self.base[0]}–{y}", n=len(s), **e)
+            q, full = g["spi_3"], p.W[i]
+            has = full[np.isfinite(q)].sum()
+            ev.add(f"{at}.dry3", 100 * full[q <= -1].sum() / has if has > 0.5 * p.area[i] else np.nan, "%", "share", statistic="area with SPI-3 of −1 or lower", period=name, denominator="area with an SPI-3 value", **e)
+            if "temperature_anomaly" in g:
+                t = stats.area_mean(g["temperature_anomaly"], full, p.area[i], self.s["min_coverage_pct"])["mean"]
+                ev.add(f"{at}.warm", t, "degC", "change", True, statistic="mean temperature minus normal", period=name, reference=ref, **e)
+            self.month_places.append(place)
+        self.month_years = y - self.base[0] + 1
+
+    def exposure(self):
+        """Exposure and vulnerability figures of the user, passed on with their sources and never combined with the hazard."""
+        path = exposure_file(self.s["exposure"])
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        if not rows or set(EXPOSURE) - set(rows[0]):
+            raise ValueError(f"{path.name} needs rows with the columns {', '.join(EXPOSURE)}.")
+        self.exposure_rows = []
+        for k, q in enumerate(rows[:40]):
+            if not all((q[c] or "").strip() for c in EXPOSURE):
+                raise ValueError(f"{path.name}, row {k + 2}: every column needs an entry, also the source.")
+            try:
+                value = float(q["value"].replace(",", ""))
+            except ValueError:
+                raise ValueError(f"{path.name}, row {k + 2}: {q['value']!r} is not a number.") from None
+            self.ev.add(f"exposure.r{k + 1}", value, q["unit"].strip(), f"given{min(len(q['value'].strip().partition('.')[2]), 6)}", indicator="exposure", statistic=q["indicator"].strip(), place=q["place"].strip(), place_name=q["place"].strip(), season="none", period=q["year"].strip(), source=q["source"].strip(), note="supplied with the request, not checked")
+            self.exposure_rows.append((f"exposure.r{k + 1}", q))
+        self.ev.files[f"exposure/{path.name}"] = {"sha256": quality.file_sha256(path), "used_as": "exposure and vulnerability data supplied with the request"}
+
     def trend_family(self):
         """All trends of area means in the report are one family of tests; a second family holds the countries of the annex."""
         self.detected, self.family = {}, {}
         for name, places in (("main", self.p.main), ("annex", self.p.annex)):
-            ids = [r.id for r in self.ev.results.values() if r.id.endswith(".trend_p") and r.value is not None and r.indicator not in ("SPI12", "SPEI12") and (r.place in places or name == "main" and r.place.startswith("zone"))]
+            ids = [r.id for r in self.ev.results.values() if r.id.endswith(".trend_p") and r.value is not None and r.indicator != "SPI12" and (r.place in places or name == "main" and r.place.startswith("zone"))]
             if ids:
                 found = stats.detected([self.ev.v(k) for k in ids])
                 self.family[name] = len(ids)

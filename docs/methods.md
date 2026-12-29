@@ -20,7 +20,7 @@ Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ER
 - Index files also carry a signature of input files, method and settings, and are calculated again when any of them, or the country borders, change. The signature uses size and time of the input files; the checksums are for tracing a result. The other results are calculated at every request.
 - DJF, ONDJ and July-June years start in 1982, so their baseline has 29 years (1982-2010). Results state the years used.
 - Annual rainfall in the variability results is scaled to 365.25 days, as in the notebooks; `PRCPTOT` is a plain sum.
-- Regions: Africa, countries, country groups, or `bbox:south,west,north,east`.
+- Regions: Africa, countries, country groups, `bbox:south,west,north,east`, or `area:NAME` with an outline in `data/areas/NAME.geojson`.
 - Rainfall CV and standard deviation are for 1981-2010; trends are for all years. Variability files hold the 95 % confidence limits of the slope in each cell (`slope_low`, `slope_high`), with the same variance as the test. `trend_for_other_periods` in the answer repeats the regional trend for starts in 1985 and 1991 and for an end five years earlier; these are not corrected for multiple tests.
 - **Shares of area:** tested, too dry and without data are shares of the land area of the region from its borders, so places without data count. The shares with a significant trend are of the area tested.
 - Variables that are calculated together must have the same cells; shifted or reversed grids are refused.
@@ -33,7 +33,7 @@ Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ER
   - *Dry season (below 12 months):* a calendar month has no value where the mean total of its months is below 25 mm for 3 months (8 mm for 1, 50 mm for 6, 75 mm for 9; the same rule as 100 mm for 12), or where more than 10 % of the baseline totals have no rain. There a few millimetres would decide between drought and wetness. A dry season ends a drought event, and shares of months count the other months only.
   - *Limits:* values are limited to -3 to 3. Without this, the first rainless month in the record would get -8.2. SPI-12 is not limited, so that it equals earlier results.
   - *Few values:* SPI-24 and SPI-48 rest on 26 to 29 overlapping totals for each calendar month, so long droughts are few and their number says little.
-  - `month` also saves the SPI at the end of that month in every year (`SPI3_September_*.nc`), for maps of single years. Reports use SPI-12 only.
+  - `month` also saves the SPI at the end of that month in every year (`SPI3_September_*.nc`), for maps of single years. Reports use SPI-12, and SPEI-12 in the drought and hydroclimate reports.
 - `SPI*_area_in_drought_*.csv` holds the share of the area with SPI of -1, -1.5 and -2 or lower in every month, and in `pct_area_with_value` how much of the area has a value then. The area is the land with at least 100 mm of rain a year and without a dry season in that month.
 - SPI-12 below -3 can not be graded with 30 baseline years; the map of the lowest value stops there.
 - **Rainy-season dry spells** use fixed months for each region, listed in `climate/rainy_season.py`. Results jump at the region borders, because the months change there. All of the Central African Republic uses June-September: in its south March-May holds only a quarter of the annual rain. Cells need 75 mm in the season and at least an even share of the annual rain (60 % of it for the second season). Spells are cut at the first and last day of the season.
@@ -47,6 +47,29 @@ Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ER
 - **Publication maps** use the class limits, masks and test results of the standard maps, which stay as they are. To change the look, edit `climate/mapstyle.py` only. A text that does not fit its place is an error; it is never made smaller.
 - Dots on publication maps: one for each block of 4 x 4 cells with at least one significant cell. The standard maps mark every fourth cell in both directions, so a small patch can go unmarked there.
 
+## Indicators added in version 1.13
+
+`climate/indicators.yaml` is the registry. Each entry has id, name, category, units, frequency, required variables, method, parameters, policy for missing data, reference, definition, method version and map classes. Calculations, maps, captions, reports and the server read it, so a new yearly index with an existing method needs only an entry there. Raise `method_version` when a definition changes; stored results are then calculated again. The tool `list_indicators` shows it.
+
+- **R99p, R99pTOT** need 300 wet days in 1981-2010, so that at least about three lie above the limit.
+- **TX90p, TN90p, TX10p, TN10p and heatwaves** use limits for each calendar day from a 5-day window over 1981-2010 (ETCCDI). For a year of the baseline the limit is calculated without that year; otherwise the end of the baseline would look like a jump. ETCCDI repeats another year in place of the one left out, which gives nearly the same.
+- **Heatwave:** at least 3 days in a row above the 90th percentile of the calendar day, so it can also happen in the cool season. A run is counted in the year in which it gets long enough. `HWI`, the mean excess, has no value in a year without a heatwave, so it has no regional trend in reports.
+- **Hot and dry months (HDM):** above the 80th percentile of temperature and below the 20th percentile of rainfall of the same calendar month. Dry-season months do not count.
+- **PET, WB, AI** use the Hargreaves formula, which sees temperature only, not wind, humidity or cloud.
+- **GDD** covers the calendar year with a base of 10 °C and a cap of 30 °C, not one crop season.
+- **Heat index, wet-bulb temperature** (`HIx`, `HIge41`, `WBx`, `HHD`) combine the daily maximum temperature with the daily mean vapour pressure, so the humidity of the hottest hour is an estimate. HHD counts days with a wet-bulb temperature of 28 °C or more.
+- **UTCI** is in the registry as not built: it needs hourly wind and radiation, or a very large hourly data set.
+- **Start of the rainy season** (after Sivakumar 1988): the first wet day from which 3 days bring 20 mm and no 10 dry days in a row follow within 30 days. The search begins one month before the fixed season. A *false start* is an earlier day with the 20 mm but a dry spell of 10 days after it. **End:** a soil store of at most 100 mm, which loses 5 mm a day, is empty. The search ends two months after the fixed season; where the rains go on, as at the Guinea coast, there is no end and no length.
+- Changes in start, end and length compare the same cells in both periods. Dates are uncertain by several days, because CHIRPS splits 5-day totals.
+- **Return levels:** a generalised extreme value distribution fitted by L-moments in each cell, for 2, 5, 10, 20 and 50 years, with 90 % limits from 200 repeated samples. Temperatures are first moved to the climate of the last year with their trend; rainfall is not. Longer periods are not offered, because the record has 45 years.
+- **Recovery time:** mean number of months from the lowest value of a drought event to its end, for events that have ended.
+- **SPEI over 1 to 48 months** uses a log-logistic distribution for each calendar month. **SSMI**, the soil-moisture index, needs the dataset `era5_moisture`.
+- **Soil moisture has breaks.** ERA5 was produced in separate segments, and its soil moisture jumps on 1 January 2000, 2010 and 2015. In land with less than 20 mm of rain a year the mean fell from 0.61 to 0.25 % of the volume from December 2014 to January 2015, and with 20 to 100 mm from 2.9 to 0.55 %, without a change in rain. In January 2000 more than half of the cells with 200 to 300 mm a year show a jump larger than four times the usual spread; above 600 mm it is at most 6 % of the cells. Soil moisture and SSMI therefore leave out cells with a mean annual rainfall below 600 mm (1981-2010). Small breaks remain, so the size of a trend is not established. ERA5 also holds values down to -0.00001 in completely dry soil, a rounding effect of its files; they are read as zero.
+- **No map of the baseline mean of SPI, SPEI or SSMI.** These indices have a mean of zero over 1981-2010 in every cell by definition, so such a map is one blank colour. `make_map` refuses it and names better choices.
+- **One month:** normal is the mean of the same month in 1981-2010.
+- **Why a cell has no value** is stored in the coordinate `exclusion` of result files: 0 analysed, 1 no data, 2 too dry, 3 dry season, 4 too few wet days, 5 no rainy season, 6 other.
+- **Own areas** are cut to the land of the UN boundaries. Cells on the border count by the share of their area inside.
+
 ## Commands for checks
 
 Run from this folder, in PowerShell:
@@ -54,7 +77,7 @@ Run from this folder, in PowerShell:
     .venv\Scripts\python -m climate.download chirps 1981 2025     # run again to resume; finished years are skipped
     .venv\Scripts\python -m climate.download agera5 1981 2025
     .venv\Scripts\python -m climate.download era5_monthly 1981 2025   # one small request
-    .venv\Scripts\python -m pytest tests                          # about 10 minutes
+    .venv\Scripts\python -m pytest tests                          # about 20 minutes
     .venv\Scripts\python -m pytest tests\test_report.py            # the reports only
     .venv\Scripts\python tests\audit_points.py                  # independent recalculation at 11 places
     .venv\Scripts\python tests\audit_drought.py                 # the same for drought events and dry spells, at 11 places

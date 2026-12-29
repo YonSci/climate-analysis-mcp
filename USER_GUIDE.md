@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twelve-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-eighteen-tools)
 
 ## 1. Start using it
 
@@ -39,25 +39,44 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 - "Calculate the longest dry spell and the wettest five days for Ghana."
 - "How many days of 35 °C or more does Chad have now, compared with 1981-2010?"
 - "Longest dry spells inside the main rainy season in Malawi."
+- "How rare was the wettest day of 2019 in Mozambique?" (The answer gives return periods. It is not design rainfall.)
+- "Which indicators are there for heat, and how is each one defined?"
+
+**Rainy season and single months**
+- "When does the rainy season start and end in Senegal, and has this changed?"
+- "How often does the season in Kenya begin with a false start?"
+- "Compare last month in Ethiopia with normal." (Download the present year first.)
 
 **Maps**
 - "Make a map of the mean, and one of the change since 1981-2010, from that result. Also save a PDF."
 - "Make these maps under the work name 'Rainfall trends in Kenya'." (The name of the folder; without it Claude chooses one.)
+- "Put the maps of 1981-1995, 1996-2010 and 2011-2025 on one sheet with one colour key."
+- "Use fixed classes, so I can compare it with the map of Uganda." (Or "classes that fit this map".)
+- "Export that result as GeoTIFF for QGIS."
 
 | Index | Meaning |
 |---|---|
 | `PRCPTOT` | Rainfall on wet days, mm a year |
-| `R1mm`, `R20mm` | Days with at least 1 mm, or 20 mm |
+| `R1mm`, `R10mm`, `R20mm` | Days with at least 1, 10 or 20 mm |
 | `SDII` | Mean rainfall per wet day |
-| `Rx5day` | Wettest five days in a row |
+| `Rx1day`, `Rx5day` | Wettest day, wettest five days in a row |
 | `R95p`, `R95pTOT` | Rain on very wet days, in mm, or as % of the year |
+| `R99p`, `R99pTOT` | The same for extremely wet days |
 | `CDD` | Longest dry spell, continuing across 31 December |
 | `CDDcal` | The same, split at 31 December as in the earlier district notebooks |
+| `CWD`, `DSF`, `WSF` | Longest wet spell; number of dry spells and of wet spells |
 | `SPI12` | 12-month rainfall anomaly (January-December) |
 | `SPEI12` | The same for rainfall minus evapotranspiration |
 | `TXx` | Hottest day of the year |
 | `TXge35` | Days of 35 °C or more |
-| `WSDI` | Days in warm spells |
+| `WSDI`, `CSDI` | Days in warm spells, in cold spells |
+| `TX90p`, `TN90p`, `TX10p`, `TN10p` | Share of warm days, warm nights, cool days, cool nights |
+| `HWN`, `HWF`, `HWD`, `HWI` | Heatwaves (3 hot days or more): number, days, longest, intensity |
+| `TR20`, `SU25`, `DTR` | Nights above 20 °C, days above 25 °C, difference between day and night |
+| `PET`, `WB`, `AI`, `GDD`, `HDM` | Potential evapotranspiration, rainfall minus it, their ratio, growing degree days, hot and dry months |
+| `HIx`, `HIge41`, `WBx`, `HHD` | Humid heat. These need the extra download `agera5_humidity` |
+
+Ask "list the indicators" for all of them, with definitions.
 
 ## 3. Regions, seasons and years
 
@@ -66,6 +85,8 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 - A country: "Kenya", "DRC", or its code such as "KEN".
 - A group: "ECOWAS", "SADC", "IGAD", "EAC", "Sahel", "East Africa", "West Africa", "Southern Africa" and others. `list_available` shows them all.
 - A box in degrees, in the order south, west, north, east: `bbox:12,-15,17,35`.
+
+- Your own area, such as a river basin: save its outline as `data/areas/Upper_Tana.geojson` (from QGIS: Export, GeoJSON) and ask for `area:Upper_Tana`. Use letters, digits and `_` in the name.
 
 "Sahel" is a group of ten whole countries, without Sudan. It includes desert and wetter southern areas. For the Sahel belt itself, ask for the box `bbox:12,-15,17,35`.
 
@@ -87,7 +108,8 @@ Everything is in the folder `outputs` inside the project folder.
 | `variability\<region>` | Mean, variability, change and trend per grid cell (`.nc`), and the regional yearly values (`_series.csv`, opens in Excel) |
 | `indices\<region>` | Yearly values of each index |
 | `drought\<region>` | Drought frequency, severity and duration (`.nc`), and the share of the area in drought in every month (`.csv`) |
-| `rainy_season\<region>` | Dry spells in the rainy season |
+| `rainy_season\<region>` | Dry spells in the rainy season; its start, end and length |
+| `return_levels\<region>`, `monthly\<region>` | Rare events; single months |
 | `validation` | Checks against other data |
 
 Each `.nc` file states its data source, years, settings and date.
@@ -166,6 +188,7 @@ Ask in plain words. Claude starts the work and tells you when the files are read
 - "Make a brief report for West Africa as Word file only."
 - "Make the full assessment for Africa as PDF, HTML and Word."
 - "Make a report for Kenya with the title 'Kenya drought briefing'." (The title becomes the name of the folder and files.)
+- "Make a drought report for Zambia." "Make a climate profile of Ghana." "Make the climate bulletin for Ethiopia for November 2026."
 - "Check report 2026-12-29_Kenya-drought-briefing again."
 
 You find the files in `outputs/reports/`, in one folder with the date and title, for example `2026-12-29_Kenya-drought-briefing`:
@@ -186,9 +209,17 @@ Look at the status on the first page:
 
 If you edit the Word file, save it under another name, because the check compares the original. When an expert has read a report, record it in PowerShell:
 
-    .venv\Scripts\python -m climate.report review REPORT_ID --reviewer "Name" --note "What was reviewed"
+    .venv\Scripts\python -m climate.report review REPORT_ID --reviewer "Name" --role "Climatologist" --decision approve --note "What was reviewed"
 
-## 10. The twelve tools
+Use `--decision changes` when something must be corrected first. After an approving review, a second person can release the report. This makes a read-only copy in `outputs/reports/approved/`, with "Approved, revision 1" on the first page:
+
+    .venv\Scripts\python -m climate.report authorise REPORT_ID --by "Other name" --role "Head of unit"
+
+The program records these names but can not check who typed them.
+
+There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
+
+## 10. The eighteen tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -197,9 +228,14 @@ Claude chooses these for you. The names help if you want to be exact.
 | `list_available` | Data, regions, indices and results on disk |
 | `download_data`, `check_data` | Fetch and check data |
 | `analyze_variability` | Mean, variability, change and trend |
-| `compute_index` | Extreme indices, SPI-12 and SPEI-12 |
+| `list_indicators` | All indicators, their definitions, and which can be calculated now |
+| `compute_index` | Yearly indices |
 | `analyze_drought` | Drought events and area in drought from monthly SPI over 1 to 48 months |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
-| `make_map` | Map of a result file |
+| `analyze_onset` | Start, end and length of the rainy season |
+| `analyze_return_levels` | Events that come once in 2 to 50 years |
+| `analyze_month` | One month compared with normal |
+| `make_map`, `make_map_panels` | One map, or several on a sheet |
+| `export_gis` | Files for GIS and web maps |
 | `generate_report`, `validate_report` | Make a report, or check a saved one |
 | `job_status`, `cancel_job` | Follow or stop background work |

@@ -12,18 +12,39 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from . import __version__, download, drought, indices, quality, rainy_season, regions, variability
-from .config import ARID_MM, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, TMIN_ABOVE_PCT, UNITS, previous_year_months, year_dir, year_file
+from . import __version__, download, drought, indices, methods, onset, returns, quality, rainy_season, regions, registry, variability
+from .config import ARID_MM, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, SOIL_MM, TMIN_ABOVE_PCT, UNITS, previous_year_months, year_dir, year_file, replace, open_data
 
-DATASETS = {"chirps": ("pr",), "agera5": ("tasmax", "tasmin"), "era5_monthly": ("tas",)}
-SOURCES = {"pr": "CHIRPS v3.0 final, daily RNL, 0.25 degree", "tasmax": "AgERA5 v2.0", "tasmin": "AgERA5 v2.0", "tas": "ERA5 monthly means, 0.25 degree"}
-VARIABLES = {"rainfall": "pr", "tmax": "tasmax", "tmin": "tasmin", "tmean": "tas"}
+DATASETS = {"chirps": ("pr",), "agera5": ("tasmax", "tasmin"), "era5_monthly": ("tas",), "era5_moisture": ("tdew", "swvl"), "agera5_humidity": ("vp",)}
+SOURCES = {"pr": "CHIRPS v3.0 final, daily RNL, 0.25 degree", "tasmax": "AgERA5 v2.0", "tasmin": "AgERA5 v2.0", "tas": "ERA5 monthly means, 0.25 degree", "tdew": "ERA5 monthly means, 0.25 degree", "swvl": "ERA5 monthly means, 0.25 degree", "vp": "AgERA5 v2.0"}
+VARIABLES = {"rainfall": "pr", "tmax": "tasmax", "tmin": "tasmin", "tmean": "tas", "humidity": "rh", "vpd": "vpd", "soil_moisture": "swvl"}
+DERIVED = {"pet": ("tasmax", "tasmin"), "rh": ("tas", "tdew"), "vpd": ("tas", "tdew")}          # monthly values calculated from other variables
+YEARLY_UNITS = {"pr": "mm", "rh": "%", "vpd": "hPa", "swvl": "%"}                             # the others are in degC
+
+
+def inputs(name: str) -> list[str]:
+    """The variables on disk behind a monthly variable."""
+    return list(DERIVED.get(name, (name,)))
+
+
+# Why a cell has no value. Stored in every result file as the coordinate `exclusion`.
+ANALYSED, NO_DATA, ARID, DRY_SEASON, FEW_WET_DAYS, NO_RAINS, OTHER, SOIL_BREAKS = range(8)
+REASONS = ("analysed", "no complete input data or outside the region", f"mean annual rainfall below {ARID_MM:.0f} mm", f"mean rainfall of the season below {SEASON_MM:.0f} mm",
+           "too few wet days in the baseline", "the fixed months are not a rainy season", "the definition gives no value here", f"ERA5 soil moisture has breaks where the annual rainfall is below {SOIL_MM:.0f} mm")
+
+
+def with_reasons(ds, covered, **why):
+    """Adds the reason codes. covered: cells of the region with complete input data; why: masks by name of the code, the first that applies counts."""
+    code = np.where(covered, ANALYSED, NO_DATA).astype("int8")
+    for k, q in why.items():
+        code[(code == ANALYSED) & np.asarray(q)] = globals()[k]
+    return ds.assign_coords(exclusion=(("latitude", "longitude"), code, {"long_name": "Why a cell has no value in some or all variables", "flag_values": ", ".join(map(str, range(len(REASONS)))), "flag_meanings": "; ".join(REASONS)}))
 # Raise a number when a calculation changes, so that results made before are calculated again. Indices have their own numbers in indices.VERSION.
-METHODS = {"variability": 1, "drought": 1, "dry spells in the rainy season": 1}
-CALIBRATED = {"SPI12", "SPEI12", "WSDI", "R95pTOT", "R95p"}
+METHODS = {"variability": 1, "drought": 2, "dry spells in the rainy season": 1}
+CALIBRATED = indices.CALIBRATED
 
 
-DAILY_LIMITED = {"CDD", "CDDcal", "R95pTOT", "R95p", "Rx5day", "PRCPTOT", "R1mm", "R20mm", "SDII"}
+DAILY_LIMITED = {k for k, i in registry.annual().items() if "pr" in i.required_variables and i.category in ("rainfall_extremes", "persistence")}
 
 
 def span(years) -> str:
@@ -78,7 +99,7 @@ def save(ds: xr.Dataset, path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{os.getpid()}.part")
     ds.to_netcdf(tmp, encoding={v: {"zlib": True, "complevel": 4} for v in ds.data_vars})
-    os.replace(tmp, path)
+    replace(tmp, path)
     return str(path)
 
 
@@ -101,7 +122,7 @@ def available() -> dict:
         "spi_months": list(drought.SCALES), "seasons": ["annual", *SEASONS],
         "baseline": f"{BASELINE[0][:4]}-{BASELINE[1][:4]}",
         "default_end_year": {d: last_year(v) if all(years_on_disk(n) for n in v) else None for d, v in DATASETS.items()},
-        "regions": "Africa, any country name or ISO3 code, or a group id",
+        "regions": "Africa, any country name or ISO3 code, a group id, a box (bbox:south,west,north,east) or an own area (area:NAME)", "own_areas": regions._area_names(),
         "groups": {g["id"]: f"{g['name']} ({g['countries']})" for g in regions.group_list()},
         "results": sorted(str(f.relative_to(OUTPUTS)) for f in OUTPUTS.rglob("*.nc"))[-40:],
         "output_folder": str(OUTPUTS),
@@ -147,7 +168,7 @@ def _load(names, start, end, sy, sx) -> xr.Dataset:
     for n in names:
         v, k = None, 0
         for y in range(start, end + 1):
-            with xr.open_dataarray(year_file(n, y)) as f:
+            with open_data(year_file(n, y), True) as f:
                 x = f.isel(latitude=sy, longitude=sx).load()
             if v is None:
                 v = np.empty((len(time), *x.shape[1:]), "float32")
@@ -243,14 +264,14 @@ def provenance(names, start, end, sig=None, **settings) -> dict:
 
 def _origin(path) -> dict:
     """The short form of the provenance for a tool answer."""
-    with xr.open_dataset(path) as f:
+    with open_data(path) as f:
         out = {k: f.attrs[k] for k in ("source", "input_years", "input_files_written", "tool", "created", "code_commit") if k in f.attrs}
     return out | {"file_sha256": quality.file_sha256(path)}
 
 
 def _is_current(path, sig) -> bool:
     try:
-        with xr.open_dataset(path) as f:
+        with open_data(path) as f:
             return f.attrs.get("signature") == sig and f.attrs.get("boundaries_sha256", boundaries_sha256()) == boundaries_sha256()
     except Exception:
         return False
@@ -291,7 +312,7 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
     if todo:
         names = sorted(indices.required_variables(todo))
         quality.require(names, start_year, end_year)
-        with xr.open_dataset(year_file(names[0], start_year)) as f:
+        with open_data(year_file(names[0], start_year)) as f:
             full = f[["latitude", "longitude"]].load()
         m, sy, sx = _box(regions.region_weights(iso, full), full)
         d, m = full.isel(latitude=sy, longitude=sx), m[sy, sx]
@@ -303,7 +324,7 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
         wide = 84 if psutil.virtual_memory().available > 1.0e9 + 0.65e9 * len(names) else 42       # half blocks when memory is short
         blocks = [(a, b) for a in cuts(sy, 74) for b in cuts(sx, wide)]        # the chunks of the files, or halves of them
         blocks = [b for b in blocks if m[b].any()]
-        total, done, out = int(m.sum()), 0, {}
+        total, done, out, covered = int(m.sum()), 0, {}, {}
         for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ.setdefault(v, "1")
         ex = ProcessPoolExecutor(workers) if workers > 1 and total > 400 else None
@@ -322,6 +343,7 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
                     res = indices.compute_grid(part, valid=ok, executor=ex, workers=workers, which=keys,
                                                season_start=rainfall_year_start, wet_months=wet_months)
                     for k, x in res.items():
+                        covered.setdefault(k, np.zeros((ny, nx), bool))[a, b] = ok.values
                         if k not in out:
                             out[k] = xr.DataArray(np.full((x.sizes["time"], ny, nx), np.nan, "float32"), name=k, attrs=x.attrs,
                                                   dims=x.dims, coords={"time": x.time.values, "latitude": d.latitude.values,
@@ -344,13 +366,15 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
                 x = x.where(~xr.DataArray(dry, dims=("latitude", "longitude")))
                 x.attrs = {**out[k].attrs, "mask": f"cells below {ARID_MM:.0f} mm/yr in the baseline are not shown"}
             x.attrs["region"] = label
-            save(x.to_dataset(name=k).assign_attrs(provenance(
+            lost = ~np.isfinite(x.values).any(0)
+            why = {"ARID": lost & dry} if k in ("SPI12", "SPEI12") else {"FEW_WET_DAYS": lost} if k.startswith(("R95", "R99")) else {}
+            save(with_reasons(x.to_dataset(name=k), covered[k], **why, OTHER=lost).assign_attrs(provenance(
                 indices.required_variables([k]), start_year, end_year, sigs[k], index=k, method=indices.VERSION.get(k, 1),
                 rainfall_year_start=rainfall_year_start if k in indices.RAIN_KEYS else 1,
                 wet_months=wet_months if k in ("CDD", "CDDcal") else None)), files[k])
     summary = {}
     for k, f in files.items():
-        with xr.open_dataarray(f) as fx:
+        with open_data(f, True) as fx:
             x = fx.load()
         s = regions.zonal_mean(regions.region_weights(iso, x), x, [rid]).isel(region=0)
         s = s.assign_coords(time=s.time.dt.year).rename(time="year")
@@ -374,28 +398,48 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
 # ------------------------------------------------------------------ variability
 
 def _monthly(name: str, year: int) -> xr.DataArray:
-    """Monthly rainfall totals or temperature sums for one year (cached; small)."""
-    s = year_file(name, year).stat()
-    return _monthly_file(name, year, DATA / "africa" / "monthly_sum" / f"{name}_{year}.nc", (s.st_mtime_ns, s.st_size)).copy()
+    """Monthly rainfall and evapotranspiration totals, or monthly means x days, for one year (cached; small)."""
+    stamp = tuple(q for n in inputs(name) for q in quality.stamp(year_file(n, year)))
+    return _monthly_file(name, year, DATA / "africa" / "monthly_sum" / f"{name}_{year}.nc", stamp).copy()
+
+
+def _monthly_sums(name, year) -> xr.DataArray:
+    d = {}
+    for n in inputs(name):
+        with open_data(year_file(n, year), True) as f:
+            d[n] = f.load()
+    if name == "pet":
+        from xclim.indices import potential_evapotranspiration
+        high, low = d["tasmax"].assign_attrs(units="degC"), np.minimum(d["tasmin"], d["tasmax"]).assign_attrs(units="degC")
+        high["latitude"].attrs = low["latitude"].attrs = {"units": "degrees_north", "standard_name": "latitude"}
+        x = potential_evapotranspiration(tasmin=low, tasmax=high, method="HG85").transpose("time", "latitude", "longitude")
+        return (x * 86400).groupby("time.month").sum("time", skipna=False).astype("float32").drop_attrs()
+    if name in ("rh", "vpd"):                       # from monthly means: a little lower than the mean of hourly deficits
+        full, part = methods.saturation(d["tas"]), methods.saturation(np.minimum(d["tdew"], d["tas"]))
+        x = 100 * part / full if name == "rh" else full - part
+    elif name == "swvl":
+        x = 100 * d[name].clip(0)
+    else:
+        x = d[name]
+    if set(inputs(name)) <= set(MONTHLY):           # monthly means x days, so seasons are weighted by the length of the months
+        return (x * x.time.dt.days_in_month).assign_coords(time=x.time.dt.month).rename(time="month")
+    return x.groupby("time.month").sum("time", skipna=False)
 
 
 @lru_cache(50)                              # one variable, about 5 MB a year for all of Africa; a changed input file is read again
 def _monthly_file(name, year, f, stamp) -> xr.DataArray:
-    if not f.exists() or f.stat().st_mtime_ns < year_file(name, year).stat().st_mtime_ns:
-        with xr.open_dataarray(year_file(name, year)) as d:
-            x = d.load()
-        if name in MONTHLY:                 # monthly means x days, so seasons are weighted by the length of the months
-            x = (x * x.time.dt.days_in_month).assign_coords(time=x.time.dt.month).rename(time="month")
-        else:
-            x = x.groupby("time.month").sum("time", skipna=False)
-        save(x.to_dataset(name=name), f)
-    with xr.open_dataarray(f) as d:
+    old = lambda: not f.exists() or f.stat().st_mtime_ns < max(year_file(n, year).stat().st_mtime_ns for n in inputs(name))
+    if old():
+        x = _monthly_sums(name, year).to_dataset(name=name)
+        if old():                               # another job may have made it in the meantime
+            save(x, f)
+    with open_data(f, True) as d:
         return d.load()
 
 
 def yearly(name, season, start, end, season_start=1) -> xr.DataArray:
     """Same definitions as variability.period_values, from cached monthly sums of the yearly files."""
-    need([name], start, end)
+    need(inputs(name), start, end)
     x = xr.concat([_monthly(name, y).assign_coords(year=y) for y in range(start, end + 1)], "year")
     if season == "annual":
         months = [(season_start + i - 1) % 12 + 1 for i in range(12)]
@@ -431,8 +475,11 @@ def add_significance(ds, name, start, end):
                                "flag_values": "-1 not tested, 0 no, 1 yes"}
 
 
-def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=1981, scale=12, month=None, progress=None) -> dict:
-    """Drought frequency, severity and duration in start_year..end_year from monthly SPI over `scale` months, calibrated on the baseline.
+DROUGHT_INPUTS = {"SPI": ["pr"], "SPEI": ["pr", "tasmax", "tasmin"], "SSMI": ["pr", "swvl"]}          # rain also decides which cells are too dry
+
+
+def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=1981, scale=12, month=None, index="SPI", progress=None) -> dict:
+    """Drought frequency, severity and duration in start_year..end_year from monthly SPI, SPEI or SSMI (soil moisture) over `scale` months, calibrated on the baseline.
 
     With `month` (1-12) also a file with the SPI at the end of that month in every year, for maps of single years.
     """
@@ -440,35 +487,48 @@ def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=
         raise ValueError(f"scale must be one of {', '.join(map(str, drought.SCALES))} months.")
     if month is not None and month not in range(1, 13):
         raise ValueError("month must be between 1 and 12.")
-    var, short = f"SPI{scale}", f"SPI-{scale}"
-    end_year = end_year or last_year(["pr"])
+    if index not in drought.FAMILY:
+        raise ValueError(f"index must be one of {', '.join(drought.FAMILY)}.")
+    var, short, spi_only = f"{index}{scale}", f"{index}-{scale}", index == "SPI"
+    names = DROUGHT_INPUTS[index]
+    end_year = end_year or last_year(names)
     base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
     if first_year > base[0] or end_year < base[1] or not first_year < start_year <= end_year:
         raise ValueError(f"Use first_year <= {base[0]} and first_year < start_year <= end_year, with end_year {base[1]} or later.")
     if (start_year - first_year) * 12 < scale - 1:
         raise ValueError(f"{short} has its first value after {scale} months of data; start_year must be {first_year + -(-(scale - 1) // 12)} or later.")
-    need(["pr"], first_year, end_year)
-    quality.require(["pr"], first_year, end_year)
+    need(names, first_year, end_year)
+    quality.require(names, first_year, end_year)
     rid, label, iso = regions.resolve(region)
     parts = []
     for y in range(first_year, end_year + 1):
-        x = _monthly("pr", y).rename(month="time")
+        x = _monthly("pr", y) if spi_only else _monthly("pr", y) - _monthly("pet", y) if index == "SPEI" else _monthly("swvl", y)
+        x = x.rename(month="time")
         t = pd.date_range(f"{y}-01-01", periods=12, freq="MS")
         parts.append(x.assign_coords(time=t).astype("float32"))
     rate = xr.concat(parts, "time")
     m, sy, sx = _box(regions.region_weights(iso, rate), rate)
-    wet = yearly("pr", "annual", *base).mean("year") >= ARID_MM
+    soil = index == "SSMI"
+    ann = yearly("pr", "annual", *base).mean("year")
+    wet = ann >= (SOIL_MM if soil else ARID_MM)
+    covered = (rate.notnull().all("time").values & ann.notnull().values & m)[sy, sx]
     rate = rate.where(wet & xr.DataArray(m, dims=("latitude", "longitude"))).isel(latitude=sy, longitude=sx)
+    too_dry = ~wet.isel(latitude=sy, longitude=sx).values
     if progress:
         progress(1, 3)
-    spi = drought.monthly_spi(rate, scale)
+    spi = drought.monthly_spi(rate, scale) if spi_only else drought.monthly_index(rate, scale, index)
     if progress:
         progress(2, 3)
-    ds = drought.summary(spi, start_year, end_year, n=scale)
+    ds = drought.summary(spi, start_year, end_year, n=scale, family=index)
     ds["latest"].attrs["long_name"] = f"{short} for {drought.window(scale, 12)} {end_year}"
-    more = {} if scale == 12 else {"scale": scale}
+    if index == "SSMI":
+        from scipy.special import ndtr
+        ds["latest_percentile"] = (100 * ds["latest"].copy(data=ndtr(ds["latest"].values))).assign_attrs(long_name=f"Soil moisture percentile for {drought.window(scale, 12)} {end_year}", units="percentile")
+    lost = ~ds["mean"].notnull().values
+    ds = with_reasons(ds, covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry & lost}, DRY_SEASON=lost)
+    more = ({} if scale == 12 else {"scale": scale}) | ({} if spi_only else {"index": index}) | ({"soil_mm": SOIL_MM} if soil else {})
     ds.attrs = {"region": label, "variable": var, "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}",
-                **provenance(["pr"], first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid, **more)}
+                **provenance(names, first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid, **more)}
     path = save(ds, OUTPUTS / "drought" / rid / f"{var}_monthly_{start_year}_{end_year}.nc")
     w = regions.region_weights(iso, ds["mean"])
     s = regions.zonal_mean(w, ds.to_array("v"), [rid]).isel(region=0)
@@ -483,7 +543,7 @@ def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=
             raise ValueError(f"{label} has no {short} for {drought.window(scale, month)}: these months are a dry season there. Choose another month.")
         x = x.assign_coords(time=pd.to_datetime([f"{y}-01-01" for y in x.time.dt.year.values])).rename(var)
         x.attrs = {"long_name": f"{short} for {drought.window(scale, month)}", "units": "1"}
-        f = save(x.to_dataset().assign_attrs(region=label, month=month, **provenance(["pr"], first_year, end_year, analysis="drought", region=rid, scale=scale, month=month)),
+        f = save(with_reasons(x.to_dataset(), covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry}, DRY_SEASON=~np.isfinite(x.values).any(0)).assign_attrs(region=label, month=month, **provenance(names, first_year, end_year, analysis="drought", region=rid, scale=scale, month=month, **({} if spi_only else {"index": index}), **({"soil_mm": SOIL_MM} if soil else {}))),
                  OUTPUTS / "drought" / rid / f"{var}_{name}_{first_year}_{end_year}.nc")
         one = {"one_month": {"months": drought.window(scale, month), "file": f, "variable": var, "years": f"{x.time.dt.year.values[0]}-{end_year}",
                              "hint": "For a map of one year give make_map this file with start_year = end_year = that year."}}
@@ -499,9 +559,9 @@ def analyze_drought(region="Africa", start_year=2011, end_year=None, first_year=
             "area_in_drought": {"unit": "% of the area with a value in that month", "latest_month": {"month": recent.index[-1]} | {k: r(v, 1) for k, v in recent.iloc[-1].items()},
                                 "largest": {"month": top, "pct_area_le_1": r(wide.max(), 1)}, "monthly_file": str(csv)},
             "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED], "provenance": _origin(path),
-            "caution": "Few rain gauges report in the Congo Basin since 1990, so the strength of drought in Central Africa is uncertain. The gauge-only GPCC data show about half of the CHIRPS drying there.",
-            "note": f"A drought event is an unbroken spell of {short} below 0 that reaches -1; it ends when {short} is 0 or more. Events count if they reach -1 inside the period, with their whole length. {short} below -3 can not be graded with 30 baseline years" + ("." if scale == 12 else "; values are limited to -3 to 3.") + " Cells below 100 mm a year are not included."
-                    + (f" Months whose {scale}-month rainfall is a dry season (baseline mean below {drought.least_mm(scale):.0f} mm, or more than 10 % of the totals without rain) have no value and end an event; shares count the other months only." if scale < 12 else "")
+            "caution": ("Soil moisture is that of the ERA5 land model, not measured, and has not been compared with observations here. It has breaks on 1 January 2000, 2010 and 2015, so land below 600 mm of rain a year is left out; small breaks remain elsewhere. " if index == "SSMI" else "Evapotranspiration follows temperature only (Hargreaves formula). " if index == "SPEI" else "") + "Few rain gauges report in the Congo Basin since 1990, so the strength of drought in Central Africa is uncertain. The gauge-only GPCC data show about half of the CHIRPS drying there.",
+            "note": f"A drought event is an unbroken spell of {short} below 0 that reaches -1; it ends when {short} is 0 or more. Events count if they reach -1 inside the period, with their whole length. {short} below -3 can not be graded with 30 baseline years" + ("." if scale == 12 and spi_only else "; values are limited to -3 to 3.") + "" + f" Cells below {SOIL_MM if soil else ARID_MM:.0f} mm a year are not included."
+                    + (f" Months whose {scale}-month rainfall is a dry season (baseline mean below {drought.least_mm(scale):.0f} mm, or more than 10 % of the totals without rain) have no value and end an event; shares count the other months only." if scale < 12 and spi_only else "")
                     + (f" The fits rest on {(12 * 30 - scale + 1) // 12} to {-(-(12 * 30 - scale + 1) // 12)} totals for each calendar month, and these overlap, so long droughts are few." if scale > 12 else "")}
 
 
@@ -529,7 +589,7 @@ def analyze_rainy_season(region="Africa", season="main", start_year=1981, end_ye
     zone = np.where(ok, zone, -1)
 
     def load(y):
-        with xr.open_dataarray(year_file("pr", y)) as f:
+        with open_data(year_file("pr", y), True) as f:
             return f.isel(latitude=sy, longitude=sx).load()
 
     ys = rainy_season.yearly_spells(load, zone, start_year, end_year, second, progress)
@@ -550,6 +610,7 @@ def analyze_rainy_season(region="Africa", season="main", start_year=1981, end_ye
     ds["p_value"] = t.p_value
     sig, limit = variability.fdr(t.p_value.values, ok & np.isfinite(t.p_value.values))
     ds["significant"] = (dims, np.where(ok & np.isfinite(t.p_value.values), sig, -1).astype("int8"), {"p_limit": limit, "flag_values": "-1 not tested, 0 no, 1 yes"})
+    ds = with_reasons(ds, inside & clim.notnull().all("month").values, NO_RAINS=~ok)
     ds.attrs = {"region": label, "variable": "dry_spells", "season": season, "baseline": f"{base[0]}-{base[1]}", "years": f"{start_year}-{end_year}"}
     info = provenance(["pr"], start_year, end_year, analysis="dry spells in the rainy season", season=season, region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR)
     ds.attrs |= info
@@ -589,23 +650,31 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
     if trend_method not in ("original", "hamed_rao"):
         raise ValueError("trend_method must be 'original' or 'hamed_rao'.")
     base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
-    end_year = end_year or last_year([VARIABLES[variable]])
+    end_year = end_year or last_year(inputs(VARIABLES[variable]))
     if start_year > base[0] or end_year < base[1]:
         raise ValueError(f"The years must include the baseline {base[0]}-{base[1]}.")
     t0, t1 = trend_start or start_year, trend_end or end_year
     if not start_year <= t0 < t1 <= end_year or t1 - t0 < 9:
         raise ValueError("The trend period must lie within the years and cover at least 10 years.")
     name = VARIABLES[variable]
-    need([name], start_year, end_year)
-    quality.require([name], start_year, end_year)
+    names = inputs(name) + (["pr"] if name == "swvl" else [])              # rain decides where soil moisture can be used
+    need(names, start_year, end_year)
+    quality.require(names, start_year, end_year)
     rid, label, iso = regions.resolve(region)
     y = yearly(name, season, start_year, end_year, rainfall_year_start if name == "pr" else 1)
     W = regions.region_weights(iso, y)
     m, sy, sx = _box(W, y)
     y = y.where(xr.DataArray(m, dims=("latitude", "longitude"))).isel(latitude=sy, longitude=sx)
+    here = np.isfinite(y.values).all(0)
+    if name == "swvl":
+        ann = yearly("pr", "annual", *base).mean("year").isel(latitude=sy, longitude=sx).values
+        broken, here = ann < SOIL_MM, here & np.isfinite(ann)              # coastal cells without rainfall data can not be judged
+        y = y.where(~broken & here)
+        if not np.isfinite(y.values).any():
+            raise ValueError(f"Soil moisture can not be used in {label}: everywhere the annual rainfall is below {SOIL_MM:.0f} mm, where ERA5 soil moisture has breaks in 2000, 2010 and 2015.")
     if progress:
         progress(1, 3)
-    units = "mm" if name == "pr" else "degC"
+    units = YEARLY_UNITS.get(name, "degC")
     used = span(y.sel(year=slice(*base)).year.values)        # DJF and July-June years start in 1982
     ds = variability.climatology(y)
     if name == "pr":
@@ -642,6 +711,8 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
             ds["change_pct"].attrs = {"units": "%", "long_name": f"{int(recent.year[0])}-{end_year} minus {used[:9]}"}
         ds["change"].attrs = {"units": units, "long_name": f"{int(recent.year[0])}-{end_year} minus {used[:9]}"}
     add_significance(ds, name, start_year, end_year)
+    here = here if name == "swvl" else np.isfinite(ds["mean"].values)
+    ds = with_reasons(ds, here, **({"SOIL_BREAKS": broken} if name == "swvl" else {"ARID": ann.values < ARID_MM, "DRY_SEASON": ds["mean"].values < SEASON_MM} if name == "pr" else {}))
     ds["mean"].attrs = {"units": units, "long_name": f"Mean {used[:9]}"}
     ds["std"].attrs = {"units": units, "long_name": "Interannual standard deviation"}
     ds["slope_per_decade"].attrs = {"units": f"{units}/decade", "long_name": f"Sen's slope {int(ty.year[0])}-{int(ty.year[-1])}"}
@@ -654,7 +725,7 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
             ds[k].attrs["period"] = f"{after}_vs_{used[:9]}"
     ds["p_value"].attrs = {"units": "1", "long_name": f"Mann-Kendall p-value ({trend_method})"}
     ds.attrs = {"region": label, "variable": variable, "season": season, "baseline": used[:9], "baseline_years_used": used,
-                **provenance([name], start_year, end_year, analysis="variability", season=season, region=rid, trend_method=trend_method, trend_years=trend_span,
+                **provenance(names, start_year, end_year, analysis="variability", **({"soil_mm": SOIL_MM} if name == "swvl" else {}), season=season, region=rid, trend_method=trend_method, trend_years=trend_span,
                              rainfall_year_start=rainfall_year_start if name == "pr" and season == "annual" else 1)}
     tag = f"_from{rainfall_year_start:02d}" if name == "pr" and season == "annual" and rainfall_year_start != 1 else ""
     if (t0, t1) != (start_year, end_year):
@@ -686,6 +757,9 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
            "grid_file": path, "series_file": str(csv), "provenance": _origin(path), "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED],
            "significance": "False discovery rate 10 % over the cells tested; for rainfall, only cells with at least 100 mm a year and 25 mm in the season.",
            "note": "The shares of significant area are of the area tested; the tested, too dry and no-data shares are of the land area of the region. trend_for_other_periods shows how much the regional trend depends on the first and last year. Annual rainfall is scaled to 365.25 days. Regional values are area-weighted; lowest/highest years are standardised anomalies against the baseline."}
+    if name == "swvl":
+        res["caution"] = (f"Soil moisture is that of the ERA5 land model, not measured. It has breaks on 1 January 2000, 2010 and 2015, so land below {SOIL_MM:.0f} mm of rain a year is left out and counts as area without data. "
+                          "Small breaks remain in wetter land, so do not take the size of a trend as established.")
     if name == "pr":
         res["caution"] = ("CHIRPS is ERA5 rainfall in 1981 and for about half of 1982 and 1984, because satellite data are missing, and has lost most of its gauges in "
                           "Central Africa since 1990. Repeat important trends with trend_start=1985. The gauge-only GPCC data show about half of the Congo Basin drying.")
@@ -701,3 +775,272 @@ def analyze(variable, region="Africa", season="annual", start_year=1981, end_yea
     if progress:
         progress(3, 3)
     return res
+
+
+# ------------------------------------------------------------------ one month against normal
+
+def last_month(name) -> str:
+    """The last month on disk, also of a year that is not complete."""
+    y = [(max(years_on_disk(name)), 12)] if years_on_disk(name) else []
+    y += [(k, download.months_on_disk(name, k)) for k in part_years(name)]
+    if not y:
+        raise ValueError(f"No data on disk for {name}. Call download_data first.")
+    return "{}-{:02d}".format(*max(y))
+
+
+def _months_of(name, year) -> xr.DataArray:
+    """Monthly sums (rain) or means x days of a complete year, or of the finished months of the present one."""
+    if year in years_on_disk(name):
+        return _monthly(name, year)
+    from .config import current_file
+    n = download.months_on_disk(name, year)
+    if not n:
+        raise ValueError(f"{name} has no data for {year}. Call download_data first.")
+    if bad := quality.problems(name, {year: quality.inspect(name, year, n)}):
+        raise ValueError(f"The data of {year} did not pass the checks: {'; '.join(bad[:3])}")
+    with open_data(current_file(name, year), True) as f:
+        x = f.load()
+    if name in MONTHLY:
+        return (x * x.time.dt.days_in_month).assign_coords(time=x.time.dt.month).rename(time="month")
+    return x.groupby("time.month").sum("time", skipna=False)
+
+
+def analyze_month(month=None, region="Africa", progress=None) -> dict:
+    """Rainfall of one month (YYYY-MM) against 1981-2010: total, difference, percent of normal, rank, SPI-1 and SPI-3; mean temperature if ERA5 has the month."""
+    month = month or last_month("pr")
+    y, m = int(month[:4]), int(month[5:])
+    base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
+    if not base[1] < y or month > last_month("pr"):
+        raise ValueError(f"month must lie between {base[1] + 1}-01 and {last_month('pr')}.")
+    need(["pr"], base[0], y - 1)
+    quality.require(["pr"], base[0], y - 1)
+    rid, label, iso = regions.resolve(region)
+    parts = []
+    for k in range(base[0], y + 1):
+        x = _months_of("pr", k)
+        x = x.sel(month=x.month <= (m if k == y else 12))
+        parts.append(x.rename(month="time").assign_coords(time=pd.to_datetime([f"{k}-{q:02d}-01" for q in x.month.values])).astype("float32"))
+    rate = xr.concat(parts, "time")
+    box, sy, sx = _box(regions.region_weights(iso, rate), rate)
+    rate = rate.isel(latitude=sy, longitude=sx)
+    inside = box[sy, sx] & rate.notnull().all("time").values
+    rate = rate.where(xr.DataArray(inside, dims=("latitude", "longitude")))
+    same = rate.isel(time=np.flatnonzero(rate.time.dt.month == m))
+    v, years = same.values, same.time.dt.year.values
+    normal = v[years <= base[1]].mean(0)
+    dims, name = ("latitude", "longitude"), f"{drought.MONTHS[m - 1]} {y}"
+    ds = xr.Dataset(coords={k: rate[k] for k in dims})
+    put = lambda k, q, unit, text, **a: ds.__setitem__(k, (dims, np.asarray(q, "float32"), {"units": unit, "long_name": text, "period": name, **a}))
+    put("total", v[-1], "mm", f"Rainfall, {name}")
+    put("normal", normal, "mm", f"Mean rainfall of {drought.MONTHS[m - 1]}, {base[0]}-{base[1]}")
+    put("anomaly", v[-1] - normal, "mm", f"Rainfall minus normal, {name}")
+    dry = normal < drought.least_mm(1)
+    put("percent_of_normal", np.where(dry, np.nan, 100 * v[-1] / np.where(dry, 1, normal)), "%", f"Rainfall in percent of normal, {name}")
+    for n in (1, 3):
+        put(f"spi_{n}", drought.monthly_spi(rate, n).values[-1], "1", f"SPI-{n}, {name}")
+    names, tnote = ["pr"], None
+    if last := (last_month("tas") if years_on_disk("tas") else None):
+        if month <= last:
+            days = pd.Period(month).days_in_month
+            get = lambda k: _months_of("tas", k).sel(month=m, drop=True).isel(latitude=sy, longitude=sx).values
+            t0 = np.mean([get(k) / pd.Period(f"{k}-{m:02d}").days_in_month for k in range(base[0], base[1] + 1)], 0)
+            t = get(y) / days
+            put("temperature", np.where(inside, t, np.nan), "degC", f"Mean temperature, {name}")
+            put("temperature_anomaly", np.where(inside, t - t0, np.nan), "degC", f"Mean temperature minus normal, {name}")
+            names.append("tas")
+        else:
+            tnote = f"ERA5 temperature ends in {last}."
+    ds = with_reasons(ds, inside, DRY_SEASON=dry & inside)
+    whole = provenance(names, base[0], y - 1, analysis="one month", month=month, region=rid)
+    whole["input_years"] = f"{base[0]}-{y}"
+    if y not in years_on_disk("pr"):
+        whole["preliminary"] = "The year is not complete."
+    ds.attrs = {"region": label, "variable": "one_month", "season": name, "baseline": f"{base[0]}-{base[1]}", **whole}
+    path = save(ds, OUTPUTS / "monthly" / rid / f"month_{month}.nc")
+    w = regions.region_weights(iso, same).reshape(inside.shape)
+    ts = np.nansum(np.where(inside, v, 0) * w, (1, 2)) / w[inside].sum()
+    mean = lambda k: r((np.nan_to_num(ds[k].values) * w)[np.isfinite(ds[k].values)].sum() / w[np.isfinite(ds[k].values)].sum(), 2) if np.isfinite(ds[k].values).any() else None
+    n0 = ts[years <= base[1]].mean()
+    return {"region": label, "month": month, "rainfall_mm": r(ts[-1], 1), "normal_mm": r(n0, 1), "percent_of_normal": r(100 * ts[-1] / n0, 0) if n0 >= 1 else None, "rank_from_driest": f"{int((ts < ts[-1]).sum()) + 1} of {len(ts)}",
+            "temperature_anomaly_degC": mean("temperature_anomaly") if "temperature_anomaly" in ds else None, "area_with_spi3_of_minus1_or_lower_pct": r(100 * w[(q := ds["spi_3"].values) <= -1].sum() / max(w[np.isfinite(q)].sum(), 1e-9), 1),
+            "area_with_spi3_value_pct": coverage(w, np.isfinite(ds["spi_3"].values), iso), "grid_file": path, "map_variables": list(ds.data_vars), "provenance": _origin(path),
+            "note": f"Normal: mean of {base[0]}-{base[1]}. Percent of normal and SPI-1 need a normal of at least {drought.least_mm(1):.0f} mm in the month." + (f" {tnote}" if tnote else ""),
+            "caution": "One month of one satellite and gauge product; the final CHIRPS data can change after the first release."}
+
+
+# ------------------------------------------------------------------ return levels, onset and cessation
+
+def analyze_return_levels(index, region="Africa", start_year=1981, end_year=None, year=None, adjust_trend=None, progress=None) -> dict:
+    """Return levels of an annual maximum or minimum for 2 to 50 years with 90 % limits, and the return period of the value of one year.
+
+    adjust_trend: move every year along Sen's slope to the last year first, so the levels describe the climate of the last year (default: temperature yes, rainfall no).
+    """
+    if index not in returns.MAXIMA + returns.MINIMA:
+        raise ValueError(f"Return levels need an annual maximum or minimum: {', '.join(returns.MAXIMA + returns.MINIMA)}.")
+    end_year = end_year or last_year(indices.required_variables([index]))
+    if end_year - start_year + 1 < returns.LEAST_YEARS:
+        raise ValueError(f"Return levels need at least {returns.LEAST_YEARS} years.")
+    if year is not None and not start_year <= year <= end_year:
+        raise ValueError(f"year must lie between {start_year} and {end_year}.")
+    rain = "pr" in indices.required_variables([index]) and index.startswith("Rx")
+    adjust = (not rain) if adjust_trend is None else bool(adjust_trend)
+    info = compute_index([index], region, start_year, end_year, progress=progress)
+    with open_data(info["indices"][index]["file"]) as f:
+        x = f[index].load()
+        sig = f.attrs["signature"]
+    rid, label, iso = regions.resolve(region)
+    years = x.time.dt.year.values
+    v = x.values.reshape(len(years), -1).astype("float64")
+    covered, sign = np.isfinite(v).all(0), -1 if index in returns.MINIMA else 1
+    dry = np.zeros(len(covered), bool)
+    if rain:
+        ann = yearly("pr", "annual", start_year, end_year).mean("year").sel(latitude=x.latitude, longitude=x.longitude)
+        dry = ann.values.ravel() < ARID_MM
+    use = np.nonzero(covered & ~dry)[0]
+    if not len(use):
+        raise ValueError(f"{label} has no cells with enough rain for return levels.")
+    t = variability.trend(xr.DataArray(v[:, use], dims=("year", "cell"), coords={"year": years}), "hamed_rao")
+    significant, limit = variability.fdr(t.p_value.values, np.isfinite(t.p_value.values))
+    w = regions.region_weights(iso, x)[0]
+    moving = r(100 * w[use][significant].sum() / w[use].sum(), 1)
+    z = v[:, use] + (t.slope_per_decade.values / 10 * (years[-1] - years)[:, None] if adjust else 0)
+    res = returns.analyse(sign * z, progress=progress)
+    dims, shape = ("latitude", "longitude"), x.shape[1:]
+    ds = xr.Dataset(coords={k: x[k] for k in dims})
+    unit = x.attrs["units"]
+    span_ = f"{years[0]}-{years[-1]}"
+
+    def put(name, values, **attrs):
+        g = np.full(len(covered), np.nan, "float32")
+        g[use] = values
+        ds[name] = (dims, g.reshape(shape), {"period": span_, **attrs})
+    side = {"": "", "_low": ", lower 90 % limit", "_high": ", upper 90 % limit"}
+    for n in returns.PERIODS:
+        for s, text in side.items():
+            other = {"_low": "_high", "_high": "_low"}.get(s, s) if sign < 0 else s
+            put(f"level_{n}{s}", sign * res[f"level_{n}{other}"], units=unit, long_name=f"{index} with a return period of {n} years{text}")
+    put("shape", res["shape"], units="1", long_name="Shape of the GEV distribution (below 0: heavy tail)")
+    put("fit_r", res["fit_r"], units="1", long_name="Correlation of the sorted yearly values with the fitted distribution")
+    top = 2 * len(years)
+    if year is not None:
+        k = int(np.nonzero(years == year)[0][0])
+        put("return_period", np.minimum(returns.period(returns.fit(sign * z), sign * v[k, use]), top), units="years", long_name=f"Return period of {index} in {year}", year=year)
+    ds = with_reasons(ds, covered.reshape(shape), ARID=dry.reshape(shape), OTHER=~np.isfinite(ds["level_2"].values))
+    ds.attrs = {"region": label, "variable": "return_levels", "index": index, "season": "annual", "baseline": span_, "trend_adjusted": "yes" if adjust else "no",
+                **provenance(indices.required_variables([index]), start_year, end_year, analysis="return levels", index=index, region=rid, adjust_trend=adjust, year=year, index_signature=sig)}
+    path = save(ds, OUTPUTS / "return_levels" / rid / (f"{index}_{start_year}_{end_year}" + (f"_year{year}" if year else "") + ("" if adjust == (not rain) else "_adjusted" if adjust else "_unadjusted") + ".nc"))
+    mean = lambda k: r(regions.zonal_mean(w[None], ds[k], [rid])[0])
+    good = np.isfinite(ds["level_2"].values).ravel()
+    out = {"region": label, "index": index, "units": unit, "years": span_, "area_mean_levels": {f"{n} years": {"level": mean(f"level_{n}"), "low": mean(f"level_{n}_low"), "high": mean(f"level_{n}_high")} for n in returns.PERIODS},
+           "trend_adjusted": adjust, "area_with_significant_trend_pct": moving, "area_with_values_pct_of_region": coverage(w, good, iso), "grid_file": path, "map_variables": [k for k in ds.data_vars if k not in NOT_MAPPED], "provenance": _origin(path),
+           "note": "GEV distribution fitted by L-moments in every cell; 90 % limits from a parametric bootstrap. Area means of the levels of single cells are not levels of the area mean. "
+                   + (f"Values were moved along Sen's slope to {years[-1]}, so levels describe the climate of {years[-1]}." if adjust else "The fit assumes that the climate did not change during the record" + (f", but {moving} % of the area has a significant trend." if moving else ".")),
+           "caution": f"{len(years)} years can not support levels far beyond 50 years; return periods are cut at {top} years. " + ("CHIRPS smooths heavy rain in space and splits 5-day totals with ERA5 timing: do not use these levels as design rainfall." if rain else "")}
+    if year is not None:
+        q = ds["return_period"].values.ravel()
+        ok = np.isfinite(q)
+        out["year"] = {"year": year, "area_with_return_period_of_10_years_or_more_pct": r(100 * w[ok & (q >= 10)].sum() / w[ok].sum(), 1), "of_50_years_or_more_pct": r(100 * w[ok & (q >= 50)].sum() / w[ok].sum(), 1)}
+    return out
+
+
+ONSET = 1           # raise it when the rules of onset.py change
+
+
+def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None, progress=None) -> dict:
+    """Onset, cessation and length of the rainy season, false onsets and years without onset; change since the baseline and trends."""
+    base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
+    if season not in ("main", "second"):
+        raise ValueError("season must be 'main' or 'second'.")
+    end_year = end_year or last_year(["pr"])
+    if start_year > base[0] or end_year - base[1] < 10:
+        raise ValueError(f"The years must include the baseline {base[0]}-{base[1]} and at least 10 later years.")
+    need(["pr"], start_year, end_year)
+    quality.require(["pr"], start_year, end_year)
+    second = season == "second"
+    rid, label, iso = regions.resolve(region)
+    clim = xr.concat([_monthly("pr", y) for y in range(base[0], base[1] + 1)], "y").mean("y")
+    m, sy, sx = _box(regions.region_weights(iso, clim), clim)
+    clim, inside = clim.isel(latitude=sy, longitude=sx), m[sy, sx]
+    zone = np.where(inside, rainy_season.zones(clim), -1)
+    rain, share, n = rainy_season.season_rain(clim, zone, second)
+    ok = rainy_season.usable(rain, share, n, second) & inside
+    if not ok.any():
+        raise ValueError(f"{label} has no {season} rainy season in this calendar." + (" Use season='main'." if second else ""))
+    at = np.nonzero(ok.ravel())[0]
+
+    def load(y):
+        with open_data(year_file("pr", y), True) as f:
+            return f.isel(latitude=sy, longitude=sx).values.reshape(f.sizes["time"], -1)[:, at]
+    z = onset.every_year(load, zone.ravel()[at], start_year, end_year, second, progress)
+    years = np.arange(start_year, end_year + 1)
+    b, a = (years >= base[0]) & (years <= base[1]), years > base[1]
+    dims, shape = ("latitude", "longitude"), ok.shape
+    ds = xr.Dataset(coords={k: clim[k] for k in dims})
+
+    def put(name, v, **attrs):
+        g = np.full(ok.size, np.nan, "float32")
+        g[at] = v
+        ds[name] = (dims, g.reshape(shape), attrs)
+    now, vs, whole = f"{base[1] + 1}-{end_year}", f"{base[1] + 1}-{end_year}_vs_{base[0]}-{base[1]}", f"{start_year}-{end_year}"
+    known = np.isfinite(z["no_onset"])              # seasons with data
+    seasons = lambda q: known[q].sum(0)
+
+    def average(x, q):
+        """Mean over the seasons with a value, if these are at least two thirds."""
+        c = np.isfinite(x[q]).sum(0)
+        with np.errstate(all="ignore"):
+            return np.where((c >= 2 / 3 * seasons(q)) & (c > 0), np.where(np.isfinite(x[q]), x[q], 0).sum(0) / np.maximum(c, 1), np.nan)
+    p_limits = {}
+    for k in ("onset", "cessation", "length"):
+        unit = "days" if k == "length" else "day of the year"
+        put(f"{k}_reference", average(z[k], b), units=unit, period=f"{base[0]}-{base[1]}")
+        put(k, average(z[k], a), units=unit, period=now)
+        put(f"{k}_change", ds[k].values.ravel()[at] - ds[f"{k}_reference"].values.ravel()[at], units="days", period=vs)
+        full = np.nonzero(known.any(1))[0]
+        t = variability.trend(xr.DataArray(z[k][full], dims=("year", "cell"), coords={"year": years[full]}), "hamed_rao")
+        put(f"{k}_slope_per_decade", t.slope_per_decade.values, units="days/decade", period=f"{years[full[0]]}-{years[full[-1]]}")
+        tested = np.isfinite(t.p_value.values)
+        sig, p_limits[k] = variability.fdr(t.p_value.values, tested)
+        put(f"{k}_p", t.p_value.values)
+        g = np.full(ok.size, -1, "int8")
+        g[at] = np.where(tested, sig, -1)
+        ds[f"{k}_significant"] = (dims, g.reshape(shape), {"p_limit": p_limits[k], "flag_values": "-1 not tested, 0 no, 1 yes"})
+    for k in ("false_onset", "no_onset"):
+        before, after = (100 * np.nansum(z[k][q], 0) / np.maximum(np.isfinite(z[k][q]).sum(0), 1) for q in (b, a))
+        enough = np.isfinite(z[k][a]).sum(0) >= 5
+        put(k, np.where(enough, after, np.nan), units="% of seasons", period=now)
+        put(f"{k}_change", np.where(enough, after - before, np.nan), units="percentage points", period=vs)
+    ds = with_reasons(ds, inside & clim.notnull().all("month").values, NO_RAINS=~ok, OTHER=~np.isfinite(ds["length"].values))
+    ds.attrs = {"region": label, "variable": "season_onset", "season": season, "baseline": f"{base[0]}-{base[1]}", "years": whole}
+    info = provenance(["pr"], start_year, end_year, analysis="onset and cessation", season=season, region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR, rules=ONSET, **onset.SETTINGS)
+    ds.attrs |= info
+    folder = OUTPUTS / "rainy_season" / rid
+    path = save(ds, folder / f"onset_{season}_{start_year}_{end_year}.nc")
+    grid_ = {}
+    for k, v in z.items():
+        g = np.full((len(years), ok.size), np.nan, "float32")
+        g[:, at] = v
+        grid_[k] = (("year", *dims), g.reshape(len(years), *shape))
+    yearly_path = save(xr.Dataset(grid_, coords={"year": years, **{k: clim[k] for k in dims}}).assign_attrs(region=label, season=season, days="onset and cessation are days after 1 January of the year of the last fixed month", **info), folder / f"onset_{season}_{start_year}_{end_year}_yearly.nc")
+    w, rows = regions.region_weights(iso, clim).reshape(shape), {}
+    for i, zone_ in enumerate(rainy_season.ZONES):
+        q = ok & (zone == i)
+        if not q.any():
+            continue
+
+        def mean(k):
+            v = ds[k].values
+            g = q & np.isfinite(v)
+            if (part := k.split("_")[0]) in ("onset", "cessation", "length"):       # the same cells for both periods, so that the change is their difference
+                g &= np.isfinite(ds[f"{part}_change"].values)
+            return float((v[g] * w[g]).sum() / w[g].sum()) if w[g].sum() > 0.5 * w[q].sum() else np.nan
+        date_ = lambda k: onset.day_name(mean(k)) if np.isfinite(mean(k)) else None
+        shares = lambda k: {s: r(100 * w[q & (ds[f"{k}_significant"].values == 1) & (g * ds[f"{k}_slope_per_decade"].values > 0)].sum() / max(w[q & (ds[f"{k}_significant"].values >= 0)].sum(), 1e-9), 1) for s, g in (("later" if k != "length" else "longer", 1), ("earlier" if k != "length" else "shorter", -1))}
+        rows[zone_[0]] = {"fixed_months": rainy_season.months_name(zone_[1 + second]), f"onset_{base[0]}-{base[1]}": date_("onset_reference"), f"onset_{now}": date_("onset"), f"cessation_{base[0]}-{base[1]}": date_("cessation_reference"), f"cessation_{now}": date_("cessation"),
+                          f"length_days_{now}": r(mean("length"), 0), "onset_change_days": r(mean("onset_change"), 1), "cessation_change_days": r(mean("cessation_change"), 1), "length_change_days": r(mean("length_change"), 1),
+                          "false_onset_pct_of_seasons": r(mean("false_onset"), 1), "no_onset_pct_of_seasons": r(mean("no_onset"), 1),
+                          "area_significant_pct_of_tested": {k: shares(k) for k in ("onset", "cessation", "length")}, "area_with_length_pct_of_zone": r(100 * w[q & np.isfinite(ds["length"].values)].sum() / w[q].sum(), 1)}
+    return {"region": label, "season": season, "zones": rows, "area_included_pct_of_region": coverage(w, ok, iso), "grid_file": path, "yearly_file": yearly_path, "provenance": _origin(path), "map_variables": [k for k in ds.data_vars if k not in NOT_MAPPED],
+            "note": f"Onset: first wet day from which 3 days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row follow within {onset.LOOK} days, searched from one month before the fixed season. Cessation: a soil store of at most {onset.STORE:.0f} mm that loses {onset.LOSS:.0f} mm a day is empty, from the first day of the last fixed month on. "
+                    "A mean needs a date in two thirds of the seasons; trends need one in all seasons, so they cover less area. Where two rainy seasons run into each other the store does not empty and there is no cessation.",
+            "caution": "The thresholds are the same everywhere and are not those of a crop or of a national service. Daily CHIRPS amounts are 5-day totals split with ERA5 timing, so dates are uncertain by several days."}

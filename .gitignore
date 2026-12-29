@@ -8,6 +8,8 @@ outputs/
 # climate data: every user downloads it
 data/raw/
 data/africa/
+data/areas/
+data/exposure/
 data/*.nc
 
 # UN boundaries: python -m climate.boundaries (the UN terms do not let users pass them on)

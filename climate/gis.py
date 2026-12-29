@@ -1,0 +1,141 @@
+"""Results for GIS and web maps: Cloud Optimized GeoTIFF, XYZ map tiles and a STAC item. No borders are drawn into these files."""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import xarray as xr
+
+from . import __version__, names as naming
+from .config import NOT_MAPPED, OUTPUTS, RES, replace
+
+NODATA = -9999.0
+MAX_ZOOM = 6            # a cell of 0.25 degree is about 11 pixels wide there; more zoom shows nothing new
+
+
+def cog(da: xr.DataArray, path: Path, tags: dict) -> Path:
+    """One variable as Cloud Optimized GeoTIFF in WGS 84. A yearly variable gets one band for each year. Values are not resampled in the full resolution."""
+    import rasterio
+    from rasterio.io import MemoryFile
+    from rasterio.shutil import copy
+    from rasterio.transform import from_origin
+    x = da.transpose(..., "latitude", "longitude").sortby("latitude", ascending=False).sortby("longitude")
+    v = x.values.reshape(-1, *x.shape[-2:]).astype("float32")
+    bands = [str(y) for y in x.time.dt.year.values] if "time" in x.dims else [str(da.name)]
+    place = from_origin(float(x.longitude[0]) - RES / 2, float(x.latitude[0]) + RES / 2, RES, RES)
+    with MemoryFile() as m:
+        with m.open(driver="GTiff", height=v.shape[1], width=v.shape[2], count=len(v), dtype="float32", crs="EPSG:4326", transform=place, nodata=NODATA) as f:
+            f.write(np.where(np.isfinite(v), v, NODATA))
+            f.update_tags(**{k: str(t) for k, t in tags.items()})
+            for i, b in enumerate(bands, 1):
+                f.set_band_description(i, b)
+        tmp = path.with_suffix(f".{os.getpid()}.tif")
+        with m.open() as f, rasterio.Env():
+            copy(f, tmp, driver="COG", compress="DEFLATE", predictor="FLOATING_POINT", overview_resampling="average")
+    replace(tmp, path)
+    return path
+
+
+def tiles(v, lat, lon, breaks, colors, folder: Path, zooms=range(0, MAX_ZOOM + 1)) -> int:
+    """Transparent PNG tiles of 256 pixels in Web Mercator (XYZ order), each pixel with the class colour of the cell it lies in."""
+    from PIL import Image
+    rgb = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] + [255] for c in colors] + [[0, 0, 0, 0]], "uint8")
+    cls = np.where(np.isfinite(v), np.digitize(np.where(np.isfinite(v), v, 0), breaks), len(colors))
+    ok = np.argwhere(np.isfinite(v))
+    h = RES / 2
+    s, w = lat[ok[:, 0].min()] - h, lon[ok[:, 1].min()] - h
+    n, e = lat[ok[:, 0].max()] + h, lon[ok[:, 1].max()] + h
+    made = 0
+    for z in zooms:
+        k = 2 ** z
+        tx = lambda q: int(np.clip((q + 180) / 360 * k, 0, k - 1))
+        ty = lambda q: int(np.clip((1 - np.arcsinh(np.tan(np.radians(q))) / np.pi) / 2 * k, 0, k - 1))
+        for i in range(tx(w), tx(e) + 1):
+            x = (i + (np.arange(256) + 0.5) / 256) / k * 360 - 180
+            a = np.floor((x - lon[0] + h) / RES).astype(int)
+            for j in range(ty(n), ty(s) + 1):
+                y = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (j + (np.arange(256) + 0.5) / 256) / k))))
+                b = np.floor((y - lat[0] + h) / RES).astype(int)
+                inside = ((b >= 0) & (b < len(lat)))[:, None] & ((a >= 0) & (a < len(lon)))[None]
+                c = np.where(inside, cls[np.clip(b, 0, len(lat) - 1)][:, np.clip(a, 0, len(lon) - 1)], len(colors))
+                if (c == len(colors)).all():
+                    continue
+                f = folder / str(z) / str(i) / f"{j}.png"
+                f.parent.mkdir(parents=True, exist_ok=True)
+                Image.fromarray(rgb[c]).save(f, optimize=True)
+                made += 1
+    return made
+
+
+def stac_item(name: str, da, ds, assets: dict, title: str) -> dict:
+    """STAC 1.0.0 item with the projection extension."""
+    import hashlib
+    h = RES / 2
+    w, s, e, n = (float(q) for q in (da.longitude.min() - h, da.latitude.min() - h, da.longitude.max() + h, da.latitude.max() + h))
+    a = {**ds.attrs, **da.attrs}
+    years = (f"{int(da.time.dt.year[0])}", f"{int(da.time.dt.year[-1])}") if "time" in da.dims else tuple(str(a.get("period") or a.get("input_years", "")).split("-"))
+    when = {"start_datetime": f"{years[0]}-01-01T00:00:00Z", "end_datetime": f"{years[-1]}-12-31T23:59:59Z"} if len(years[0]) == 4 else {}
+    return {"type": "Feature", "stac_version": "1.0.0", "stac_extensions": ["https://stac-extensions.github.io/projection/v1.1.0/schema.json"], "id": name, "bbox": [w, s, e, n],
+            "geometry": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]},
+            "properties": {"title": title, "datetime": None, **when, "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "proj:epsg": 4326, "gsd": 27750, "climate:variable": str(da.name), "climate:units": a.get("units", ""),
+                           "climate:period": a.get("period", "-".join(years)), "climate:source": a.get("source", ""), "climate:settings": json.loads(a.get("settings", "{}")), "climate:signature": a.get("signature", ""), "climate:tool": f"Africa climate tools {__version__}"},
+            "links": [{"rel": "self", "href": f"./{name}.json", "type": "application/geo+json"}],
+            "assets": {k: {"href": f"./{p.name}", "type": t, "roles": r, **({"checksum:sha256": hashlib.sha256(p.read_bytes()).hexdigest()} if p.is_file() else {})} for k, (p, t, r) in assets.items()}}
+
+
+def export(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats=("cog", "stac"), work: str | None = None) -> dict:
+    """Writes one variable of a result file for GIS. With years, the mean over them; a yearly file without years gives one band per year."""
+    from . import maps, mapstyle as st
+    if not formats or set(formats) - {"cog", "tiles", "stac"}:
+        raise ValueError("formats must name some of: cog, tiles, stac.")
+    p, ds = maps.open_result(path)
+    names = [v for v in ds.data_vars if ds[v].dims[-2:] == ("latitude", "longitude")]
+    variable = variable or next(v for v in names if v not in NOT_MAPPED)
+    if variable not in names:
+        raise ValueError(f"{variable!r} is not in this file. Use one of {names}.")
+    da, years = ds[variable], None
+    if "time" in da.dims:
+        attrs, t = da.attrs, da.time.dt.year.values
+        years = max(start_year or int(t[0]), int(t[0])), min(end_year or int(t[-1]), int(t[-1]))
+        if years[0] > years[1]:
+            raise ValueError("No data in these years.")
+        da = da.sel(time=slice(str(years[0]), str(years[1])))
+        mean = da.mean("time").assign_attrs({**attrs, "period": "-".join(map(str, dict.fromkeys(years)))})
+        if start_year or end_year:
+            da = mean
+    elif start_year or end_year:
+        raise ValueError("This file holds results for fixed periods, so years can not be chosen here.")
+    else:
+        mean = da
+    if da.ndim > 3 or ("time" not in da.dims and da.ndim != 2):
+        raise ValueError(f"{variable} has the dimensions {da.dims}, which can not be exported.")
+    region = maps.region_of(ds, da, p)
+    folder = OUTPUTS / "maps" / naming.work_folder(work, region) / "gis"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = naming.map_name(p.stem, ds.attrs, region, variable, years, da.attrs.get("period"))
+    if "time" in da.dims:
+        name = name.replace("_mean_", "_yearly_")
+    title = str(da.attrs.get("long_name") or variable)
+    tags = {"title": title, "units": da.attrs.get("units", ""), "region": region, **{k: ds.attrs[k] for k in ("source", "input_years", "signature", "tool") if k in ds.attrs}}
+    out, assets = {"folder": str(folder)}, {}
+    if "cog" in formats or "stac" in formats:
+        f = cog(da, folder / f"{name}.tif", tags)
+        out["cog"] = str(f)
+        assets["data"] = (f, "image/tiff; application=geotiff; profile=cloud-optimized", ["data"])
+    if "tiles" in formats:
+        if variable in NOT_MAPPED:
+            raise ValueError(f"{variable} has no map style, so tiles can not be made. Use cog.")
+        s = st.describe(ds, mean, variable, years)
+        out["tile_count"] = tiles(mean.values, mean.latitude.values, mean.longitude.values, s.breaks, s.colors, folder / f"{name}_tiles")
+        legend = folder / f"{name}_legend.json"
+        legend.write_text(json.dumps({"title": s.title, "subtitle": s.subtitle, "key": s.key, "limits": s.breaks, "colors": s.colors, "labels": s.labels, "zoom": [0, MAX_ZOOM], "tiles": f"./{name}_tiles/{{z}}/{{x}}/{{y}}.png", "scheme": "xyz"}, ensure_ascii=False, indent=1), encoding="utf-8")
+        out |= {"tiles": str(folder / f"{name}_tiles" / "{z}" / "{x}" / "{y}.png"), "legend": str(legend)}
+        assets["legend"] = (legend, "application/json", ["metadata"])
+    if "stac" in formats:
+        f = folder / f"{name}.json"
+        f.write_text(json.dumps(stac_item(name, da if 'time' in da.dims else mean, ds, assets, title), ensure_ascii=False, indent=1), encoding="utf-8")
+        out["stac"] = str(f)
+    return out | {"variable": variable, "units": da.attrs.get("units"), "note": "Coordinates are WGS 84 (EPSG:4326), one pixel for one 0.25 degree cell; no-data is -9999. The files hold no borders; add them from UN Geospatial data and keep the disclaimer when you publish a map."}

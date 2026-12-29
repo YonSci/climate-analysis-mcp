@@ -1,5 +1,7 @@
-"""Drought frequency, severity and duration from monthly SPI over 1 to 48 months."""
+"""Drought frequency, severity and duration from monthly SPI, SPEI or soil moisture (SSMI) over 1 to 48 months."""
 from __future__ import annotations
+
+import re
 
 import numpy as np
 import pandas as pd
@@ -14,9 +16,17 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 
 
 def scale_of(name) -> int | None:
-    """Number of months of an SPI variable: 3 for 'SPI3'; None for anything else."""
-    t = str(name)
-    return int(t[3:]) if t.startswith("SPI") and t[3:].isdigit() else None
+    """Number of months of a drought index: 3 for 'SPI3', 'SPEI3' or 'SSMI3'; None for anything else."""
+    m = re.fullmatch(r"(?:SPI|SPEI|SSMI)(\d+)", str(name))
+    return int(m[1]) if m else None
+
+
+FAMILY = {"SPI": "rainfall", "SPEI": "rainfall minus potential evapotranspiration", "SSMI": "soil moisture (0-1 m)"}
+
+
+def label(name) -> str:
+    """'SPEI-3' for 'SPEI3'."""
+    return re.sub(r"(?<=I)(?=\d)", "-", str(name))
 
 
 def window(n: int, month: int) -> str:
@@ -44,6 +54,7 @@ NAMES = {
     "longest_event_mean": ("Mean SPI-12 during the longest drought event", "1"),
     "longest_event_minimum": ("Lowest SPI-12 during the longest drought event", "1"),
     "max_severity": ("Severity of the worst SPI-12 drought event", "sum of SPI-12 below zero"),
+    "recovery": ("Mean time from the lowest SPI-12 of a drought event to its end", "months"),
     "ongoing": ("In a drought event at the end of the period", "1 = yes"),
     "longest_drought": ("Longest run of months with SPI-12 of -1 or lower", "months"),
     "mean": ("Mean monthly SPI-12", "1"),
@@ -99,6 +110,29 @@ def monthly_spi(total: xr.DataArray, n: int = 12, cal=BASELINE) -> xr.DataArray:
     return xr.DataArray(out, dims=total.dims, coords=total.coords, name=f"SPI{n}", attrs={"units": "1"})
 
 
+def monthly_index(total: xr.DataArray, n: int, family: str, cal=BASELINE, block: int = 4000) -> xr.DataArray:
+    """SPEI or SSMI over n months: a log-logistic distribution for each calendar month, fitted to the baseline by L-moments as for SPEI-12 (values within -3 to 3).
+    A sum of soil moisture over n months ranks as its mean does."""
+    from .indices import log_logistic_index
+    if n not in SCALES or family not in ("SPEI", "SSMI"):
+        raise ValueError(f"Use SPEI or SSMI and {', '.join(map(str, SCALES))} months.")
+    t, total = pd.DatetimeIndex(total.time.values), total.transpose("time", ...)
+    v = total.values.reshape(len(t), -1)
+    out, land = np.full(v.shape, np.nan, "float32"), np.nonzero(np.isfinite(v).all(0))[0]
+    base = np.asarray((t >= cal[0]) & (t <= cal[1]))
+    for a in range(0, len(land), block):
+        c = land[a:a + block]
+        s = np.concatenate([np.zeros((1, len(c))), np.cumsum(v[:, c], 0, dtype="float64")])
+        x = np.full((len(t), len(c)), np.nan)
+        x[n - 1:] = s[n:] - s[:-n]
+        z = np.full(x.shape, np.nan)
+        for m in range(1, 13):
+            i = np.nonzero(np.asarray(t.month == m) & np.isfinite(x[:, 0]))[0]
+            z[i] = log_logistic_index(x[i], x[i[base[i]]])
+        out[:, c] = z
+    return xr.DataArray(out.reshape(total.shape), dims=total.dims, coords=total.coords, name=f"{family}{n}", attrs={"units": "1"})
+
+
 def monthly_spi12(total: xr.DataArray, cal=BASELINE) -> xr.DataArray:
     return monthly_spi(total, 12, cal)
 
@@ -114,6 +148,7 @@ def events(v, first: int, stamp) -> dict:
     total[:] = 0
     run, depth, begin = np.zeros(shape, "int32"), np.zeros(shape), np.zeros(shape, "int64")      # the spell going on
     worst, hit = np.zeros(shape), np.zeros(shape, bool)
+    since, back, ended = np.zeros(shape, "int32"), np.zeros(shape), np.zeros(shape)               # months since the lowest value; their sum over the ended events
 
     def close(done, last):
         """Book the events that ended in month index `last`."""
@@ -127,16 +162,20 @@ def events(v, first: int, stamp) -> dict:
 
     for i, x in enumerate(v):
         below = x < 0
+        over = ~below & (run > 0) & hit & np.isfinite(x)           # recovered, not only cut off by a dry season
+        back[over] += since[over] + 1
+        ended[over] += 1
         close(~below & (run > 0), i - 1)
         begin = np.where(below & (run == 0), stamp[i], begin)
         run = np.where(below, run + 1, 0)
         depth = np.where(below, depth - np.where(below, x, 0), 0)
+        since = np.where(below & (np.where(below, x, 0) >= worst), since + 1, 0)
         worst = np.where(below, np.minimum(worst, np.where(below, x, 0)), 0)
         hit = below & (hit | ((x <= -1) & (i >= first)))
     ongoing = hit.copy()
     close(run > 0, len(v) - 1)
     return {"events": n, "longest_event": length, "longest_event_start": start, "longest_event_end": end, "longest_event_mean": mean,
-            "longest_event_minimum": low, "max_severity": severity, "ongoing": ongoing.astype("float32"), "event_months": total}
+            "longest_event_minimum": low, "max_severity": severity, "ongoing": ongoing.astype("float32"), "event_months": total, "recovery": np.where(ended > 0, back / np.maximum(ended, 1), np.nan)}
 
 
 def extent(spi: xr.DataArray, w) -> pd.DataFrame:
@@ -182,7 +221,7 @@ def check(s, out, event_months, land):
         raise RuntimeError(f"The drought results contradict each other: {'; '.join(bad)}.")
 
 
-def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE, n: int = 12) -> xr.Dataset:
+def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE, n: int = 12, family: str = "SPI") -> xr.Dataset:
     s = spi.sel(time=slice(str(start), str(end)))
     b = spi.sel(time=slice(*cal))
     v = s.values
@@ -201,8 +240,8 @@ def summary(spi: xr.DataArray, start: int, end: int, cal=BASELINE, n: int = 12) 
     check(s, out, e["event_months"], land)
     ds = xr.Dataset({k: out[k].where(land).astype("float64" if k in DATES else "float32") for k in NAMES})
     for k, (name, units) in NAMES.items():
-        ds[k].attrs = {"long_name": name.replace("SPI-12", f"SPI-{n}"), "units": units.replace("SPI-12", f"SPI-{n}")}
-    if n < 12:
+        ds[k].attrs = {"long_name": name.replace("SPI-12", f"{family}-{n}"), "units": units.replace("SPI-12", f"{family}-{n}")}
+    if n < 12 and family == "SPI":
         got = s.notnull().groupby("time.month").all().sum("month").where(land).astype("float32")
         ds["months_used"] = got.assign_attrs(long_name="Calendar months with a value; the others are a dry season", units="months of the year")
     return ds

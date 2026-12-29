@@ -10,10 +10,11 @@ import pandas as pd
 import xarray as xr
 
 from . import regions
-from .config import DATA, MONTHLY, RES, TMIN_ABOVE_PCT, UNITS, current_file, grid, times, year_file
+from .config import DATA, MONTHLY, RES, TMIN_ABOVE_PCT, UNITS, current_file, grid, times, year_file, replace
 
-VERSION = {"pr": 1, "tasmax": 1, "tasmin": 2, "tas": 1}     # raise a number when a check changes: files are then read again
-RANGES = {"pr": (0, 2000), "tasmax": (-25, 60), "tasmin": (-35, 50), "tas": (-20, 48)}
+VERSION = {"pr": 1, "tasmax": 1, "tasmin": 2, "tas": 1, "tdew": 1, "swvl": 2, "vp": 1}     # raise a number when a check changes: files are then read again
+# ERA5 files are packed, so completely dry soil can come out as -0.00001; it is read as zero
+RANGES = {"pr": (0, 2000), "tasmax": (-25, 60), "tasmin": (-35, 50), "tas": (-20, 48), "tdew": (-45, 35), "swvl": (-0.001, 0.8), "vp": (0, 60)}
 
 
 def stamp(path) -> list:
@@ -45,7 +46,7 @@ def checksums(names, years) -> dict[str, str]:
         tmp = store.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(known), encoding="utf-8")
         try:
-            os.replace(tmp, store)
+            replace(tmp, store)
         except PermissionError:                     # in use by another process: they are calculated again next time
             tmp.unlink(missing_ok=True)
     return {k: known[k]["sha256"] for k in files}
@@ -133,7 +134,7 @@ def records(name: str, years, progress=None) -> dict[int, dict]:
             pass
         tmp = store.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps({**known, **new}), encoding="utf-8")
-        os.replace(tmp, store)
+        replace(tmp, store)
     return out
 
 
