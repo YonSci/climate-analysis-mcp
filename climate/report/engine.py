@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .. import __version__, captions, names
 from ..config import OUTPUTS, replace
-from . import check, clearance, figures, render, stats
+from . import check, clearance, facts, figures, interpret as interpret_, render, stats
 from .evidence import ADDED, Builder
 from .request import ReportRequest, resolve
 from .story import Story
@@ -252,6 +252,82 @@ def generate(request: ReportRequest | dict, progress=None, root: Path | None = N
         shutil.rmtree(work, ignore_errors=True)
         raise
     return answer(final)
+
+
+AFTER = ("Implications for decisions", "Sectoral implications", "Evidence-based recommendations", "Conclusions", "References")     # the section by the language model stands before the first of these
+
+
+def _with_synthesis(r: dict, paragraphs: list[dict], model: str) -> dict:
+    """A copy of the record with one more section. The sections after it move on by one number; nothing else is changed."""
+    r = json.loads(json.dumps(r))
+    title = lambda b: b["text"].split(" ", 1)[1] if b["type"] == "heading" and b["level"] == 1 and b["text"][0].isdigit() else None
+    at = next(k for k, b in enumerate(r["blocks"]) if title(b) in AFTER)
+    n = int(r["blocks"][at]["text"].split(".")[0])
+    for b in r["blocks"][at:]:
+        if b["type"] == "heading" and b["text"][0].isdigit():
+            b["text"] = re.sub(r"^\d+", lambda m: str(int(m[0]) + 1), b["text"])
+    r["blocks"][at:at] = [{"type": "heading", "level": 1, "text": f"{n}. {interpret_.TITLE}", "id": "synthesis"}, {"type": "ai_note", "text": interpret_.NOTE.format(model=model)}, *paragraphs]
+    r["contents"] = [{"id": q["id"], "level": q["level"], "text": q["text"]} for q in r["blocks"] if q["type"] == "heading"]
+    r["facts"].append(["AI-assisted section", f"Section {n}, “{interpret_.TITLE}”, was written by a language model ({model}). All other text was written by fixed rules."])
+    return r
+
+
+def interpret(report_id: str, paragraphs: list[list[str]], model: str | None = None, progress=None, root: Path | None = None) -> dict:
+    """Makes a new report from a saved one: the same content and one section written by the assistant. The saved report is only read.
+    Sentences that break a rule are returned with the reason, and then nothing is written."""
+    note, parent = progress or (lambda text: None), Path(root or FOLDER) / report_id if root else folder_of(report_id)
+    load = lambda n: json.loads((parent / "audit" / n).read_text(encoding="utf-8"))
+    s, model, manifest, old = facts.Saved(parent), interpret_.model_name(model), load("manifest.json"), load("validation.json")
+    if "parent" in manifest:
+        raise ValueError(f"This report already has an AI-assisted section. Use the report it was made from: {manifest['parent']['report_id']}.")
+    problems = interpret_.validate(paragraphs, s, facts.register(s))
+    if problems:
+        return {"state": "rejected", "problems": problems, "note": "Nothing was written. Correct these sentences and send all paragraphs again."}
+    changed = [n for n, x in manifest["files"].items() if not (parent / n).is_file() or sha(parent / n) != x["sha256"]]
+    if changed:
+        raise ValueError(f"The files of this report were changed after it was made: {', '.join(changed[:3])}. Make the report again first.")
+    home = parent.parent.parent if parent.parent.name == "approved" else parent.parent
+    rid, work, final = _reserve(home, f"{parent.name}_interpreted")
+    try:
+        (work / "audit").mkdir()
+        shutil.copytree(parent / figures.FOLDER, work / figures.FOLDER)
+        shutil.copy2(parent / "statistics.csv", work / "statistics.csv")
+        shutil.copy2(parent / "audit" / "request.json", work / "audit" / "request.json")
+        claims, blocks = s.audit, []
+        s.writer.claims, s.writer.cited = claims["claims"], list(claims["cited"])
+        for p in paragraphs:
+            said = [s.writer.say(interpret_.grammar(t.strip(), s), interpret_.KIND) for t in p]
+            blocks.append({"type": "p", "claims": [q["claim"] for q in said], "text": " ".join(q["text"] for q in said)})
+        r = _with_synthesis(load("report.json"), blocks, model)
+        text = check.evidence(r, claims, check.read_statistics(work / "statistics.csv"))
+        if bad := [c["observed"] for c in text if c["status"] == "failed"]:
+            raise RuntimeError(f"The report with the new section did not pass the checks of its text, so it was not kept: {bad[0][:300]}")
+        formats, state, early = list(_edition_files(parent)), old["state"] if old["state"] == "draft_partial" else "ready_for_review", []
+        for turn in range(2):
+            r |= {"status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1]}
+            files, seen = _editions(r, work, formats, note, rid)
+            bad = [c for c in seen if c["status"] == "failed" and c["severity"] == "critical"]
+            if not bad or state == "draft_partial":
+                break
+            state, early = "draft_partial", bad
+        again = {c["rule"] for c in seen if c["status"] == "failed"}
+        checks = [c for c in old["checks"] if c["group"] == "scientific_inputs"] + text + seen + [{**c, "rule": c["rule"] + " (first attempt)"} for c in early if c["rule"] not in again]
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _dump(work / "audit" / "report.json", r)
+        _dump(work / "audit" / "evidence.json", claims)
+        _dump(work / "audit" / "interpretation.json", {"submitted": paragraphs, "model": model, "date": now, "validator_version": interpret_.VERSION, "rules_version": facts.WORDS["version"], "register": facts.register(s),
+              "sentences": [{"claim": c["id"], "results": c["used"]} for c in claims["claims"] if c["kind"] == interpret_.KIND]})
+        _dump(work / "audit" / "validation.json", {**old, "report_id": rid, "state": state, "summary": _summary(checks), "checks": checks, "review": None})
+        keep = {k: v for k, v in manifest.items() if k not in ("files", "report_id", "command", "created", "tool_version", "report_code")}
+        _dump(work / "audit" / "manifest.json", {"report_id": rid, "parent": {"report_id": parent.name, "manifest_sha256": sha(parent / "audit" / "manifest.json"), "created": manifest["created"], "tool_version": manifest["tool_version"], "report_code": manifest["report_code"]}, **keep,
+              "created": now, "tool_version": __version__, "report_code": _code_version(), "files": {f.relative_to(work).as_posix(): {"sha256": sha(f), "bytes": f.stat().st_size} for f in sorted(work.rglob("*")) if f.is_file()}})
+        _bundle(work, rid)
+        replace(work, final)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return answer(final) | {"parent": parent.name, "section": next(b["text"] for b in r["blocks"] if b.get("id") == "synthesis"),
+                            "note": "Tell the user that this section was written by an assistant and that no person has reviewed it. The report it was made from is unchanged."}
 
 
 def _bundle(folder: Path, rid: str):

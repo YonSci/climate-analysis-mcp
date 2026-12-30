@@ -26,6 +26,7 @@
 {% for b in r.blocks %}
 {% if b.type == 'heading' %}<h{{ b.level + 1 }} id="{{ b.id }}"{% if b.level == 1 %} class="top"{% endif %}>{{ b.text }}</h{{ b.level + 1 }}>
 {% elif b.type == 'p' %}<p>{{ link(b.text) }}</p>
+{% elif b.type == 'ai_note' %}<p class="ai-note">{{ b.text }}</p>
 {% elif b.type == 'quote' %}<p class="question">{{ b.text }}</p>
 {% elif b.type == 'list' %}<{{ 'ol' if b.ordered else 'ul' }} class="points">{% for i in b['items'] %}<li>{{ link(i.text) }}</li>{% endfor %}</{{ 'ol' if b.ordered else 'ul' }}>
 {% elif b.type == 'box' %}<aside class="box {{ b.kind }}"><h3 class="plain">{{ b.title }}</h3><ul>{% for i in b['items'] %}<li>{{ link(i.text) }}</li>{% endfor %}</ul></aside>

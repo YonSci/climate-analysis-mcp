@@ -1,15 +1,15 @@
 """The optional section "Synthesis (AI-assisted)". The short list of facts that a saved report gives to the assistant, and the checks of
 the sentences that come back."""
-import csv, json, shutil, sys
+import csv, json, re, shutil, sys
 from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
-from climate.report import engine, facts, interpret, stats
+from climate.report import check, engine, facts, interpret, stats
 from climate.report.evidence import NAME, SHORT, Result
 from climate.report.story import Writer
-from test_report import build_data, make
+from test_report import build_data, has_browser, make
 
 ASK = dict(region="Lesotho", indicators=["rainfall", "rainfall_cv", "CDD", "Rx5day", "SPI12"], formats=["html"])
 
@@ -122,6 +122,7 @@ def small():
         add(f"{a}.ref", slope and 700., "mean", period="1981–2010"); add(f"{a}.change", slope and slope * 2, "change", signed=True, period="2011–2025 minus 1981–2010")
     add("SPI12.annual.west.trend", .2, "trend", "1", True)
     s.audit = {"settings": {"base": "1981–2010", "new": "2011–2025", "trend": "1981–2025", "check": "1985–2025", "tests": 61}, "claims": [{"id": "C007", "kind": "limitation", "text": "One rainfall product.", "used": []}, {"id": "C001", "kind": "observation", "text": "x", "used": []}]}
+    s.report = {"blocks": [{"type": "heading", "text": "9. Limitations"}, {"type": "p", "claims": ["C007"]}]}
     s.study, s.state, s.writer = {"audience": "technical"}, "ready_for_review", Writer(s, s.audit["settings"])
     return s
 
@@ -152,7 +153,7 @@ RULES = [  # rule, accepted, rejected
     ("no advice", OK, f"Planners should use the trend of {{{W}}} for the west."),
     ("wording of associations", f"The increase of {{{W}}} occurs alongside the change of {{rainfall.annual.west.change}}.", f"The increase of {{{W}}} is correlated with the change of {{rainfall.annual.west.change}}."),
     ("names of indicators", OK, f"Annual precipitation in the west increased by {{{W}:abs}}."),
-    ("language", OK, f"La pluie annuelle dans cette grande région augmente, {{{W}}}."),
+    ("language", "One data set stands behind these values {C007}.", f"La pluie annuelle dans cette grande région augmente, {{{W}}}."),
     ("form of a gap", OK, f"The trend in the west {{{W}:rose|fell|did not change}} in the record."),
     ("form of a gap", f"The west has a clear trend ({{{W}_p:p}}).", f"The west has a clear trend ({{{W}_p}})."),
     ("format", OK, f"The west has a trend of {{{W}}}. It is the only one of the regions."),
@@ -202,3 +203,84 @@ def test_validation_writes_nothing(two):
     before = {q: q.stat().st_mtime_ns for q in two[0].parent.rglob("*")}; s = facts.Saved(two[0])
     assert interpret.validate([["The mean of the area is {rainfall.annual.all.ref} in {cfg:base}."], ["It was 5."]], s) and before == {q: q.stat().st_mtime_ns for q in two[0].parent.rglob("*")}
     assert interpret.validate([["The mean of the area is {rainfall.annual.all.ref} in {cfg:base}."]], s) == []
+
+
+# ------------------------------------------------------------------ the derived report
+
+T = "rainfall.annual.all"
+TEXT = [["The mean of annual rainfall in {%s.ref:place} was {%s.ref} in {cfg:base} and {%s.recent} in {cfg:new}." % (T, T, T)],
+        ["The difference between the periods is {%s.change}." % T, "One data set stands behind these values {LIMIT}."]]
+
+
+@pytest.fixture(scope="module")
+def derived(tmp_path_factory):
+    """A complete report in all formats, and the same report with the section."""
+    tmp = tmp_path_factory.mktemp("derived"); build_data(tmp)
+    parent = Path(make(tmp, **(ASK | {"formats": ["pdf", "html", "docx"] if has_browser() else ["html", "docx"]}))["folder"]); files = snapshot(parent)
+    text = [[t.replace("LIMIT", facts.limitations(facts.Saved(parent))[0]["id"]) for t in p] for p in TEXT]
+    return parent, files, text, engine.interpret(parent.name, text, "Test Model 1.0", root=parent.parent)
+
+
+def facts_title(t): return re.sub(r"^\d+(\.\d+)?\.? ", "", t)
+
+
+def snapshot(folder): return {q.relative_to(folder).as_posix(): (q.stat().st_mtime_ns, engine.sha(q)) for q in Path(folder).rglob("*") if q.is_file()}
+
+
+def test_the_parent_is_not_changed(derived):
+    parent, files, _, a = derived; assert snapshot(parent) == files and engine.validate(parent)["passed"]
+    m = json.loads((Path(a["folder"]) / "audit/manifest.json").read_text(encoding="utf-8")); assert m["parent"]["report_id"] == parent.name == a["parent"] and m["parent"]["manifest_sha256"] == files["audit/manifest.json"][1]
+    assert m["report_id"] == a["report_id"] == f"{parent.name}_interpreted" == Path(a["folder"]).name
+
+
+def test_the_derived_report_passes_all_checks(derived):
+    f = Path(derived[3]["folder"]); v = engine.validate(f); assert derived[3]["state"] == v["state"] == "ready_for_review" and v["passed"] and not v["failed_checks"], v
+    assert set(engine._edition_files(f)) == set(engine._edition_files(derived[0])) and (f / f"{f.name}.zip").is_file()
+
+
+def test_every_edition_has_the_section_and_its_label(derived):
+    parent, _, _, a = derived; f = Path(a["folder"]); r, s = json.loads((f / "audit/report.json").read_text(encoding="utf-8")), facts.Saved(parent)
+    note = interpret.NOTE.format(model="Test Model 1.0"); assert "language model (Test Model 1.0)" in dict(map(tuple, r["facts"]))["AI-assisted section"]
+    title = next(b["text"] for b in r["blocks"] if b.get("id") == "synthesis"); value = s.show(f"{T}.ref"); assert title in [c["text"] for c in r["contents"]]
+    for name, path in engine._edition_files(f).items():
+        t = {"html": check.html_text, "docx": check.docx_text}.get(name, lambda p: check.pdf_text(p, r))(path); plain = check._plain(t)
+        for want in (note, title, f"was {value} in 1981–2010", r["facts"][-1][1]): assert check._plain(want) in plain, (name, want)
+    assert 'class="ai-note"' in (f / f"{f.name}.html").read_text(encoding="utf-8") and "ai-note" not in (parent / f"{parent.name}.html").read_text(encoding="utf-8")
+
+
+def test_the_rest_of_the_report_is_the_same(derived):
+    old, new = (json.loads((Path(q) / "audit/report.json").read_text(encoding="utf-8")) for q in (derived[0], derived[3]["folder"]))
+    bare = lambda b: {**b, "text": facts_title(b["text"])} if b["type"] == "heading" else b
+    k = next(i for i, b in enumerate(new["blocks"]) if b.get("id") == "synthesis"); rest = new["blocks"][:k] + new["blocks"][k + 2 + len(TEXT):]
+    assert [bare(b) for b in rest] == [bare(b) for b in old["blocks"]] and new["blocks"][:k] == old["blocks"][:k] and new["facts"][:-1] == old["facts"]
+    n = [int(b["text"].split(".")[0]) for b in new["blocks"] if b["type"] == "heading" and b["level"] == 1 and b["text"][0].isdigit()]; assert n == list(range(1, len(n) + 1))
+    title = lambda i: facts_title(next(b["text"] for b in new["blocks"][i:] if b["type"] == "heading" and b["level"] == 1)); assert title(k + 1) in engine.AFTER
+
+
+def test_the_audit_folder_says_who_wrote_what(derived):
+    _, _, text, a = derived; f = Path(a["folder"]); i, e = (json.loads((f / f"audit/{n}.json").read_text(encoding="utf-8")) for n in ("interpretation", "evidence"))
+    assert i["submitted"] == text and i["model"] == "Test Model 1.0" and i["date"] and i["rules_version"] and i["validator_version"] == interpret.VERSION
+    mine = [c for c in e["claims"] if c["kind"] == interpret.KIND]; assert [c["id"] for c in mine] == [q["claim"] for q in i["sentences"]] and mine[0]["used"] == [f"{T}.ref", f"{T}.recent"]
+    assert mine[2]["text"].endswith(f"(see “{facts.Saved(derived[0]).section[facts.limitations(facts.Saved(derived[0]))[0]['id']]}”).")
+
+
+def test_a_changed_number_in_the_section_is_found(derived, tmp_path):
+    f = tmp_path / Path(derived[3]["folder"]).name; shutil.copytree(derived[3]["folder"], f); p = f / f"{f.name}.html"; old = facts.Saved(derived[0]).show(f"{T}.change")
+    raw = p.read_text(encoding="utf-8"); at = raw.index('id="synthesis"'); p.write_text(raw[:at] + raw[at:].replace(old, "99\u00a0mm", 1), encoding="utf-8")
+    assert any("Same content: html" in x for x in engine.validate(f)["failed_checks"])
+
+
+def test_second_section_rejection_and_wrong_parents(derived, tmp_path_factory):
+    root = tmp_path_factory.mktemp("s"); parent = root / derived[0].name; shutil.copytree(derived[0], parent); text = derived[2]; run = lambda t, m=None, r=parent.name: engine.interpret(r, t, m, root=root)
+    bad = run([[text[0][0], "Rainfall will increase by 5 mm."]]); assert bad["state"] == "rejected" and {q["sentence"] for q in bad["problems"]} == {2} and [q.name for q in root.iterdir()] == [parent.name]
+    with pytest.raises(ValueError, match="name of the model"): run(text, "x{y}")
+    # without a browser and Word this is quick: only the HTML file
+    m = json.loads((parent / "audit/manifest.json").read_text(encoding="utf-8"))
+    for n in [n for n in m["files"] if n.endswith((".pdf", ".docx")) and "/" not in n]: (parent / n).unlink(); del m["files"][n]
+    (parent / "audit/manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    a, b = run(text), run(text); assert [a["report_id"], b["report_id"]] == [f"{parent.name}_interpreted", f"{parent.name}_interpreted_2"] and list(b["files"]) == ["html"]
+    assert "(name not given)" in Path(a["files"]["html"]).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="already has"): run(text, r=a["report_id"])
+    (parent / "statistics.csv").write_bytes((parent / "statistics.csv").read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="were changed"): run(text)
+    assert len(list(root.iterdir())) == 3

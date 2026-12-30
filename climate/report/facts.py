@@ -29,7 +29,8 @@ class Saved:
         self.state = load("validation.json")["state"]
         if self.state == "blocked":
             raise ValueError("This report was blocked and has no results to interpret.")
-        self.audit, self.study = load("evidence.json"), load("report.json")["study"]
+        self.audit, self.report = load("evidence.json"), load("report.json")
+        self.study = self.report["study"]
         if "detected" not in self.audit:
             raise ValueError("This report was made by an older version, without the record of detected trends. Make it again with generate_report.")
         self.results, self.detected, self.ev = check.read_statistics(Path(folder) / "statistics.csv"), self.audit["detected"], self
@@ -42,6 +43,16 @@ class Saved:
     def known(self) -> set[str]:
         return set(every(self))
 
+    @cached_property
+    def section(self) -> dict[str, str]:
+        """The section in which each sentence of the report stands, without its number."""
+        out, now = {}, ""
+        for b in self.report["blocks"]:
+            if b["type"] == "heading":
+                now = b["text"].split(" ", 2 if b["text"].startswith("Annex") else 1)[-1]
+            out |= {c: now for x in (b, *b.get("items", [])) if isinstance(x, dict) for c in x.get("claims", [])}
+        return out
+
     def show(self, id: str, how: str = "") -> str:
         return self.writer.fill("{x" + (":" + how if how else "") + "}", {"x": id})[0]
 
@@ -49,6 +60,11 @@ class Saved:
 def _companion(id: str, results: dict) -> bool:
     """p-values and limits, and the repeated trend from the later start year, which is behind the status 'sensitive'."""
     return ".trend_check" in id or any(id.endswith(c) and id.removesuffix(c) in results for c in COMPANIONS)
+
+
+def register(s: Saved) -> str:
+    """technical or policy, from the audience of the report."""
+    return WORDS["registers"][s.study.get("audience", "technical")]
 
 
 def status(s: Saved, id: str) -> str:
@@ -129,7 +145,7 @@ def view(folder: Path, topics: list[str] | None = None) -> dict:
         allowed = set(ids)
         chosen = sorted((i for i in used if i in allowed), key=lambda i: i.rsplit(".", 1)[1] in LATER)
     places = list(dict.fromkeys(s.results[i].place_name for i in ids))
-    out = {"report_id": Path(folder).name, "state": s.state, "register": WORDS["registers"][s.study.get("audience", "technical")], "rules": WORDS["rules"], "status": WORDS["status"], "linking": WORDS["linking"],
+    out = {"report_id": Path(folder).name, "state": s.state, "register": register(s), "rules": WORDS["rules"], "status": WORDS["status"], "linking": WORDS["linking"],
            "periods": {f"{{cfg:{k}}}": s.audit["settings"][k] for k in PERIODS if k in s.audit["settings"]},
            "topics": {"indicators": list(dict.fromkeys(s.results[i].indicator for i in ids)), "places": places if len(places) <= 15 else places[:8] + [f"and {len(places) - 8} more, by name"],
                       "seasons": [q for q in dict.fromkeys(s.results[i].season for i in ids) if q in SEASON_NAME]},

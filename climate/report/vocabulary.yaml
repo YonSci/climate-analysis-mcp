@@ -62,7 +62,7 @@ other_names:
   tmax: ["daytime temperature*", "daytime heat"]
   tmin: ["night-time temperature*", "nighttime temperature*"]
   SPI12: ["precipitation index"]
-english: ["the", "of", "and", "with", "is", "are", "was", "were", "than", "this", "that", "shows", "from", "by", "which", "both", "has", "have"]
+english: ["the", "of", "and", "with", "is", "are", "was", "were", "than", "this", "that", "these", "those", "shows", "from", "by", "which", "both", "has", "have", "its", "it", "their", "for", "between", "while", "where", "there", "at", "on", "but", "not"]
 
 rules:
   - "Write one to five paragraphs, each a list of single sentences, in English and without markup, with at most 350 words after the numbers are filled in."

@@ -16,7 +16,10 @@ VERSION = "1"                                   # of the checks; the word lists 
 PARAGRAPHS, WORDS_MAX = 5, 350
 FORMS = {None, "abs", "num", "place", "period"}
 GAP = "\u25a1"                                  # stands for a filled gap in the text that is checked
-LIMIT = "(see Limitations)"                     # a limitation is printed as a reference, not repeated
+TITLE = "Synthesis (AI-assisted)"
+NOTE = ("This section was written by a language model ({model}) from the results of this report. Every number was inserted by the program from the stored results and checked. "
+        "The reasoning that connects the results has not been checked by the program; see the review status on the title page.")
+KIND = "ai_synthesis"                           # of the sentences in audit/evidence.json
 W = facts.WORDS
 
 
@@ -43,10 +46,25 @@ def _base(s: facts.Saved, id: str) -> str | None:
     return next((b for b in (id, *(id.removesuffix(c) for c in facts.COMPANIONS if id.endswith(c) and id in s.results)) if b in s.known), None)
 
 
+def grammar(template: str, s: facts.Saved) -> str:
+    """The sentence with result gaps only: a limitation is printed as a reference to the section that states it, not repeated."""
+    limits = {q["id"] for q in facts.limitations(s)}
+    return FIELD.sub(lambda m: f"(see “{s.section.get(m[1]) or 'Limitations'}”)" if m[1] in limits else m[0], template)
+
+
 def fill(template: str, s: facts.Saved) -> str:
     """The sentence as it will be printed."""
-    limits = {q["id"] for q in facts.limitations(s)}
-    return s.writer.fill(FIELD.sub(lambda m: LIMIT if m[1] in limits else m[0], template), {})[0]
+    return s.writer.fill(grammar(template, s), {})[0]
+
+
+def model_name(name: str | None) -> str:
+    """The name of the model as the assistant gives it, as plain text."""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    if not name:
+        return "name not given"
+    if len(name) > 60 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,_:/+()-]*", name):
+        raise ValueError("Give the name of the model in at most 60 letters, digits and simple signs.")
+    return name
 
 
 def _sentence(t: str, s: facts.Saved, register: str, limits: set) -> list[tuple[str, str, str]]:

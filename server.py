@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from climate import analysis, gis, jobs, maps, regions, registry, returns
 from climate.config import DATA
-from climate.report import engine as reports, facts
+from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES, ReportRequest, resolve as resolve_report
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)       # stdout belongs to the MCP protocol
@@ -25,7 +25,7 @@ Scale = Literal["auto", "fixed", "adaptive"]
 mcp = MCPServer("Africa Climate", instructions=(
     "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 temperature, humidity and soil moisture (0.25 degree, 1981 onwards, "
     "baseline 1981-2010). Start with list_available; list_indicators names every indicator with its method and says which can be calculated now. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought, analyze_rainy_season, analyze_onset and analyze_return_levels start background jobs; "
-    "generate_report makes a complete PDF, HTML and Word report. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
+    "generate_report makes a complete PDF, HTML and Word report. Only when the user asks for an interpretation of a report: call get_report_evidence, write only from its facts and rules, send the text with add_interpretation, and tell the user that this section is AI-assisted and has not been reviewed. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
     "country groups, not districts. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
 
 
@@ -222,7 +222,8 @@ def generate_report(region: str | None = None, title: str | None = None, questio
     template: a domain report that sets indicators, seasons, title and question: climatology, trend, rainfall_variability, temperature, drought, agricultural, hydroclimate, extremes, country_profile (one country),
     risk_evidence (hazards; exposure = name of a CSV file in data/exposure/ with place, indicator, value, unit, year, source) or bulletin (one month, month = 'YYYY-MM', default the last on disk).
     A state 'blocked' means that no report was made; the folder keeps the reasons. baseline must be [1981, 2010]; comparison is [2011, last year] and trend_period [1981, last year]. All text and numbers are written by rules from stored results. Use the findings of the finished job as they are:
-    do not add numbers, causes or impacts, and say that no person has reviewed the report yet."""
+    do not add numbers, causes or impacts, and say that no person has reviewed the report yet. A section that connects the results, written by you and labelled as AI-assisted, can be added with
+    get_report_evidence and add_interpretation, only if the user asks for it."""
     given = {k: v for k, v in dict(region=region, title=title, question=question, mode=mode, results=results, baseline=baseline, comparison=comparison, trend_period=trend_period, seasons=seasons,
                                    indicators=indicators, subject=subject, template=template, month=month, exposure=exposure, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
     resolve_report(ReportRequest(**given))              # wrong options are answered at once
@@ -241,6 +242,19 @@ def get_report_evidence(report_id: str, topics: list[str] | None = None) -> dict
     """Read the stored results of a saved report as a short list of facts: id, label, value as the report prints it, p, interval, status and coverage, with the limits that the report states and the rules for writing about them.
     Without topics, the results that the text of the report uses. topics selects others by indicator, place or season, e.g. ['rainfall', 'Kenya']. Describe a result only as its status allows. Changes nothing."""
     return facts.view(reports.folder_of(report_id), topics)
+
+
+@tool
+def add_interpretation(report_id: str, paragraphs: list[list[str]], model: str | None = None) -> dict:
+    """Add the section "Synthesis (AI-assisted)" to a copy of a saved report. Only when the user asked for an interpretation; call get_report_evidence first and follow its rules.
+    paragraphs: 1 to 5 lists of sentences. Never write a number: a gap such as {rainfall.annual.all.trend} is filled in by the program. model: your name as a model; it is printed in the report.
+    If a sentence breaks a rule, the state is 'rejected', nothing is written, and problems says what to change; correct it and send all paragraphs again. Otherwise a job starts (about 2 minutes): poll job_status.
+    The result is a new report with its own folder; the original is not changed. Tell the user that the section is AI-assisted and that no person has reviewed it."""
+    interpret.model_name(model)
+    saved = facts.Saved(reports.folder_of(report_id))
+    if problems := interpret.validate(paragraphs, saved, facts.register(saved)):
+        return {"state": "rejected", "problems": problems[:30], "note": "Nothing was written. Correct these sentences and send all paragraphs again."}
+    return jobs.start("add_interpretation", {"report_id": report_id, "paragraphs": paragraphs, "model": model})
 
 
 @tool
