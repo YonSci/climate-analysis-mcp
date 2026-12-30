@@ -120,6 +120,11 @@ def number(x, plus=False) -> str:
     return ("−" if x < 0 else "+" if plus and x > 0 else "") + t
 
 
+def signed(p) -> bool:
+    """A plus sign belongs to changes and differences. Percent of normal has two directions, but no negative values."""
+    return p.kind == "diverging" and min(p.breaks) < 0
+
+
 def typeset(t: str) -> str:
     """Year and month ranges with en dashes, real minus signs."""
     t = re.sub(r"(?<=\d{4})-(?=\d{4})", "–", t)

@@ -68,6 +68,11 @@ def _until(scope) -> str:
     return f"{p.days_in_month} {p.strftime('%B %Y')}"
 
 
+def _month_name(month: str) -> str:
+    from ..drought import MONTHS
+    return f"{MONTHS[int(month[5:]) - 1]} {month[:4]}"
+
+
 def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
     span = lambda a: f"{a[0]}–{a[1]}"
     src = "; ".join(dict.fromkeys(captions.SOURCES[v["source"]]["name"] for v in b.inventory.values()))
@@ -80,8 +85,8 @@ def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
             _layout(q)
         blocks.append(q)
     r = {"schema_version": SCHEMA, "kicker": scope.get("kicker") or "Climate assessment" if scope["profile"] != "brief" else "Climate brief", "title": scope["title"],
-         "subtitle": f"{scope['region_name']}, {span(scope['trend_period'])}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
-         "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], ["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])],
+         "subtitle": f"{scope['region_name']}, {_month_name(scope['month']) if scope.get('month') else span(scope['trend_period'])}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
+         "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], *([["Month", _month_name(scope["month"])]] if scope.get("month") else [["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])]]),
                    ["Data", src], ["Data until", _until(scope)], ["Prepared", made], ["Prepared by", f"Africa climate tools {__version__} (automated)"]],
          "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language", "template", "month")},
          "footer": f"Africa climate tools {__version__}, {made}.", "blocks": blocks}

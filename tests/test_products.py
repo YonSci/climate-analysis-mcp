@@ -158,7 +158,9 @@ def world(tmp_path_factory):
 def test_report_of_every_template(world, kind):
     a = world[1][kind]; assert a["state"] == "ready_for_review" and not a["failed_checks"] and not a["gaps"], a
     r = json.loads((Path(a["folder"]) / "audit/report.json").read_text(encoding="utf-8")); heads = [h["text"].split(". ", 1)[-1] for h in r["contents"] if h["level"] == 1]
-    if kind == "bulletin": assert heads[0] == "Executive summary" and len(heads) <= 5; return
+    if kind == "bulletin":                                                # one month: no trend period on the cover, and the heading names only what is there
+        assert heads[0] == "Executive summary" and len(heads) <= 5 and "Rainfall and temperature" in heads and r["subtitle"] == "Lesotho, December 2022" and [k for k, _ in r["facts"]][:3] == ["Area", "Reference period", "Month"]; return
+    units = {q[0]: q[-1] for b in r["blocks"] if b["type"] == "table" and "Definitions" in b["caption"] for q in b["rows"]}; assert units and all(("temperature" in k.lower() or "hottest" in k.lower() or "coldest" in k.lower() or "heat" in k.lower()) for k, u in units.items() if u == "°C"), units
     need = ["Executive summary", "Key findings", "Introduction and objectives", "Study area", "Data sources and quality", "Methodology", "Uncertainty and confidence", "Limitations", "Conclusions", "References"]
     assert [h for h in heads if h in need] == need
     text = json.dumps(r["blocks"], ensure_ascii=False); assert "nan" not in text.lower().replace("finance", "").replace("governance", "").split() and "None" not in text
@@ -218,3 +220,16 @@ def test_a_figure_credits_only_the_data_it_shows():
     f = lambda **d: cls.shown_data(s, d)
     assert f(kind="maps", panels=[["rainfall.annual", "mean", None]]) == f(kind="cycle") == f(stem="SPI12_area.annual") == f(stems=["Rx5day.annual"]) == {"pr"}
     assert f(panels=[["levels_TXx", "level_20", None]]) == {"tasmax"} and f(panels=[["SPEI12", "SPEI12", None]]) == {"pr", "tasmax", "tasmin"} == f(panels=[["month", "x", None]])
+
+
+def test_keys_can_be_read_and_carry_the_right_sign():
+    from types import SimpleNamespace as N
+    from climate import mapstyle as st, publication as pub
+    from climate.report import figures
+    figures._plt(); said = []
+    pg = N(text=lambda x, y, t, size, *a, ha="left", **k: said.append((x, pub.width(t, size), t, ha)), box=lambda *a, **k: None)
+    colors = ["#ffffff"] * 9; days = ["1 Nov", "1 Dec", "1 Jan", "1 Mar", "1 Apr", "1 May", "1 Jun", "1 Jul"]
+    key = lambda **k: (said.clear(), figures._colour_key(pg, N(**{"key": "Key", "up": "", "down": "", "colors": colors, "labels": None, "kind": "diverging", **k}), 0, 0, 82), [q for q in said if q[2] != "Key"])[2]
+    q = key(labels=[f"before {days[0]}", *(f"from {d}" for d in days)], breaks=list(range(8)), kind="sequential"); assert [t for *_, t, _ in q] == days
+    assert all(b[0] - b[1] / 2 > a[0] + a[1] / 2 for a, b in zip(q, q[1:]))                         # neighbours do not touch
+    assert [t for *_, t, _ in key(breaks=[25, 50, 75, 90, 110, 125, 150, 200])] == ["25", "50", "75", "90", "110", "125", "150", "200"] and "+20" in [t for *_, t, _ in key(breaks=[-30, -20, -10, -5, 5, 10, 20, 30])]

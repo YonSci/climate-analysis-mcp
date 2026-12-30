@@ -125,11 +125,12 @@ def _colour_key(pg, p, x, y, w):
     sw = w / n
     for k, c in enumerate(p.colors):
         pg.box(x + k * sw + 0.1, top, sw - 0.2, 3.4, facecolor=c)
-    if p.labels:
+    dates = bool(p.labels) and str(p.labels[0]).startswith("before ")      # "from 1 Mar" is too long below a class: the date stands at its border
+    if p.labels and not dates:
         for k, t in enumerate(p.labels):
-            pg.text(x + (k + 0.5) * sw, top + 6.4, t, TXT["small"], ha="center")
+            pg.text(x + (k + 0.5) * sw, top + 6.4, t, TXT["small"], ha="center", room=sw)       # labels that would run into each other are an error
         return top + 7.4
-    names = [st.number(b, p.kind == "diverging") for b in p.breaks]
+    names = [t.removeprefix("from ") for t in p.labels[1:]] if dates else [st.number(b, st.signed(p)) for b in p.breaks]
     wide = max(pub.width(t, TXT["small"]) for t in names) + 1.0
     step = int(np.ceil(wide / sw))
     mid = (len(names) - 1) / 2
