@@ -12,6 +12,7 @@ From Claude, use the tool `generate_report`. From PowerShell:
     .venv\Scripts\python -m climate.report make --results variability/ken/rainfall_annual_1981_2025_hamed_rao.nc   # existing results only
     .venv\Scripts\python -m climate.report check REPORT_ID                            # check a saved report again
     .venv\Scripts\python -m climate.report review REPORT_ID --reviewer "Name" --role "Climatologist" --decision approve --note "What was reviewed"
+    .venv\Scripts\python -m climate.report review REPORT_ID ... --ai-section-read     # also needed if the report has an AI-assisted section
     .venv\Scripts\python -m climate.report authorise REPORT_ID --by "Other name" --role "Head of unit"
 
 `generate_report` returns a `job_id`. Ask `job_status` until the state is `finished`; the answer holds the file paths, findings, coverage, gaps and check results. `validate_report(report_id)` checks a saved report again.
@@ -74,7 +75,7 @@ Data quality → calculation → evidence → publication checks → scientific 
 
 This is a record, not a login: the program runs on one computer and can not check who types a name, and the owner of the computer can remove the write protection. An assistant has no tool for review or authorisation. An organisation that needs verified signatures should sign the approved PDF.
 
-How the text is made: fixed sentences with gaps that only stored numbers can fill. A digit written by hand in a sentence stops the report. No language model writes any part of it. "Detected" for a regional mean uses Benjamini-Hochberg (10 %) over all regional trends of the report; "sensitive" means the trend is not confirmed from 1985 on.
+How the text is made: fixed sentences with gaps that only stored numbers can fill. A digit written by hand in a sentence stops the report. No language model writes any part of a report, with one exception that you have to ask for: the section "Synthesis (AI-assisted)". The program inserts and checks its numbers; its reasoning is left for a person to review. See [interpretation.md](interpretation.md). "Detected" for a regional mean uses Benjamini-Hochberg (10 %) over all regional trends of the report; "sensitive" means the trend is not confirmed from 1985 on.
 
 | Problem | What to do |
 |---|---|
