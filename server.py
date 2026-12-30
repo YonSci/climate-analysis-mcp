@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, gis, jobs, maps, regions, registry, returns
+from climate import analysis, areas, compare, gis, jobs, maps, regions, registry, returns
 from climate.config import DATA
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES, ReportRequest, resolve as resolve_report
@@ -26,7 +26,7 @@ mcp = MCPServer("Africa Climate", instructions=(
     "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 temperature, humidity and soil moisture (0.25 degree, 1981 onwards, "
     "baseline 1981-2010). Start with list_available; list_indicators names every indicator with its method and says which can be calculated now. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought, analyze_rainy_season, analyze_onset and analyze_return_levels start background jobs; "
     "generate_report makes a complete PDF, HTML and Word report. Only when the user asks for an interpretation of a report: call get_report_evidence, write only from its facts and rules, send the text with add_interpretation, and tell the user that this section is AI-assisted and has not been reviewed. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
-    "country groups, not districts. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
+    "country groups, not districts; also boxes, own areas (add_area) and places (point:latitude,longitude, the value of one grid cell). For several regions or a place use compare_regions. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
 
 
 def last_full_year() -> int:
@@ -99,6 +99,25 @@ def compute_index(indices: list[Index], region: str = "Africa", start_year: int 
     analysis.need(names, start_year, end_year)
     return jobs.start("compute_index", dict(which=list(indices), region=region, start_year=start_year, end_year=end_year,
                                             rainfall_year_start=rainfall_year_start, wet_months=wet_months))
+
+
+@tool
+def add_area(path: str, name: str | None = None, split_by: str | None = None, values: list[str] | None = None, layer: str | None = None, overwrite: bool = False) -> dict:
+    """Read an outline from a file on this computer (GeoJSON, KML, KMZ, GeoPackage, .shp, or a .zip with a Shapefile) and save it as an own area, for example a river basin.
+    Afterwards 'area:NAME' works as region in every analysis, map and report. All shapes of the file are joined into one area. split_by = a column of the file makes one area for each of its values
+    (for example each sub-basin, at most 50; values chooses some of them). The answer lists the columns and warns when an area is small compared with the 0.25 degree grid."""
+    return areas.add_area(path, name, split_by, values, layer, overwrite)
+
+
+@tool
+def compare_regions(region_list: list[str], indicators: list[str] | None = None, season: Literal["annual", "MAM", "JJAS", "OND", "DJF", "FMAM", "ONDJ"] = "annual",
+                    start_year: int = 1981, end_year: int | None = None, work: str | None = None) -> dict:
+    """Profile one place or compare up to 20 regions in one request. A region is a country, a group, 'bbox:south,west,north,east', 'area:NAME' (see add_area) or a place 'point:latitude,longitude'.
+    indicators: rainfall, tmax, tmin, tmean (for the season) and annual indices such as Rx5day, CDD, TXge35. Default: rainfall, tmax, tmin, Rx5day, CDD, TXge35.
+    Gives for each region the baseline mean, the later mean, the change and the trend with its interval and test, the values of every year, the year by month, and a chart, in the folder outputs/profiles/DATE_WORK/.
+    The value of a place is that of its grid cell (about 28 km), not of a station: say so. work: short name of the request. Starts a job."""
+    ask = compare.plan(region_list, indicators, season, start_year, end_year)
+    return jobs.start("compare_regions", dict(region_list=list(region_list), indicators=ask["indicators"], season=season, start_year=start_year, end_year=ask["end_year"], work=work))
 
 
 @tool

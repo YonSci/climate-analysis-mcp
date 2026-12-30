@@ -206,6 +206,8 @@ def resolve(req: ReportRequest) -> dict:
     if not ind:
         raise ValueError("Give at least one indicator.")
     rid, label, iso = regions.resolve(region)
+    if regions.is_point(rid):
+        raise ValueError("A report needs an area, not a single place. compare_regions makes the profile of a place.")
     for name, given, want in (("baseline", req.baseline, BASE), ("comparison", req.comparison, (BASE[1] + 1, end)), ("trend_period", req.trend_period, (start, end))):
         if given and tuple(given) != want:
             raise ValueError(f"{name} {given[0]}-{given[1]} is not supported here; the results use {want[0]}-{want[1]}. "

@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-two-tools)
 
 ## 1. Start using it
 
@@ -86,7 +86,10 @@ Ask "list the indicators" for all of them, with definitions.
 - A group: "ECOWAS", "SADC", "IGAD", "EAC", "Sahel", "East Africa", "West Africa", "Southern Africa" and others. `list_available` shows them all.
 - A box in degrees, in the order south, west, north, east: `bbox:12,-15,17,35`.
 
-- Your own area, such as a river basin: save its outline as `data/areas/Upper_Tana.geojson` (from QGIS: Export, GeoJSON) and ask for `area:Upper_Tana`. Use letters, digits and `_` in the name.
+- Your own area, such as a river basin. Ask: *"Using the climate tools, add the area in D:\maps\tana.kml and call it Upper Tana."* Then use `area:Upper_Tana` like a country. GeoJSON, KML, KMZ, GeoPackage and Shapefile (`.shp`, or a `.zip` with its `.shx`, `.dbf` and `.prj`) work.
+- Many areas from one file: *"... add one area for each value of the column BASIN in D:\maps\basins.zip."*
+- One place: `point:-1.29,36.82` (latitude first, then longitude). Its values are those of its grid cell, about 28 km wide, not of a station. A place gets tables and a chart, but no map and no report.
+- Several at once: *"... compare rainfall and heat in Kenya, Uganda, area:Upper_Tana and point:-1.29,36.82."* The tables and charts are in `outputs/profiles/`.
 
 "Sahel" is a group of ten whole countries, without Sudan. It includes desert and wetter southern areas. For the Sahel belt itself, ask for the box `bbox:12,-15,17,35`.
 
@@ -221,7 +224,7 @@ The program records these names but can not check who typed them.
 
 There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The twenty tools
+## 10. The twenty-two tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -230,6 +233,8 @@ Claude chooses these for you. The names help if you want to be exact.
 | `list_available` | Data, regions, indices and results on disk |
 | `download_data`, `check_data` | Fetch and check data |
 | `analyze_variability` | Mean, variability, change and trend |
+| `compare_regions` | Profile of one place, or a comparison of up to 20 regions |
+| `add_area` | Read an own outline from a file |
 | `list_indicators` | All indicators, their definitions, and which can be calculated now |
 | `compute_index` | Yearly indices |
 | `analyze_drought` | Drought events and area in drought from monthly SPI over 1 to 48 months |

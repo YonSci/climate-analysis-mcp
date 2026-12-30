@@ -14,7 +14,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 
 *Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
 
-**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twenty tools](#the-twenty-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twenty-two tools](#the-twenty-two-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
 ## What it does
 
@@ -30,10 +30,11 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 | **Farming and water** | Potential evapotranspiration, water balance, aridity, growing degree days, hot and dry months; soil moisture and humidity with an extra download |
 | **One month** | Rainfall and temperature of the latest or any month compared with normal |
 | **Maps** | PNG and PDF maps, and a print style with caption and alt text, for Africa, a country, a group, a box or your own area; up to six maps on one sheet with one colour key |
+| **Comparison** | Up to 20 countries, areas or places in one request: tables, yearly values and a chart of the year by month for each |
 | **GIS files** | GeoTIFF (cloud optimized), web map tiles and STAC metadata |
 | **Reports** | Eleven kinds, such as climatology, drought, farming, extremes, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
 
-**Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), any box of latitude and longitude, or your own outline such as a river basin. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
+**Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), any box of latitude and longitude, your own outline such as a river basin (GeoJSON, KML or Shapefile), or one place by its coordinates. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
 
 ## Why use it
 
@@ -52,7 +53,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 ```mermaid
 flowchart LR
     U[You ask a question] --> A[AI assistant]
-    A <-->|MCP over stdio| S[server.py<br/>20 tools]
+    A <-->|MCP over stdio| S[server.py<br/>22 tools]
     S --> J[Background job]
     D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
     Q --> C[Calculation<br/>indices, trends, drought]
@@ -79,7 +80,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 
 | Part | Technology | Used for |
 |---|---|---|
-| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twenty tools an assistant can call |
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twenty-two tools an assistant can call |
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
@@ -97,7 +98,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 | File | Purpose |
 |---|---|
-| `server.py` | MCP server: the twenty tools and their descriptions |
+| `server.py` | MCP server: the twenty-two tools and their descriptions |
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
@@ -168,7 +169,7 @@ Start a new conversation and begin with "Using the climate tools":
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
 
-## The twenty tools
+## The twenty-two tools
 
 | Tool | Purpose |
 |---|---|
@@ -176,6 +177,8 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 | `download_data` | Download or continue a dataset |
 | `check_data` | Look for missing days, gaps, impossible values and wrong units |
 | `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
+| `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
+| `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
 | `list_indicators` | Every indicator with its method, and whether it can be calculated now |
 | `compute_index` | Yearly climate indices |
 | `analyze_drought` | Frequency, length and severity of droughts |

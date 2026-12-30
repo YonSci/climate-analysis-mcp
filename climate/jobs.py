@@ -166,6 +166,9 @@ def _run(job_id):
             res = analysis.analyze_rainy_season(progress=progress, **a)
         elif j["kind"] in ("analyze_return_levels", "analyze_onset", "analyze_month"):
             res = getattr(analysis, j["kind"])(progress=progress, **a)
+        elif j["kind"] == "compare_regions":
+            from . import compare
+            res = compare.compare_regions(progress=progress, **a)
         elif j["kind"] == "generate_report":
             from .report import engine
             res = engine.generate(a, lambda text: beat(stage=text))

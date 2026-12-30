@@ -122,7 +122,7 @@ def available() -> dict:
         "spi_months": list(drought.SCALES), "seasons": ["annual", *SEASONS],
         "baseline": f"{BASELINE[0][:4]}-{BASELINE[1][:4]}",
         "default_end_year": {d: last_year(v) if all(years_on_disk(n) for n in v) else None for d, v in DATASETS.items()},
-        "regions": "Africa, any country name or ISO3 code, a group id, a box (bbox:south,west,north,east) or an own area (area:NAME)", "own_areas": regions._area_names(),
+        "regions": "Africa, any country name or ISO3 code, a group id, a box (bbox:south,west,north,east) an own area (area:NAME, made with add_area) or a place (point:latitude,longitude)", "own_areas": regions._area_names(),
         "groups": {g["id"]: f"{g['name']} ({g['countries']})" for g in regions.group_list()},
         "results": sorted(str(f.relative_to(OUTPUTS)) for f in OUTPUTS.rglob("*.nc"))[-40:],
         "output_folder": str(OUTPUTS),
@@ -437,10 +437,10 @@ def _monthly_file(name, year, f, stamp) -> xr.DataArray:
         return d.load()
 
 
-def yearly(name, season, start, end, season_start=1) -> xr.DataArray:
-    """Same definitions as variability.period_values, from cached monthly sums of the yearly files."""
+def yearly(name, season, start, end, season_start=1, cut=lambda x: x) -> xr.DataArray:
+    """Same definitions as variability.period_values, from cached monthly sums of the yearly files. cut: takes the needed part of the grid."""
     need(inputs(name), start, end)
-    x = xr.concat([_monthly(name, y).assign_coords(year=y) for y in range(start, end + 1)], "year")
+    x = xr.concat([cut(_monthly(name, y)).assign_coords(year=y) for y in range(start, end + 1)], "year")
     if season == "annual":
         months = [(season_start + i - 1) % 12 + 1 for i in range(12)]
         prev = [m for m in months if season_start > 1 and m >= season_start]

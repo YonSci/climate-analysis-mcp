@@ -54,7 +54,7 @@ def test_server(env):
     async def body(s, call, job):
         assert {t.name for t in (await s.list_tools()).tools} == {"list_available", "download_data", "check_data", "compute_index",
                                                                  "analyze_variability", "analyze_drought", "analyze_rainy_season", "make_map", "job_status", "cancel_job", "generate_report", "validate_report",
-                                                                 "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation"}
+                                                                 "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation", "add_area", "compare_regions"}
         a = await call("list_available"); assert {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
         assert a["datasets"]["chirps"]["pr"] == ["1981-2015"]
         assert (await call("check_data", dataset="chirps", start_year=1981, end_year=2015))["passed"]

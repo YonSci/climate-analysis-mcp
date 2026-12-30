@@ -399,6 +399,8 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     """Map one variable. Annual index files are averaged over start_year..end_year (default: all years).
     All maps with the same work (a short name) go to one folder, outputs/maps/DATE_WORK/. style='publication' makes the print version of climate/publication.py.
     scale: 'fixed' classes for comparing maps, 'adaptive' classes from this map, 'auto' = fixed unless fewer than four of them would show."""
+    if regions.is_point(Path(path).parent.name):
+        raise ValueError("A place is one grid cell, so a map would show one colour. compare_regions gives its table and chart.")
     if style == "publication":
         return _publication(path, variable, start_year, end_year, work, scale)
     if style != "standard":
