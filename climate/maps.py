@@ -12,7 +12,8 @@ import xarray as xr
 from shapely.geometry import LineString, Polygon
 
 from . import __version__, drought, names as naming, rainy_season, regions, registry
-from .config import ARID_MM, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data
+from .config import ARID_MM, BASE as SPAN, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data
+from .other_baseline import follows_file
 
 ALBERS = "ESRI:102022"      # Africa Albers Equal Area Conic
 BLUE = ["#eaf2fb", "#c3daf3", "#93bce6", "#5d98d3", "#3072b3", "#174a7c", "#0b2747"]
@@ -242,7 +243,7 @@ def _style(ds, da, variable, years):
             name, sub = name, f"Share of months with {short} of {LIMIT[variable]}, {season}"
         elif variable == "change_pct_months_le_1":
             name, sub = "Change in the share of months in drought", f"Months with {short} of {LIMIT['pct_months_le_1']}, {season} compared with {BASE}"
-            source += f" The baseline has {361 - n} months, because the first {n}-month total ends in {drought.MONTHS[(n - 1) % 12]} {1981 + (n - 1) // 12}." if n >= 12 else " Months in the dry season do not count."
+            source += f" {drought.baseline_note(n)}" if n >= 12 else " Months in the dry season do not count."
         elif variable == "events":
             lev = EVENTS_SHORT if n < 12 else lev
             sub = f"{season}. An event is an unbroken spell of {short} below 0 that reaches -1"
@@ -250,7 +251,7 @@ def _style(ds, da, variable, years):
             what = {"longest_event": f"First to last month with {short} below 0", "max_severity": f"Sum of {short} below 0, sign reversed"}.get(variable, f"{short} during the event")
             sub = f"{what}, in events that reach -1 in {season}"
         elif variable in ("minimum", "minimum_year"):
-            sub = f"{season}. {short} relative to {BASE}" + ("; 30 years can not grade values below -3" if variable == "minimum" else "")
+            sub = f"{season}. {short} relative to {BASE}" + (f"; {SPAN[1] - SPAN[0] + 1} years can not grade values below -3" if variable == "minimum" else "")
             lev = [2013, 2015, 2017, 2019, 2021, 2023] if variable == "minimum_year" else lev
         elif variable == "recovery":
             sub = f"Months from the lowest {short} to the first month at 0 or above, mean of the events that ended in {season}"
@@ -352,7 +353,7 @@ def refuse_blank(da, variable, years) -> None:
     """A standardised index has a mean of zero over the baseline in every cell, so a map of that mean is one blank colour."""
     if not years or not (drought.scale_of(variable) or str(variable).startswith("SSMI")):
         return
-    a, b = int(BASELINE[0][:4]), int(BASELINE[1][:4])
+    a, b = SPAN
     if a <= years[0] < years[1] <= b and not (np.abs(np.nan_to_num(da.values)) >= SPI_MEAN[4]).any():
         raise ValueError(f"This map would be one blank colour: {variable} is scaled to a mean of zero over {a}-{b} in every cell, so its mean over {years[0]}-{years[1]} shows nothing. "
                          f"Choose years after {b}, a single year, or map the months in drought from analyze_drought.")
@@ -394,6 +395,7 @@ def _publication(path, variable, start_year, end_year, work=None, scale="auto") 
     return {"folder": str(folder), "map": r["png"], **{k: r[k] for k in ("pdf", "webp", "captions", "metadata")}, "variable": variable, "style": "publication", "scale": r["scale"]}
 
 
+@follows_file
 def make_map(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, pdf: bool = False,
              style: str = "standard", work: str | None = None, scale: str = "auto") -> dict:
     """Map one variable. Annual index files are averaged over start_year..end_year (default: all years).

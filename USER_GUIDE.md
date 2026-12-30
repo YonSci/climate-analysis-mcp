@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-four-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-five-tools)
 
 ## 1. Start using it
 
@@ -99,7 +99,11 @@ There are no district results.
 
 **Southern Africa:** one rainy season covers two calendar years. For annual rainfall and rainfall indices, add "use a rainfall year starting in July".
 
-**Years:** without an end year, the analysis runs to the last complete year on disk. The baseline is always 1981-2010.
+**Years:** without an end year, the analysis runs to the last complete year on disk. The baseline is 1981-2010.
+
+**Another baseline:** add for example "use the baseline 1991-2020". It needs at least 30 years. The results get the years in their file names (`_base1991-2020`), so they never replace the usual ones, and maps show the baseline of their file. After 2020 there are only a few years, so a "change since the baseline" then shows recent weather and not a change of climate; the answer says so. A report needs ten years after its baseline, so its baseline must end in 2015 or earlier (with data to 2025).
+
+**Decades and free periods:** "Compare the rainfall of Kenya by decade" or "Compare 1981-1995 with 2011-2025 for the March-May rains, reference 1991-2020". A period needs 5 years, the reference 10. The differences are not tested.
 
 ## 4. Where the results are
 
@@ -224,7 +228,7 @@ The program records these names but can not check who typed them.
 
 There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The twenty-four tools
+## 10. The twenty-five tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -234,6 +238,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `download_data`, `check_data` | Fetch and check data |
 | `analyze_variability` | Mean, variability, change and trend |
 | `compare_regions` | Profile of one place, or a comparison of up to 20 regions |
+| `compare_periods` | Decades or free periods against a reference period |
 | `add_area` | Read an own outline from a file |
 | `list_indicators` | All indicators, their definitions, and which can be calculated now |
 | `compute_index` | Yearly indices |

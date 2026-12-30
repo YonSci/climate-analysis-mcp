@@ -9,7 +9,7 @@ import numpy as np
 import xarray as xr
 
 from . import analysis, indices, names, regions, variability
-from .config import BASELINE, OUTPUTS, SEASONS
+from .config import BASE, BASE_TAG, OUTPUTS, SEASONS
 
 MOST = 20
 MIN_COVERAGE = 50.0                          # %, below this no value is given for a region
@@ -123,7 +123,7 @@ def compare_regions(region_list, indicators=None, season="annual", start_year=19
     rows, monthly, series, charts = [], [], {}, []
     steps, done = len(ind) + 1, 0
     title = places[0][2] if len(places) == 1 else f"{len(places)} regions"
-    folder = OUTPUTS / "profiles" / names.work_folder(work, title, "profile")
+    folder = OUTPUTS / "profiles" / (names.work_folder(work, title, "profile") + BASE_TAG)
     part = folder.name[11:]
     tell = progress or (lambda *a: None)
     near = lambda x: _cut(x, *(p[3] for p in places))
@@ -211,7 +211,7 @@ def plan(region_list, indicators=None, season="annual", start_year=1981, end_yea
         raise ValueError(f"Unknown season {season!r}. Use 'annual' or one of {list(SEASONS)}.")
     used = sorted({v for k in ind for v in ([BASIC[k][0]] if k in BASIC else indices.required_variables([k]))})
     end = end_year or analysis.last_year(used)
-    base = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
+    base = BASE
     if start_year > base[0] or end < base[1]:
         raise ValueError(f"The years must include the baseline {base[0]}-{base[1]}.")
     analysis.need(used, start_year, end)

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from . import __version__, drought, mapstyle as st, maps, onset, rainy_season, regions, registry
-from .config import ARID_MM, BASELINE, DISCLAIMER, SEASON_MM
+from .config import ARID_MM, BASE as SPAN, BASELINE, DISCLAIMER, SEASON_MM
 
 BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
 SOURCES = {
@@ -84,7 +84,7 @@ def _method(ds, variable, p) -> list[str]:
         if fam == "SSMI":
             out += ["ERA5 soil moisture has breaks on 1 January 2000, 2010 and 2015, which are large in dry land; cells with a mean annual rainfall below 600 mm are therefore left out, and small breaks may remain in the others."]
         if n != 12 or fam != "SPI":
-            out += ["Values are limited to −3 to 3, because 30 baseline years cannot grade beyond."]
+            out += [f"Values are limited to −3 to 3, because {SPAN[1] - SPAN[0] + 1} baseline years cannot grade beyond."]
         if n < 12 and fam == "SPI":
             out += [f"A calendar month has no value where its {'rainfall' if n == 1 else f'{n}-month rainfall'} is that of a dry season: a mean below {drought.least_mm(n):.0f} mm, or more than 10 % of the {BASE} totals without rain."]
             if variable not in ("latest", "latest_percentile", subject):
@@ -92,9 +92,9 @@ def _method(ds, variable, p) -> list[str]:
         if subject != variable and variable not in ("mean", "latest", "latest_percentile", "minimum", "minimum_year") and not variable.startswith(("pct", "change")) and variable != "longest_drought":
             out += [f"A drought event is an unbroken run of months with {sh} below 0 that reaches −1; events count with their whole length if they reach −1 inside the period."]
         if variable == "change_pct_months_le_1":
-            out += [f"The baseline {BASE} holds {361 - n} months, because the first {n}-month total ends in {drought.MONTHS[(n - 1) % 12]} {1981 + (n - 1) // 12}."] if n >= 12 else []
+            out += [st.typeset(drought.baseline_note(n))] if n >= 12 else []
         if variable == "minimum" and n == 12:
-            out += ["Values below −3 cannot be graded with 30 baseline years."]
+            out += [f"Values below −3 cannot be graded with {SPAN[1] - SPAN[0] + 1} baseline years."]
         out += ["In the Congo Basin the number of gauges in CHIRPS has fallen sharply since 1990, so the strength of drought there is uncertain."]
     elif subject == "dry_spells":
         second = season == "second"

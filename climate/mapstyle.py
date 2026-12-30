@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import drought, maps, rainy_season, registry
-from .config import BASELINE
+from .config import BASE as SPAN, BASELINE
 
 # ------------------------------------------------------------------ page, in mm from the top left corner
 PAGE = (180.0, 205.0)
@@ -182,7 +182,7 @@ DROUGHT = {
     "pct_months_le_2": ("Share of months in extreme drought", "Months with SPI-12 of −2 or lower", "Share (% of months)"),
     "change_pct_months_le_1": ("Change in the share of months in drought", "Months with SPI-12 of −1 or lower", "Change (percentage points)"),
     "mean": ("Mean monthly SPI-12", "All months, relative to {b}", "SPI-12 (standard units)"),
-    "minimum": ("Lowest monthly SPI-12", "30 baseline years cannot grade values below −3", "SPI-12 (standard units)"),
+    "minimum": ("Lowest monthly SPI-12", f"{SPAN[1] - SPAN[0] + 1} baseline years cannot grade values below −3", "SPI-12 (standard units)"),
     "minimum_year": ("Year of the lowest monthly SPI-12", "SPI-12 relative to {b}", "Year"),
     "longest_drought": ("Longest run of months in drought", "Months in a row with SPI-12 of −1 or lower", "Duration (months)"),
     "longest_event": ("Longest drought event", "Months in a row with SPI-12 below 0, reaching −1", "Duration (months)"),

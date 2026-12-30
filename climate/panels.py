@@ -2,19 +2,40 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from . import captions, maps, names as naming, regions
-from .config import DISCLAIMER, NOT_MAPPED, OUTPUTS
+from .other_baseline import baseline_of, call
+from .config import BASE, BASE_TAG, DISCLAIMER, NOT_MAPPED, OUTPUTS
 
 MOST = 6
 
 
 
+def _what(ps) -> str:
+    """Subject, season and quantity of a sheet for its file name; a season that differs between the maps is left out."""
+    a = [L.ds.attrs for L in ps]
+    subject = a[0].get("variable")
+    season = {q.get("season") for q in a} if subject else set()
+    parts = [subject if subject != ps[0].variable else "", season.pop() if len(season) == 1 else "", ps[0].variable]
+    return "_".join(naming.slug(q, 40) for q in parts if q)
+
+
+def _baseline(path, panels) -> tuple:
+    """The baseline of all files of a sheet; files with different ones are not put under one key."""
+    known = {q for f in ([path] if path else [p.get("path") for p in panels or [] if isinstance(p, dict)]) if f and (q := baseline_of(f))}
+    if len(known) > 1:
+        raise ValueError("The maps of one sheet must have the same baseline; there are " + " and ".join(f"{a}-{b}" for a, b in sorted(known)) + ".")
+    return known.pop() if known else BASE
+
+
 def make_panels(path: str | None = None, variable: str | None = None, periods: list | None = None, panels: list[dict] | None = None, title: str | None = None,
-                work: str | None = None, scale: str = "auto", pdf: bool = False) -> dict:
+                work: str | None = None, scale: str = "auto", pdf: bool = False, folder=None) -> dict:
     """`path` with `periods` (one yearly file, one map for each period), or `panels`: a list of {path, variable, start_year, end_year, label}.
 
     All maps have the same region, frame and unit, and one set of classes made from all of them, so equal colours mean equal values."""
+    if (years := _baseline(path, panels)) != BASE:
+        return call(years, __name__, "make_panels", path, variable, periods, panels, title, work, scale, pdf)
     from .report import figures
     if bool(path and periods) == bool(panels):
         raise ValueError("Give either path and periods, or panels.")
@@ -65,9 +86,9 @@ def make_panels(path: str | None = None, variable: str | None = None, periods: l
     used = maps.scale_used(maps._style(ps[0].ds, ps[0].da, ps[0].variable, ps[0].years)[2], first.breaks)
     foot = ["Source: " + "; ".join(source) + "."] + ["The classes were chosen for this sheet; do not compare its colours with other maps."] * (used == "adaptive") + [f"Boundaries: UN Geospatial. {DISCLAIMER}"]
     figures.frame(fig, head, foot)
-    folder = OUTPUTS / "maps" / naming.work_folder(work, label)
+    folder = Path(folder) if folder else OUTPUTS / "maps" / naming.work_folder(work, label)
     folder.mkdir(parents=True, exist_ok=True)
-    name = f"{naming.today()}_{naming.slug(label, 40)}_{naming.slug(ps[0].variable, 40)}_{len(ps)}-panels_" + "_".join(dict.fromkeys(naming.slug(L.label, 24) for L in ps))[:110].rstrip("_-")
+    name = f"{naming.today()}_{naming.slug(label, 40)}_{_what(ps)}_{len(ps)}-panels_" + "_".join(dict.fromkeys(naming.slug(L.label, 24) for L in ps))[:110].rstrip("_-") + BASE_TAG
     if pdf:
         fig.savefig(folder / f"{name}.pdf")
     out = figures.save(fig, folder, name, False)

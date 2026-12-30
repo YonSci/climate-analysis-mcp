@@ -13,7 +13,33 @@ SEASON_MM = 25.0                          # seasonal trends are not tested, nor 
 SOIL_MM = 600.0                           # soil moisture is not used below this annual rainfall: ERA5 soil moisture has breaks there on 1 January 2000, 2010 and 2015
 ARID_MM = 100.0                           # SPI, SPEI and rainfall CV are not shown below this annual rainfall
 
-BASELINE = ("1981-01-01", "2010-12-31")   # calibration and percentile baseline
+DEFAULT_BASELINE = (1981, 2010)
+LEAST_BASELINE = 30                       # years: SPI, SPEI and percentiles need them
+
+
+def baseline_years(years=None) -> tuple[int, int]:
+    """A checked baseline: [1991, 2020], '1991-2020' or None for the default."""
+    if not years:
+        return DEFAULT_BASELINE
+    try:
+        a, b = (int(y) for y in (years.split("-") if isinstance(years, str) else years))
+    except (TypeError, ValueError):
+        raise ValueError("baseline must be two years, for example [1991, 2020].") from None
+    if a < 1981 or b - a + 1 < LEAST_BASELINE:
+        raise ValueError(f"The baseline {a}-{b} can not be used: it must begin in 1981 or later and hold at least {LEAST_BASELINE} years.")
+    return a, b
+
+
+# The baseline belongs to the process. Every calculation is a process of its own (jobs.py), so one with another baseline gets it in its
+# environment, and its workers inherit it. Nothing changes the baseline of a running process.
+BASE = baseline_years(os.environ.get("CLIMATE_MCP_BASELINE"))
+BASELINE = (f"{BASE[0]}-01-01", f"{BASE[1]}-12-31")          # calibration and percentile baseline
+BASE_TAG = "" if BASE == DEFAULT_BASELINE else f"_base{BASE[0]}-{BASE[1]}"      # in the names of result files, so results with different baselines never replace each other
+
+
+def with_baseline(years) -> dict:
+    """The environment of a process with this baseline."""
+    return {**os.environ, "CLIMATE_MCP_BASELINE": "{}-{}".format(*baseline_years(years))}
 RES = 0.25                                # degrees, CHIRPS v3 p25 grid
 UNITS = {"pr": "mm/day", "tasmax": "degC", "tasmin": "degC", "tas": "degC", "tdew": "degC", "swvl": "m3/m3", "vp": "hPa"}
 MONTHLY = ("tas", "tdew", "swvl")                         # variables stored as monthly means; the others are daily

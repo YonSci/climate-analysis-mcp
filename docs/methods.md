@@ -89,3 +89,10 @@ Run from this folder, in PowerShell:
     .venv\Scripts\python tests\compare_gpcc.py                  # CHIRPS against gauge-only GPCC data
     .venv\Scripts\python tests\compare_gpcc_2025.py             # December 2025 drought against GPCC
     .venv\Scripts\python tests\validate_notebooks.py Zambia       # compare with the notebook results; needs files that are not here
+
+## Other baselines and free periods
+
+- **Baseline.** Every calculation runs in a process of its own, and the baseline is set for that process. It is used for the baseline mean, the CV, percentiles, SPI, SPEI and SSMI, the 100 mm limit for dry areas, and the division into "baseline" and "later years". Trends use all years and do not change, except that the dry areas left out of the test can differ. Maps and exports of a result file are drawn with the baseline stored in that file; maps with different baselines are not put on one sheet.
+- **SPI-12 and a later baseline.** The record begins in 1981, so a baseline from 1981 has 349 twelve-month totals and one from 1982 or later has all of them.
+- **`compare_periods`.** The mean of each period and of the reference, per cell and for the region. A cell has a mean if at least 80 % of the years have a value; the regional mean uses the cells with a value in all years. `difference_in_sd` divides the difference by the standard deviation of the yearly values in the reference. Nothing is tested: with free choice of periods, a test would find "significant" differences by the choice alone.
+- Percentiles, SPI and SPEI keep the baseline when only the reference changes.

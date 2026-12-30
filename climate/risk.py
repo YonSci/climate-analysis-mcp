@@ -13,7 +13,7 @@ import numpy as np
 import yaml
 
 from . import analysis, compare, indices, names, regions
-from .config import DATA, OUTPUTS
+from .config import BASE_TAG, DATA, OUTPUTS
 
 COLUMNS = ("component", "place", "indicator", "value", "unit", "year", "source", "higher_means")
 LEAST = 5                       # regions with all parts, below this a ranking says nothing
@@ -235,7 +235,7 @@ def assess_risk(domain, region_list, data=None, combine_parts=False, start_year=
     ask = plan(domain, region_list, data, combine_parts, start_year, end_year)
     d, places, base, end, rows = registry()[domain], ask["places"], ask["baseline"], ask["end_year"], ask.get("rows", [])
     tell = progress or (lambda *a: None)
-    folder = OUTPUTS / "risk" / names.work_folder(work, f"{d['name']} {places[0][2] if len(places) == 1 else f'{len(places)} regions'}", "risk")
+    folder = OUTPUTS / "risk" / (names.work_folder(work, f"{d['name']} {places[0][2] if len(places) == 1 else f'{len(places)} regions'}", "risk") + BASE_TAG)
     hazard, yearly = _hazards(domain, places, start_year, end, base, tell)
     folder.mkdir(parents=True, exist_ok=True)
     path = lambda what: folder / f"{names.today()}_{folder.name[11:]}_{names.slug(domain)}_{what}"

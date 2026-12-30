@@ -11,6 +11,7 @@ import xarray as xr
 
 from . import __version__, names as naming
 from .config import NOT_MAPPED, OUTPUTS, RES, replace
+from .other_baseline import follows_file
 
 NODATA = -9999.0
 MAX_ZOOM = 6            # a cell of 0.25 degree is about 11 pixels wide there; more zoom shows nothing new
@@ -86,6 +87,7 @@ def stac_item(name: str, da, ds, assets: dict, title: str) -> dict:
             "assets": {k: {"href": f"./{p.name}", "type": t, "roles": r, **({"checksum:sha256": hashlib.sha256(p.read_bytes()).hexdigest()} if p.is_file() else {})} for k, (p, t, r) in assets.items()}}
 
 
+@follows_file
 def export(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats=("cog", "stac"), work: str | None = None) -> dict:
     """Writes one variable of a result file for GIS. With years, the mean over them; a yearly file without years gives one band per year."""
     from . import maps, mapstyle as st
