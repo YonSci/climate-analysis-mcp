@@ -167,7 +167,7 @@ def canonical(r: dict) -> list[str]:
     out = [r["kicker"], r["title"], r["subtitle"], r["status_text"], *(x for f in r["facts"] for x in f)]
     for b in r["blocks"]:
         t = b["type"]
-        if t in ("heading", "p", "quote"):
+        if t in ("heading", "p", "quote", "ai_note"):
             out.append(b["text"])
         elif t == "list":
             out += [i["text"] for i in b["items"]]

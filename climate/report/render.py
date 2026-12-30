@@ -64,6 +64,8 @@ def html_page(r: dict, folder: Path, pages: dict | None = None) -> str:
         return f"data:image/{kind};base64,{base64.b64encode(f.read_bytes()).decode()}"
     env = Environment(loader=FileSystemLoader(HERE), autoescape=True, trim_blocks=True)
     css = _fonts() + (HERE / "style.css").read_text(encoding="utf-8").replace("RUNNING_TITLE", _css_text(r["title"])).replace("RUNNING_STATUS", _css_text(r["status_short"]))
+    if any(b["type"] == "ai_note" for b in r["blocks"]):
+        css += (HERE / "synthesis.css").read_text(encoding="utf-8")          # only here, so that every other report stays as it is
     return env.get_template("template.html").render(r=r, css=css, link=_link, image=image, pages=pages or {})
 
 
@@ -426,6 +428,20 @@ class _Doc:
             self.rich(c.add_paragraph(style="List Bullet"), i["text"])
         self.d.add_paragraph().paragraph_format.space_after = self.Pt(2)
 
+    def ai_note(self, text):
+        """A frame around the note, so that the section can not be taken for one written by rules."""
+        p = self.d.add_paragraph()
+        p.paragraph_format.keep_with_next, p.paragraph_format.space_after = True, self.Pt(10)
+        p.paragraph_format.left_indent = p.paragraph_format.right_indent = self.Mm(2)
+        frame = self.el("w:pBdr")
+        for side in ("top", "left", "bottom", "right"):
+            frame.append(self.el(f"w:{side}", val="single", sz=6, space=5, color="8A4B08"))
+        pr = p._p.get_or_add_pPr()
+        pr.insert_element_before(frame, "w:shd", "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:jc", "w:rPr")
+        pr.insert_element_before(self.el("w:shd", val="clear", color="auto", fill="FDF6EC"), "w:tabs", "w:suppressAutoHyphens", "w:spacing", "w:ind", "w:jc", "w:rPr")
+        run = p.add_run(text)
+        run.font.size, run.font.color.rgb = self.Pt(10), self.RGB(0x6B, 0x3A, 0x06)
+
     def build(self):
         d = self.d
         self.front()
@@ -439,6 +455,8 @@ class _Doc:
                 self.bookmark(p, b["id"])
             elif t == "p":
                 self.rich(d.add_paragraph(), b["text"])
+            elif t == "ai_note":
+                self.ai_note(b["text"])
             elif t == "quote":
                 d.add_paragraph().add_run(b["text"]).italic = True
             elif t == "list":

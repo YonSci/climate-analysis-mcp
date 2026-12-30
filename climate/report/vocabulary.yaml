@@ -1,0 +1,80 @@
+# Words of the optional section "Synthesis (AI-assisted)". The names of the indicators are not repeated here: they come from evidence.NAME,
+# the names that every report prints. The reports have one wording for all audiences, so both registers use the same names.
+version: "1"
+
+registers: {technical_and_policy: technical, technical: technical, policy: policy}
+
+# Label of a fact by the last part of its id. {x} is the indicator. Other records are described by their own "statistic".
+labels:
+  trend: "Trend in {x}"
+  trend_pct: "Relative trend in {x}"
+  change: "Change in {x}"
+  change_pct: "Relative change in {x}"
+  change_sd: "Change in {x}, in standard deviations"
+  ref: "Reference level of {x}"
+  recent: "Recent level of {x}"
+  sd: "Year-to-year standard deviation of {x}"
+  area_up: "Area with a significant increase in {x}"
+  area_down: "Area with a significant decrease in {x}"
+  area_none: "Tested area without a detected trend in {x}"
+  area_tested: "Area tested for {x}"
+  area_untested: "Area not tested (too dry) for {x}"
+  area_no_data: "Area without data for {x}"
+
+status:
+  detected: "a trend was detected, also from the later start year; its direction may be stated"
+  sensitive: "a trend was detected in the full period only; the sentence must say that it is sensitive to the start year"
+  not_detected: "no trend was detected; do not describe an increase or a decrease"
+  descriptive: "a stored value for which the report makes no decision on a trend: a mean, an area share, a difference between two periods, or a trend of the comparison with gauges; give its size, and do not say that a trend was detected"
+  withheld: "the coverage is too low or the definition does not apply; it may not be used"
+
+# Word lists of the checks in interpret.py. A star stands for any ending. The lists reduce wrong statements; they cannot exclude them.
+linking: ["coincides with", "is consistent with", "occurs alongside", "contrasts with"]
+other_links: ["correlat*", "associated with", "association with", "linked to", "linked with", "link between", "related to", "connected to", "accompanied by", "goes hand in hand", "tied to"]
+sensitive: ["sensitive"]
+decided: ["detected", "significant", "significantly"]
+negation: ["no", "not", "neither", "nor", "without", "absence", "none"]
+direction:
+  up: ["increas*", "rise", "rises", "risen", "rising", "rose", "grow", "grows", "grew", "grown", "gain", "gains", "gained", "climb*", "upward*"]
+  down: ["decreas*", "fall", "falls", "fallen", "falling", "fell", "declin*", "drop", "drops", "dropped", "shrink*", "shrank", "reduc*", "downward*"]
+  other: ["wetting", "drying", "wetter", "drier", "dryer", "warming", "cooling", "warmer", "cooler", "more frequent", "less frequent", "intensif*", "worsen*", "improv*", "strengthen*", "weaken*"]
+  above: ["higher", "above", "more", "greater", "larger", "longer", "wetter", "warmer"]             # enough next to {ID:abs}
+  below: ["lower", "below", "less", "fewer", "smaller", "shorter", "drier", "dryer", "cooler"]
+numbers: ["zero", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+          "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred*", "thousand*", "million*", "billion*", "dozen*", "half", "halves", "halved", "third of", "thirds", "quarter*", "tenth*",
+          "twice", "double*", "doubling", "triple*", "tripling", "twofold", "threefold", "tenfold", "percent", "per cent", "one year", "one month", "one day", "one place", "one country", "one region", "one in"]
+causes: ["because", "due to", "caus*", "driven", "driver*", "drives", "drove", "as a result", "result of", "results from", "resulted from", "resulting from", "lead to", "leads to", "led to", "leading to", "owing to",
+         "thanks to", "attribut*", "explained by", "explains", "responsible for", "stems from", "trigger*", "induced", "contributes to", "contributed to", "climate change", "global warming", "El Niño", "La Niña", "ENSO",
+         "Indian Ocean Dipole", "greenhouse", "anthropogenic", "human influence", "emissions", "deforestation", "sea surface temperature*"]
+future: ["will", "shall", "going to", "expected", "likely to", "in the coming", "coming years", "coming decades", "next year*", "next decade*", "project*", "forecast*", "predict*", "future", "outlook", "continue to", "continues to",
+         "by mid-century", "by the end of the century"]
+impacts: ["loss", "losses", "yield*", "harvest*", "crop", "crops", "food security", "food insecurity", "hunger", "famine*", "malnutrition", "displace*", "migrat*", "death*", "mortality", "casualt*", "damage*", "livestock", "cattle",
+          "livelihood*", "poverty", "disease*", "conflict*", "economic", "economy", "farmer*", "herder*", "vulnerab*"]
+advice: ["should", "must", "ought to", "recommend*", "advis*", "advice", "need to", "needs to", "it is important", "priorit*", "invest", "invests", "investment*", "prepare for", "take action", "policymaker*", "decision maker*", "planner*",
+         "authorities", "governments"]
+# Other names of the indicators, refused in the technical register: the reports print one name for each.
+other_names:
+  rainfall: ["precipitation", "rains"]
+  rainfall_cv: ["coefficient of variation"]
+  CDD: ["consecutive dry days"]
+  Rx5day: ["five-day rainfall", "five-day maximum"]
+  R95p: ["very heavy rain", "extreme rain*", "downpour*"]
+  tmax: ["daytime temperature*", "daytime heat"]
+  tmin: ["night-time temperature*", "nighttime temperature*"]
+  SPI12: ["precipitation index"]
+english: ["the", "of", "and", "with", "is", "are", "was", "were", "than", "this", "that", "these", "those", "shows", "from", "by", "which", "both", "has", "have", "its", "it", "their", "for", "between", "while", "where", "there", "at", "on", "but", "not"]
+
+rules:
+  - "Write one to five paragraphs, each a list of single sentences, in English and without markup, with at most 350 words after the numbers are filled in."
+  - "Never write a number, in digits or in words. Write {ID} where a value belongs; the program fills in the value with its unit. Example: Rainfall in {ID:place} has a trend of {ID} ({ID_p:p})."
+  - "Forms of a gap: {ID} value with unit and sign; {ID:abs} without the sign; {ID:num} without the unit; {ID:place} the place; {ID:period} the years. A fact with p or interval also has {ID_p:p}, {ID_low} and {ID_high}."
+  - "Years of the fixed periods come from the gaps listed under periods."
+  - "Use only ids of this report. Every sentence needs at least one id of a fact or of a limitation."
+  - "Respect the status of each fact, as explained under status. Do not use words of increase or decrease in a sentence that holds a fact with the status not_detected; write a second sentence instead."
+  - "The direction in words must be that of the number. With {ID:abs} the sentence must say higher or lower, or use another word of direction."
+  - "Do not name causes, and do not attribute a result to climate change, El Niño or another driver. The data do not test causes."
+  - "Do not write about the future."
+  - "Do not write about losses, yields, food security, displacement or deaths. The report has no data on impacts."
+  - "Give no advice. Recommendations stay in the sections written by rules."
+  - "Connect results only with the words listed under linking."
+  - "Call an indicator by the name used in the labels."

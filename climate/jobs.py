@@ -169,6 +169,9 @@ def _run(job_id):
         elif j["kind"] == "generate_report":
             from .report import engine
             res = engine.generate(a, lambda text: beat(stage=text))
+        elif j["kind"] == "add_interpretation":
+            from .report import engine
+            res = engine.interpret(a["report_id"], a["paragraphs"], a.get("model"), lambda text: beat(stage=text))
         else:
             res = analysis.analyze(progress=progress, **a)
         stop.set()

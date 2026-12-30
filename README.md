@@ -2,7 +2,7 @@
 
 **Ask climate questions about Africa in plain language, and get calculated answers, maps and reports.**
 
-Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude eighteen tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude twenty tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
 
 > *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
 > *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
@@ -14,7 +14,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 
 *Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
 
-**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The eighteen tools](#the-eighteen-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twenty tools](#the-twenty-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
 ## What it does
 
@@ -38,7 +38,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 ## Why use it
 
 - **No programming.** A question replaces the usual chain of downloading, cutting, calculating, testing and mapping.
-- **Numbers are calculated, not guessed.** The assistant receives its figures from the data on your disk. The text of a report is written by fixed rules; no language model writes any of it.
+- **Numbers are calculated, not guessed.** The assistant receives its figures from the data on your disk. The text of a report is written by fixed rules. Only if you ask for it, a language model adds one labelled section: the program inserts and checks its numbers, and its reasoning is left for a person to review.
 - **One method everywhere.** Every country is treated with the same data, reference period and tests, so results can be compared.
 - **Honest about uncertainty.** Trends are corrected for autocorrelation and for testing many cells at once. Dry areas where an index has no meaning are left out and marked, not filled.
 - **Traceable.** Every result file states its data, years, settings, versions and date. A report links each sentence to its numbers.
@@ -52,7 +52,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 ```mermaid
 flowchart LR
     U[You ask a question] --> A[AI assistant]
-    A <-->|MCP over stdio| S[server.py<br/>18 tools]
+    A <-->|MCP over stdio| S[server.py<br/>20 tools]
     S --> J[Background job]
     D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
     Q --> C[Calculation<br/>indices, trends, drought]
@@ -79,7 +79,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 
 | Part | Technology | Used for |
 |---|---|---|
-| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The eighteen tools an assistant can call |
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twenty tools an assistant can call |
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
@@ -97,7 +97,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 | File | Purpose |
 |---|---|
-| `server.py` | MCP server: the eighteen tools and their descriptions |
+| `server.py` | MCP server: the twenty tools and their descriptions |
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
@@ -168,7 +168,7 @@ Start a new conversation and begin with "Using the climate tools":
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
 
-## The eighteen tools
+## The twenty tools
 
 | Tool | Purpose |
 |---|---|
@@ -188,6 +188,8 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 | `export_gis` | GeoTIFF, web map tiles and STAC metadata |
 | `generate_report` | Complete report as PDF, HTML and Word |
 | `validate_report` | Check a saved report again |
+| `get_report_evidence` | The stored results of a report as a short list of facts |
+| `add_interpretation` | Add a section written by the assistant, labelled as AI-assisted, to a copy of a report |
 | `job_status`, `cancel_job` | Follow or stop a background job |
 
 ## Quality and checks
@@ -209,6 +211,7 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 - **Mean temperature** comes from ERA5, maximum and minimum from AgERA5. ERA5 warms faster than the middle of the two: 0.33 against 0.28 °C per decade for Africa in 1981-2025, with the largest gap found in the Congo Basin (0.38 against 0.24). Name the source with every temperature trend.
 - **Return levels are not design rainfall.** CHIRPS is smoother than rain gauges, and 45 years say little about rarer events.
 - **Start and end of the rainy season** follow one rain-based rule for all of Africa, not the rule of a crop or a national service.
+- **The reasoning in an AI-assisted section is not verified by the program.** Its numbers and wording are checked, its conclusions are not. Read [how it works](docs/interpretation.md) before you use one.
 - **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
 
 ## Data and terms
@@ -227,6 +230,7 @@ The boundaries and names shown and the designations used on the maps do not impl
 
 - [User guide](USER_GUIDE.md): plain instructions
 - [Reports and maps](docs/reports.md): options, files and states of a report; the print map collection
+- [The AI-assisted section](docs/interpretation.md): how it works, its rules, and what the checks can not find, with an [example](docs/examples/2026-12-30_Rainfall-and-drought-in-Kenya_interpreted.pdf)
 - [Methods](docs/methods.md): definitions, choices and their reasons
 - [Checks against other data](docs/validation.md)
 - [Report a problem](https://github.com/YonSci/climate-analysis-mcp/issues): say what you asked, what happened, and what `python -m climate.doctor` shows

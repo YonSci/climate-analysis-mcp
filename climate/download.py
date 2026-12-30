@@ -319,7 +319,7 @@ def _era5_monthly(start: int, end: int, progress) -> list[Path]:
 
 AGERA5 = "sis-agrometeorological-indicators"
 AGERA5_STAT = {"tasmax": ("24_hour_maximum", "Temperature_Air_2m_Max_24h"), "tasmin": ("24_hour_minimum", "Temperature_Air_2m_Min_24h"),
-               "vp": ("24_hour_mean", "Vapour_Pressure_Mean")}
+               "vp": ("24_hour_mean", "Vapour_Pressure_Mean_24h")}
 
 
 def agera5_request(name: str, year: int, stop: threading.Event, months: int = 12):

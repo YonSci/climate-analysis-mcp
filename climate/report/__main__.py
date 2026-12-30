@@ -6,6 +6,7 @@
     python -m climate.report make --region Kenya --template drought
     python -m climate.report make --region Kenya --template bulletin --month 2026-11
     python -m climate.report review REPORT_ID --reviewer "Name" --role "Climatologist" --decision approve --note "What was reviewed"
+    python -m climate.report review REPORT_ID ... --ai-section-read     (for a report with the section "Synthesis (AI-assisted)")
     python -m climate.report authorise REPORT_ID --by "Name" --role "Head of unit"
 """
 import argparse
@@ -39,6 +40,7 @@ def main():
     v.add_argument("--role", default="")
     v.add_argument("--decision", choices=["approve", "changes"], required=True)
     v.add_argument("--note", default="")
+    v.add_argument("--ai-section-read", action="store_true", help="I have read the section written by a language model (needed to approve a report that has one)")
     z = s.add_parser("authorise", help="a second person releases a reviewed report as an approved revision")
     z.add_argument("id")
     z.add_argument("--by", required=True)
@@ -60,7 +62,7 @@ def main():
             from .clearance import authorise
             x = authorise(engine.folder_of(a.id), a.by, a.role, a.note)
         else:
-            x = engine.record_review(engine.folder_of(a.id), a.reviewer, a.note, a.decision, a.role)
+            x = engine.record_review(engine.folder_of(a.id), a.reviewer, a.note, a.decision, a.role, a.ai_section_read)
     except ValueError as e:
         sys.exit(f"Not possible: {e}")
     print(json.dumps(x, indent=1, ensure_ascii=False))

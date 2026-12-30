@@ -1,0 +1,83 @@
+{
+ "submitted": [
+  [
+   "Annual rainfall in {rainfall.annual.all.recent:place} was {rainfall.annual.all.recent} in {cfg:new}, which is {rainfall.annual.all.change:abs} more than in {cfg:base}.",
+   "This difference between the periods contrasts with the test over {rainfall.annual.all.trend:period}, in which no trend was detected ({rainfall.annual.all.trend}, {rainfall.annual.all.trend_p:p}).",
+   "The interval of that trend, from {rainfall.annual.all.trend_low} to {rainfall.annual.all.trend_high}, includes both signs.",
+   "Only {rainfall.annual.all.area_up} of the tested area shows a significant increase."
+  ],
+  [
+   "The higher rainfall of {cfg:new} occurs alongside a smaller share of months in drought by SPI-12, with {drought.all.recent} against {drought.all.ref} in the reference period.",
+   "This agreement is no independent confirmation, since both results rest on the same rainfall product {C006}."
+  ],
+  [
+   "The longest dry spell of the year, with {CDD.annual.all.recent} in {cfg:new} and {CDD.annual.all.ref} in the reference period, contrasts with this pattern: it was not shorter in the wetter period.",
+   "Results on dry spells are less certain than annual totals {C010}."
+  ],
+  [
+   "Taken together, the recent level of {rainfall.annual.all.recent} describes a wetter period, and the stored results do not show a lasting change for the whole area."
+  ]
+ ],
+ "model": "Claude Opus 5.6",
+ "date": "2026-12-30T11:26:31Z",
+ "validator_version": "1",
+ "rules_version": "1",
+ "register": "technical",
+ "sentences": [
+  {
+   "claim": "C014",
+   "results": [
+    "rainfall.annual.all.recent",
+    "rainfall.annual.all.change"
+   ]
+  },
+  {
+   "claim": "C015",
+   "results": [
+    "rainfall.annual.all.trend",
+    "rainfall.annual.all.trend_p"
+   ]
+  },
+  {
+   "claim": "C016",
+   "results": [
+    "rainfall.annual.all.trend_low",
+    "rainfall.annual.all.trend_high"
+   ]
+  },
+  {
+   "claim": "C017",
+   "results": [
+    "rainfall.annual.all.area_up"
+   ]
+  },
+  {
+   "claim": "C018",
+   "results": [
+    "drought.all.recent",
+    "drought.all.ref"
+   ]
+  },
+  {
+   "claim": "C019",
+   "results": []
+  },
+  {
+   "claim": "C020",
+   "results": [
+    "CDD.annual.all.recent",
+    "CDD.annual.all.ref"
+   ]
+  },
+  {
+   "claim": "C021",
+   "results": []
+  },
+  {
+   "claim": "C022",
+   "results": [
+    "rainfall.annual.all.recent"
+   ]
+  }
+ ]
+}
