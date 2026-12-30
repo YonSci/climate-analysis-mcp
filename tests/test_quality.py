@@ -289,3 +289,14 @@ def test_soil_moisture_is_left_out_where_era5_has_breaks(data):
             assert "breaks" in maps._style(z.load(), z[v], v, None)[4]
             c = z.sel(latitude=LAT[2], longitude=LON[2]); assert np.isnan(float(c[v])) and int(c.exclusion) == analysis.NO_DATA
     assert len(analysis.REASONS) == analysis.SOIL_BREAKS + 1
+
+
+def test_agera5_humidity_is_read_by_the_name_in_the_files(tmp_path, monkeypatch):
+    """The files of AgERA5 v2.0 call it Vapour_Pressure_Mean_24h, in hPa."""
+    import zipfile
+    lat, lon = np.arange(1., -1, -.1), np.arange(20., 22, .1); z = tmp_path / "a.zip"; got = {}
+    d = xr.Dataset({"Vapour_Pressure_Mean_24h": (("time", "lat", "lon"), np.full((1, len(lat), len(lon)), 21.5, "float32"), {"units": "hPa"})}, coords={"time": [np.datetime64("2001-01-01")], "lat": lat, "lon": lon})
+    d.to_netcdf(tmp_path / "vp.nc", engine="h5netcdf")
+    with zipfile.ZipFile(z, "w") as q: q.write(tmp_path / "vp.nc", "vp.nc")
+    monkeypatch.setattr(download, "_save", lambda da, *a: got.update(da=da)); download.agera5_convert(z, "vp", 2001)
+    assert np.nanmin(got["da"]) == pytest.approx(21.5, abs=1e-4) == np.nanmax(got["da"]) and got["da"].attrs["units"] == "hPa"
