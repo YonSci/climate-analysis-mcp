@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, areas, compare, gis, jobs, maps, regions, registry, returns
+from climate import analysis, areas, compare, gis, jobs, maps, regions, registry, returns, risk
 from climate.config import DATA
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES, ReportRequest, resolve as resolve_report
@@ -118,6 +118,22 @@ def compare_regions(region_list: list[str], indicators: list[str] | None = None,
     The value of a place is that of its grid cell (about 28 km), not of a station: say so. work: short name of the request. Starts a job."""
     ask = compare.plan(region_list, indicators, season, start_year, end_year)
     return jobs.start("compare_regions", dict(region_list=list(region_list), indicators=ask["indicators"], season=season, start_year=start_year, end_year=ask["end_year"], work=work))
+
+
+@tool
+def list_risk_domains() -> dict:
+    """The domains of assess_risk (agriculture, water, floods, health, food security, infrastructure): the climate hazards that are calculated, the exposure and vulnerability data the user must supply, and what is still missing for a risk assessment."""
+    return risk.catalogue()
+
+
+@tool
+def assess_risk(domain: Literal[tuple(risk.domains())], region_list: list[str], data: str | None = None, combine: bool = False, start_year: int = 1981, end_year: int | None = None, work: str | None = None) -> dict:
+    """Climate risk evidence for a domain and up to 20 regions, with hazard, exposure, vulnerability and risk kept apart. Starts a job; the files are in outputs/risk/DATE_WORK/.
+    Without data: the hazard only (how often and how strongly the years after 2010 were extreme for each place), and an empty form for exposure and vulnerability. Never call this a risk.
+    data: name of a CSV file of the user in data/exposure/ with component, place, indicator, value, unit, year, source, higher_means. Never invent or estimate such figures yourself; only the user supplies them, with their source.
+    combine=true, only when the user asks for it and gives both parts for at least five regions: a relative ranking with the range of ranks under other choices. Say that it orders these regions only and is neither a probability nor a loss."""
+    ask = risk.plan(domain, region_list, data, combine, start_year, end_year)
+    return jobs.start("assess_risk", dict(domain=domain, region_list=list(region_list), data=data, combine_parts=combine, start_year=start_year, end_year=ask["end_year"], work=work))
 
 
 @tool

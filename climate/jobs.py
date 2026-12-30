@@ -169,6 +169,9 @@ def _run(job_id):
         elif j["kind"] == "compare_regions":
             from . import compare
             res = compare.compare_regions(progress=progress, **a)
+        elif j["kind"] == "assess_risk":
+            from . import risk
+            res = risk.assess_risk(progress=progress, **a)
         elif j["kind"] == "generate_report":
             from .report import engine
             res = engine.generate(a, lambda text: beat(stage=text))

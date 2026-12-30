@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-two-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-four-tools)
 
 ## 1. Start using it
 
@@ -224,7 +224,7 @@ The program records these names but can not check who typed them.
 
 There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The twenty-two tools
+## 10. The twenty-four tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -244,6 +244,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `analyze_month` | One month compared with normal |
 | `make_map`, `make_map_panels` | One map, or several on a sheet |
 | `export_gis` | Files for GIS and web maps |
+| `list_risk_domains`, `assess_risk` | Climate risk evidence for agriculture, water, floods, health, food security or infrastructure |
 | `generate_report`, `validate_report` | Make a report, or check a saved one |
 | `get_report_evidence`, `add_interpretation` | Read the results of a report, and add an AI-assisted section to a copy of it |
 | `job_status`, `cancel_job` | Follow or stop background work |
