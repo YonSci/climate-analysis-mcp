@@ -1,6 +1,6 @@
 """The optional section "Synthesis (AI-assisted)". The short list of facts that a saved report gives to the assistant, and the checks of
 the sentences that come back."""
-import csv, json, re, shutil, sys
+import csv, json, os, re, shutil, sys
 from pathlib import Path
 import pytest
 
@@ -284,3 +284,67 @@ def test_second_section_rejection_and_wrong_parents(derived, tmp_path_factory):
     (parent / "statistics.csv").write_bytes((parent / "statistics.csv").read_bytes() + b"\n")
     with pytest.raises(ValueError, match="were changed"): run(text)
     assert len(list(root.iterdir())) == 3
+
+
+# ------------------------------------------------------------------ review, and the rules again later
+
+def html_only(derived, root):
+    """A small copy of the derived report with its HTML file only, so that a check takes seconds."""
+    f = root / Path(derived[3]["folder"]).name; shutil.copytree(derived[3]["folder"], f); m = json.loads((f / "audit/manifest.json").read_text(encoding="utf-8"))
+    for n in [n for n in m["files"] if n.endswith((".pdf", ".docx")) and "/" not in n]: (f / n).unlink(); del m["files"][n]
+    (f / "audit/manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    return f
+
+
+def test_approval_needs_the_section_to_be_read(derived, tmp_path_factory):
+    f = html_only(derived, tmp_path_factory.mktemp("r"))
+    with pytest.raises(ValueError, match="Read it, and confirm"): engine.record_review(f, "Reviewer A", "Read", role="Climatologist")
+    assert not (f / "audit/review.json").exists() and engine.validate(f)["state"] == "ready_for_review"
+    assert engine.record_review(f, "Reviewer A", "Sentence 2 is unclear", "changes")["state"] == "changes_requested"
+    v = engine.record_review(f, "Reviewer A", "Read in full", role="Climatologist", ai_section_read=True); assert v["state"] == "reviewed" and v["review"]["ai_section_read"] is True and v["passed"]
+    assert engine.clearance.history(f)[-1]["ai_section_read"] is True
+    j = f / "audit/review.json"; r = json.loads(j.read_text(encoding="utf-8")); del r["ai_section_read"]; j.write_text(json.dumps(r), encoding="utf-8")
+    assert engine.validate(f)["state"] == "ready_for_review"                        # a review without the statement does not count
+    with pytest.raises(ValueError, match="can not be authorised"): engine.clearance.authorise(f, "Person B", "Head")
+
+
+def test_a_report_without_the_section_is_reviewed_as_before(two, tmp_path_factory):
+    f = tmp_path_factory.mktemp("w") / two[0].name; shutil.copytree(two[0], f); v = engine.record_review(f, "Reviewer A"); assert v["state"] == "reviewed" and "ai_section_read" not in v["review"]
+    assert not [c for c in engine.validate(f)["failed_checks"] if "AI-assisted" in c]
+
+
+def test_newer_rules_are_applied_to_an_old_section(derived, tmp_path_factory, monkeypatch):
+    f = html_only(derived, tmp_path_factory.mktemp("n")); assert engine.validate(f)["passed"]
+    monkeypatch.setitem(interpret.FIND, "advice", interpret._pattern(["stands behind"])); monkeypatch.setitem(facts.WORDS, "version", "2")
+    v = engine.validate(f); assert not v["passed"] and len(v["failed_checks"]) == 1 and "no advice (stands behind)" in v["failed_checks"][0] and "rules have changed" in v["failed_checks"][0]
+
+
+@pytest.mark.parametrize("what,found", [("text", "AI-assisted section: text"), ("label", "AI-assisted section: label"), ("record", "AI-assisted section: record")])
+def test_a_changed_section_is_found_also_with_new_checksums(derived, tmp_path_factory, what, found):
+    f = html_only(derived, tmp_path_factory.mktemp("c")); a = f / "audit"
+    if what == "text": x = json.loads((a / "interpretation.json").read_text(encoding="utf-8")); x["submitted"][0][0] = x["submitted"][0][0].replace("mean", "level"); (a / "interpretation.json").write_text(json.dumps(x), encoding="utf-8")
+    if what == "label": x = json.loads((a / "report.json").read_text(encoding="utf-8")); x["blocks"] = [b for b in x["blocks"] if b["type"] != "ai_note"]; (a / "report.json").write_text(json.dumps(x), encoding="utf-8")
+    if what == "record": (a / "interpretation.json").unlink()
+    m = json.loads((a / "manifest.json").read_text(encoding="utf-8")); m["files"] = {n: x | {"sha256": engine.sha(f / n)} for n, x in m["files"].items() if (f / n).is_file()}; (a / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    assert any(found in c for c in engine.validate(f)["failed_checks"])
+
+
+def test_an_approved_report_keeps_its_section_and_its_state_when_rules_change(derived, tmp_path_factory, monkeypatch):
+    f = tmp_path_factory.mktemp("a") / "r"; shutil.copytree(derived[3]["folder"], f)
+    engine.record_review(f, "Reviewer A", "Read", role="Climatologist", ai_section_read=True)
+    a = Path(engine.clearance.authorise(f, "Person B", "Head")["folder"]); v = engine.validate(a)
+    assert v["state"] == "approved" and v["passed"] and (a / "audit/interpretation.json").is_file()
+    monkeypatch.setitem(interpret.FIND, "advice", interpret._pattern(["stands behind"])); v = engine.validate(a)
+    assert v["state"] == "approved" and not v["passed"] and engine.RULES_NOW in v["failed_checks"][0]       # a finding, but not a change of the approved files
+    os.chmod(a / "audit/interpretation.json", 0o644); (a / "audit/interpretation.json").unlink(); assert engine.validate(a)["state"] == "changed_after_approval"
+
+
+def test_command_line_asks_for_the_statement(derived, tmp_path_factory, monkeypatch, capsys):
+    from climate.report import __main__ as cli
+    f = html_only(derived, tmp_path_factory.mktemp("l")); monkeypatch.setattr(engine, "FOLDER", f.parent); go = ["x", "review", f.name, "--reviewer", "Reviewer A", "--role", "Climatologist", "--decision", "approve"]
+    monkeypatch.setattr("sys.argv", go)
+    with pytest.raises((SystemExit, ValueError)) as e: cli.main()
+    assert "--ai-section-read" in str(e.value) and not (f / "audit/review.json").exists()
+    monkeypatch.setattr("sys.argv", [*go, "--ai-section-read"])
+    with pytest.raises(SystemExit) as e: cli.main()
+    assert not e.value.code and '"state": "reviewed"' in capsys.readouterr().out

@@ -376,6 +376,32 @@ def list_reports() -> list[str]:
     return [f.name for f in sorted([*FOLDER.glob("[!.]*_*"), *(FOLDER / "approved").glob("[!.]*_*")], key=lambda p: p.stat().st_mtime, reverse=True) if (f / "audit" / "validation.json").is_file()] if FOLDER.exists() else []
 
 
+RULES_NOW = "AI-assisted section: rules for sentences"
+
+
+def _synthesis_checks(folder: Path, r: dict, claims: dict, manifest: dict) -> list[dict]:
+    """The section written by a language model: still labelled, still the text that was submitted, and still within the rules as they are now."""
+    out, f = [], folder / "audit" / "interpretation.json"
+    if not f.is_file():
+        return [check.rule("evidence", "AI-assisted section: record", False, "audit/interpretation.json says who wrote the section, when and by which rules", "the file is missing")]
+    i, s = json.loads(f.read_text(encoding="utf-8")), facts.Saved(folder)
+    label = [b["text"] for b in r["blocks"] if b["type"] == "ai_note"] == [interpret_.NOTE.format(model=i["model"])] and any(k == "AI-assisted section" and i["model"] in v for k, v in r["facts"])
+    out.append(check.rule("evidence", "AI-assisted section: label", label, "the title page and the note under the heading say that a language model wrote the section", "both are there" if label else "a label is missing or changed"))
+    said = [c["text"] for c in claims["claims"] if c["kind"] == interpret_.KIND]
+    try:
+        same = said == [interpret_.fill(t.strip(), s) for p in i["submitted"] for t in p]
+    except (KeyError, RuntimeError, ValueError):
+        same = False
+    out.append(check.rule("evidence", "AI-assisted section: text", same, "the sentences are the submitted ones, with the stored numbers", f"{len(said)} sentences{'' if same else ', not the submitted ones'}"))
+    problems = interpret_.validate(i["submitted"], s, i.get("register") or facts.register(s))
+    then, now = (i.get("validator_version"), i.get("rules_version")), (interpret_.VERSION, facts.WORDS["version"])
+    seen = "; ".join(f"paragraph {q['paragraph']}, sentence {q['sentence']}: {q['rule']}{' (' + q['found'] + ')' if q.get('found') else ''}" for q in problems[:3])
+    out.append(check.rule("evidence", RULES_NOW, not problems, "every sentence passes the rules of the present version",
+                          (f"{len(problems)} broken: {seen}" if problems else f"{len(said)} sentences passed") + (f". The rules have changed since the section was written (then {then[0]}/{then[1]}, now {now[0]}/{now[1]})" if then != now else ""),
+                          severity="critical", action="Make a new section from the original report."))
+    return out
+
+
 def validate(folder: Path) -> dict:
     """Checks a saved report again: unchanged files, text against numbers, editions against the record."""
     folder = Path(folder)
@@ -391,36 +417,44 @@ def validate(folder: Path) -> dict:
     checks += check.editions(r, files)
     for k, f in files.items():
         checks += {"html": check.html_file, "pdf": check.pdf_file, "docx": check.docx_file}[k](f, r)
+    section = any(b["type"] == "ai_note" for b in r["blocks"]) or "parent" in manifest
+    if section:
+        checks += _synthesis_checks(folder, r, claims, manifest)
     if log_bad := not clearance.unbroken(clearance.history(folder)):
         checks.append(check.rule("evidence", "Clearance history", not log_bad, "no entry was changed or removed", "the checksums of the entries do not follow each other"))
     failed = [c for c in checks if c["status"] == "failed"]
     review = folder / "audit" / "review.json"
     rev = json.loads(review.read_text(encoding="utf-8")) if review.is_file() else None
     current = bool(rev) and all((folder / n).is_file() and sha(folder / n) == h for n, h in rev["files"].items())
-    approve = current and rev.get("decision", "approve") == "approve"
+    approve = current and rev.get("decision", "approve") == "approve" and (not section or rev.get("ai_section_read") is True)
     log = clearance.history(folder)
     if old["state"] == "approved":
-        current, state = True, "changed_after_approval" if failed or not clearance.unbroken(log) else "approved"
+        hard = [c for c in failed if c["rule"] != RULES_NOW]                # newer word lists do not change the files that were approved
+        current, state = True, "changed_after_approval" if hard or not clearance.unbroken(log) else "approved"
     else:
-        state = "draft_partial" if failed else ("reviewed" if approve else "changes_requested") if current and old["state"] == "ready_for_review" else old["state"]
+        state = "draft_partial" if failed else ("reviewed" if approve else "changes_requested" if rev.get("decision") == "changes" else old["state"]) if current and old["state"] == "ready_for_review" else old["state"]
     return {"report_id": old["report_id"], "state": state, "passed": not failed, "checks_run": len(checks), "failed_checks": [f"{c['rule']}: {c['observed'][:250]}" for c in failed][:8], "earlier_summary": old["summary"], "clearance": clearance.stages(folder, rev, current), "clearance_history_intact": clearance.unbroken(log), "notice": clearance.NOTICE,
-            "review": ({k: rev[k] for k in ("reviewer", "role", "date", "decision", "note") if k in rev} | {"covers_these_files": current}) if rev else "No scientific review has been recorded."}
+            "review": ({k: rev[k] for k in ("reviewer", "role", "date", "decision", "note", "ai_section_read") if k in rev} | {"covers_these_files": current}) if rev else "No scientific review has been recorded."}
 
 
-def record_review(folder: Path, reviewer: str, note: str = "", decision: str = "approve", role: str = "") -> dict:
-    """Notes who has reviewed which files, and whether they approve them or ask for changes. Only a person can do this, from the command line."""
+def record_review(folder: Path, reviewer: str, note: str = "", decision: str = "approve", role: str = "", ai_section_read: bool = False) -> dict:
+    """Notes who has reviewed which files, and whether they approve them or ask for changes. Only a person can do this, from the command line.
+    A report with a section written by a language model can only be approved by a person who says that they have read that section."""
     folder = Path(folder)
+    section = (folder / "audit" / "interpretation.json").is_file()
     if not reviewer.strip():
         raise ValueError("Give the name of the reviewer.")
     if decision not in ("approve", "changes"):
         raise ValueError("decision must be 'approve' or 'changes'.")
     if decision == "changes" and not note.strip():
         raise ValueError("Say in the note which changes are needed.")
+    if section and decision == "approve" and not ai_section_read:
+        raise ValueError(f"This report has a section written by a language model, “{interpret_.TITLE}”. Its reasoning is checked by no program. Read it, and confirm that with --ai-section-read.")
     if folder.parent.name == "approved":
         raise ValueError("An approved revision can not be changed. Review the report it was made from, or a new one.")
     if not validate(folder)["passed"]:
         raise ValueError("The report does not pass its checks, so a review can not be recorded.")
     files = {f.name: sha(f) for f in _edition_files(folder).values()}
-    _dump(folder / "audit" / "review.json", {"reviewer": reviewer.strip(), "role": role.strip(), "date": date.today().isoformat(), "decision": decision, "note": note, "files": files, "notice": clearance.NOTICE})
-    clearance.note(folder, stage="scientific_review", result=decision, by=reviewer.strip(), role=role.strip(), remark=note, reviewed_files=files)
+    _dump(folder / "audit" / "review.json", {"reviewer": reviewer.strip(), "role": role.strip(), "date": date.today().isoformat(), "decision": decision, "note": note, **({"ai_section_read": bool(ai_section_read)} if section else {}), "files": files, "notice": clearance.NOTICE})
+    clearance.note(folder, stage="scientific_review", result=decision, by=reviewer.strip(), role=role.strip(), remark=note, **({"ai_section_read": bool(ai_section_read)} if section else {}), reviewed_files=files)
     return validate(folder)
