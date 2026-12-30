@@ -425,7 +425,7 @@ def _key(pg: Page, L: Layers):
     mid = lambda k: top + (n - 1 - k + 0.5) * sh        # the highest class is on top
     for k, c in enumerate(p.colors):
         pg.box(x, top + (n - 1 - k) * sh + gap / 2, sw, sh - gap, facecolor=c)
-    tx, s, num = x + sw + 1.6, st.SIZE["key"], lambda b: st.number(b, div)
+    tx, s, num = x + sw + 1.6, st.SIZE["key"], lambda b: st.number(b, st.signed(p))
     room = w - sw - 1.6
     if p.labels:
         for k, t in enumerate(p.labels):

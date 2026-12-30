@@ -949,7 +949,7 @@ class Story:
     def annexes(self):
         w, s, ev, p, b = self.w, self.s, self.ev, self.p, self.b
         self.head("Definitions and methods", annex=True)
-        self.table("definitions", "Definitions of the indicators", ["Indicator", "Definition", "Unit"], [[SHORT[k], DEFINITION[k], "% of mean" if k == "rainfall_cv" else stats.unit_text({"dry_spells": "days"}.get(k) or {"rainfall": "mm"}.get(k) or ev.results.get(f"{k}.annual.all.ref", type("U", (), {"unit": "degC"})).unit) or "standard units"] for k in s["indicators"] if self.uses(k)], "Definitions follow the program code of the server.")
+        self.table("definitions", "Definitions of the indicators", ["Indicator", "Definition", "Unit"], [[SHORT[k], DEFINITION[k], "% of mean" if k == "rainfall_cv" else stats.unit_text(self.unit_of(k)) or "standard units"] for k in s["indicators"] if self.uses(k)], "Definitions follow the program code of the server.")
         self.bullets([
             w.say("Area means: sum of value times area of overlap between cell and region, divided by the sum of these areas, calculated from the exact shapes in an equal-area projection ({cfg:area_proj}). Only cells with a value in all years are used, so a change in coverage can not look like a change in climate.", "method"),
             w.say("Trend: Sen’s slope {cite:sen}, the median of all pairwise slopes, from the real years. Test: Mann–Kendall {cite:mann} with the correction of Hamed and Rao for autocorrelation {cite:hamed}, which may only widen the variance. The {cfg:conf} interval uses the same variance.", "method"),
@@ -978,6 +978,12 @@ class Story:
         self.para(w.say("Every number in this report has a record in the file statistics.csv, with place, period, unit, number of years, coverage and source file. The files evidence.json, manifest.json and validation.json in the audit folder link each sentence to these records and list the input files, settings and versions.", "method"),
                   w.say("Tool version: {cfg:version}. To make the report again, run the command stored in manifest.json with the request saved next to it.", "method"))
 
+    def unit_of(self, k) -> str:
+        """Unit of an indicator. One without a known unit is an error, not a guess."""
+        fixed = {"rainfall": "mm", "dry_spells": "days", "onset": "dates; length in days", "return_levels": "unit of the index", "SPI12": "1", "SPEI12": "1", **dict.fromkeys(("tmax", "tmin", "tmean"), "degC")}
+        r = self.ev.results.get(f"{k}.annual.all.ref")
+        return fixed[k] if k in fixed else r.unit if r else registry.get(k).units
+
     def bulletin(self, credit):
         w, s, ev, b = self.w, self.s, self.ev, self.b
         name = f"{MONTHS[int(s['month'][5:]) - 1]} {s['month'][:4]}"
@@ -997,13 +1003,13 @@ class Story:
         if len(hits) > 1:
             hi, lo = (f(hits, key=lambda q: ev.v(f"month.{q}.pct")) for f in (max, min))
             self.para(w.say("Relative to normal, {h:place} was the wettest region with {h} of normal rainfall, and {l:place} the driest with {l}.", h=f"month.{hi}.pct", l=f"month.{lo}.pct"))
-        self.head("Rainfall and temperature")
+        self.head("Rainfall and temperature" if self.has(f"{a}.warm") else "Rainfall")
         self.table("month", f"{name} by region", ["Region", "Rainfall, mm", "Normal, mm", "Difference, mm", "% of normal", "Rank from the driest", "Area with SPI-3 ≤ −1, %", *(["Temperature minus normal, °C"] if self.has(f"{a}.warm") else [])],
                    [[self.p.names[q], *(("r", f"month.{q}.{x}") for x in ("total", "normal", "anomaly", "pct", "rank", "dry3", *(["warm"] if self.has(f"{a}.warm") else [])))] for q in places], f"Normal: mean of the same month in {base}. Rank among {{cfg:month_years}} years. No percentage is given where the normal is below a few millimetres.")
         self.figure("month", f"Rainfall of {name} in percent of the {base} normal, and rainfall anomaly of the three months ending then (SPI-3). Hatched areas, where present, are usually dry at this time.", f"Two maps of {self.where}: rainfall in percent of normal, and SPI-3.", credit, kind="maps", panels=[["month", "percent_of_normal", None], ["month", "spi_3", None]])
         self.gap_box()
         self.head("Notes")
-        self.bullets([w.say("The bulletin describes one month. It is not a forecast, and one month says nothing about a trend.", "limitation"), w.say("The latest months of CHIRPS and ERA5 can still change when the providers revise them.", "limitation")])
+        self.bullets([*([] if self.has(f"{a}.warm") else [w.say("The temperature of the month is not included, because the data are not on this computer.", "limitation")]), w.say("The bulletin describes one month. It is not a forecast, and one month says nothing about a trend.", "limitation"), w.say("The latest months of CHIRPS and ERA5 can still change when the providers revise them.", "limitation")])
         w.cite("chirps")
         w.cite("mckee")
         if self.has(f"{a}.warm"):
