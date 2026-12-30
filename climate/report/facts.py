@@ -5,6 +5,7 @@ written by the same function that fills the sentences of the report."""
 from __future__ import annotations
 
 import json
+from functools import cached_property
 from pathlib import Path
 
 import yaml
@@ -36,6 +37,10 @@ class Saved:
 
     def v(self, id: str) -> float:
         return self.results[id].value
+
+    @cached_property
+    def known(self) -> set[str]:
+        return set(every(self))
 
     def show(self, id: str, how: str = "") -> str:
         return self.writer.fill("{x" + (":" + how if how else "") + "}", {"x": id})[0]

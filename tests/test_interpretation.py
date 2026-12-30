@@ -1,11 +1,14 @@
-"""The optional section "Synthesis (AI-assisted)". Phase 1: the short list of facts that a saved report gives to the assistant."""
+"""The optional section "Synthesis (AI-assisted)". The short list of facts that a saved report gives to the assistant, and the checks of
+the sentences that come back."""
 import csv, json, shutil, sys
 from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "tests"))
-from climate.report import engine, facts
+from climate.report import engine, facts, interpret, stats
+from climate.report.evidence import NAME, SHORT, Result
+from climate.report.story import Writer
 from test_report import build_data, make
 
 ASK = dict(region="Lesotho", indicators=["rainfall", "rainfall_cv", "CDD", "Rx5day", "SPI12"], formats=["html"])
@@ -99,3 +102,103 @@ def test_reports_without_results_are_refused(two, tmp_path):
     with pytest.raises(ValueError, match="older version"): facts.view(f)
     (f / "audit/validation.json").write_text('{"state": "blocked"}', encoding="utf-8")
     with pytest.raises(ValueError, match="blocked"): facts.view(f)
+
+
+# ------------------------------------------------------------------ the rules for sentences
+
+def small():
+    """A report in memory: West has a detected trend, East a sensitive one, Mid none, and South was withheld."""
+    s = object.__new__(facts.Saved); s.results, s.detected, s.ev = {}, {}, s
+    def add(id, value, kind, unit="mm", signed=False, **k):
+        ind, season, place, what = id.split("."); value = float("nan") if value is None else value
+        s.results[id] = Result(id=id, indicator=ind, statistic=k.pop("statistic", what), place=place, place_name=place.title(), season=season, period=k.pop("period", "1981–2025"), value=None if value != value else value,
+                               display=stats.show(value, unit, kind, signed), unit=unit, kind=kind, source="test", status="withheld" if value != value else "ok", **k)
+    for place, slope, p, check_p, found in (("west", 20.6, .0004, .001, True), ("east", -18.9, .011, .2, True), ("mid", 3.1, .62, .7, False), ("south", None, None, None, False)):
+        a = f"rainfall.annual.{place}"
+        for t in ("trend", "trend_check"):
+            for e, v in (("", slope), ("_low", slope and slope - 9), ("_high", slope and slope + 9)): add(f"{a}.{t}{e}", v, "trend", signed=True, per_decade=True)
+            add(f"{a}.{t}_p", p if t == "trend" else check_p, "p", "1")
+        s.detected[f"{a}.trend"] = found
+        add(f"{a}.ref", slope and 700., "mean", period="1981–2010"); add(f"{a}.change", slope and slope * 2, "change", signed=True, period="2011–2025 minus 1981–2010")
+    add("SPI12.annual.west.trend", .2, "trend", "1", True)
+    s.audit = {"settings": {"base": "1981–2010", "new": "2011–2025", "trend": "1981–2025", "check": "1985–2025", "tests": 61}, "claims": [{"id": "C007", "kind": "limitation", "text": "One rainfall product.", "used": []}, {"id": "C001", "kind": "observation", "text": "x", "used": []}]}
+    s.study, s.state, s.writer = {"audience": "technical"}, "ready_for_review", Writer(s, s.audit["settings"])
+    return s
+
+
+S = small()
+W, E_, M, X = (f"rainfall.annual.{k}.trend" for k in ("west", "east", "mid", "south"))
+OK = f"Annual rainfall in the west increased by {{{W}:abs}} over {{cfg:trend}} ({{{W}_p:p}})."
+rules = lambda *t, register="technical": {q["rule"] for q in interpret.validate([list(t)], S, register)}
+
+RULES = [  # rule, accepted, rejected
+    ("no typed numbers", OK, f"Annual rainfall in the west increased by 20 mm, against {{{W}}} in the trend."),
+    ("no typed numbers", f"The wettest five days of the year and SPI-12 agree with the trend of {{{W}}}.", f"Two regions have the trend of {{{W}}}."),
+    ("known ids", OK, "Annual rainfall in the west has a trend of {rainfall.annual.north.trend}."),
+    ("known ids", f"In {{cfg:new}} the west has a trend of {{{W}}}.", f"With {{cfg:tests}} tests the west has a trend of {{{W}}}."),
+    ("grounded sentences", "The results rest on the data of a single source {C007}.", "The picture is the same in {cfg:trend} in all of the regions."),
+    ("status not_detected", f"The centre shows no detected trend ({{{M}}}, {{{M}_p:p}}).", f"Rainfall in the centre increased by {{{M}}}."),
+    ("status not_detected", f"The trend in the centre is not significant ({{{M}}}).", f"The trend in the centre is significant ({{{M}}})."),
+    ("status sensitive", f"The decrease in the east ({{{E_}}}) is sensitive to the start year.", f"Annual rainfall in the east decreased by {{{E_}:abs}}."),
+    ("status sensitive", f"In the east the trend is sensitive to the first years ({{{E_}}}).", f"The trend in the east is not sensitive to the first years ({{{E_}}})."),
+    ("withheld results", f"The west has a trend of {{{W}}}.", f"The south has a trend of {{{X}}}."),
+    ("withheld results", f"The place is {{{W}:place}}, which is in the west.", f"The place is {{{X}:place}}, which is in the south."),
+    ("direction of the number", f"The west became wetter, by {{{W}:abs}}.", f"Annual rainfall in the west declined, with a trend of {{{W}}}."),
+    ("direction of the number", f"Rainfall in the west was {{rainfall.annual.west.change:abs}} higher in {{cfg:new}}.", f"The trend in the west is {{{W}:abs}} over the record."),
+    ("no causes", f"The increase of {{{W}}} coincides with that of the change, {{rainfall.annual.west.change}}.", f"The increase of {{{W}}} is due to a warmer ocean."),
+    ("no causes", OK, f"The increase of {{{W}}} is consistent with El Nino and with climate\u00a0change."),
+    ("no forecasts", f"Rainfall in the west has increased by {{{W}:abs}}.", f"Rainfall in the west will increase further than {{{W}}}."),
+    ("no impacts", OK, f"The increase of {{{W}}} is good for the harvests of the west."),
+    ("no advice", OK, f"Planners should use the trend of {{{W}}} for the west."),
+    ("wording of associations", f"The increase of {{{W}}} occurs alongside the change of {{rainfall.annual.west.change}}.", f"The increase of {{{W}}} is correlated with the change of {{rainfall.annual.west.change}}."),
+    ("names of indicators", OK, f"Annual precipitation in the west increased by {{{W}:abs}}."),
+    ("language", OK, f"La pluie annuelle dans cette grande région augmente, {{{W}}}."),
+    ("form of a gap", OK, f"The trend in the west {{{W}:rose|fell|did not change}} in the record."),
+    ("form of a gap", f"The west has a clear trend ({{{W}_p:p}}).", f"The west has a clear trend ({{{W}_p}})."),
+    ("format", OK, f"The west has a trend of {{{W}}}. It is the only one of the regions."),
+    ("format", OK, f"The west has a <b>trend</b> of {{{W}}}."),
+]
+
+
+@pytest.mark.parametrize("rule,good,bad", RULES, ids=[f"{i}-{q[0]}" for i, q in enumerate(RULES)])
+def test_each_rule(rule, good, bad):
+    assert interpret.validate([[good]], S) == [] and rule in rules(bad)
+    q = next(q for q in interpret.validate([[good], [good, bad]], S) if q["rule"] == rule); assert (q["paragraph"], q["sentence"]) == (2, 2) and q["change"]
+
+
+@pytest.mark.parametrize("text,rule", [
+    ("Rainfall rose by ２０ mm in the west ({W}).", "no typed numbers"), ("Rainfall rose by ½ in the west ({W}).", "no typed numbers"), ("Rainfall rose by a third of the mean in the west ({W}).", "no typed numbers"),
+    ("The in\u00adcrease in the centre is {M}.", "status not_detected"), ("The centre is DRYING and the trend is {M}.", "status not_detected"), ("The centre became more\u2010frequent in the record ({M}).", "status not_detected"),
+    ("The west rose as a\u2009result of the warm sea ({W}).", "no causes"), ("The rise in the west is climate-change in the data ({W}).", "no causes"), ("The rise in the west ({W}) means food in\u200bsecurity.", "no impacts"),
+    ("The west is wetter than the past [{W}](http://x.org).", "format"), ("The west has {W and the rest is open.", "format"), ("Дождь the west {W}.", "language"),
+    ("The SPI-12 of the west has a significant trend ({SPI12.annual.west.trend}).", "status descriptive")])
+def test_the_usual_ways_around_a_rule(text, rule):
+    assert rule in rules(text.replace("{W", "{" + W).replace("{M}", "{" + M + "}"))
+
+
+def test_length():
+    n = len(interpret.fill(OK, S).split()); fits = interpret.WORDS_MAX // n
+    assert interpret.validate([[OK] * fits], S) == [] and [q["rule"] for q in interpret.validate([[OK] * (fits + 1)], S)] == ["length"]
+    assert interpret.validate([[OK]] * 5, S) == [] and [q["rule"] for q in interpret.validate([[OK]] * 6, S)] == ["length"]
+
+
+def test_the_policy_register_may_use_other_names():
+    t = f"Annual precipitation in the west increased by {{{W}:abs}}."; assert rules(t) == {"names of indicators"} and not rules(t, register="policy")
+
+
+def test_names_of_the_report_break_no_rule():
+    for n in {*NAME.values(), *SHORT.values()}: assert not rules(f"{n} is shown for the west, with a trend of {{{W}}}."), n
+
+
+def test_wrong_input_gets_an_answer():
+    for bad in (None, [], [[]], "text", [["a"], "b"], [[""]], [[5]]): assert interpret.validate(bad, S)[0]["rule"] == "format", bad
+
+
+def test_the_filled_sentence_has_the_stored_numbers():
+    assert interpret.fill(OK, S) == "Annual rainfall in the west increased by 20.6\u00a0mm per decade over 1981–2025 (p\u00a0<\u00a00.001)."
+
+
+def test_validation_writes_nothing(two):
+    before = {q: q.stat().st_mtime_ns for q in two[0].parent.rglob("*")}; s = facts.Saved(two[0])
+    assert interpret.validate([["The mean of the area is {rainfall.annual.all.ref} in {cfg:base}."], ["It was 5."]], s) and before == {q: q.stat().st_mtime_ns for q in two[0].parent.rglob("*")}
+    assert interpret.validate([["The mean of the area is {rainfall.annual.all.ref} in {cfg:base}."]], s) == []
