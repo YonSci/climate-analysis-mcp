@@ -258,6 +258,9 @@ def test_existing_results_incomplete_and_stale_data(world):
     # nothing is calculated again, and the numbers are those of the first report
     m = json.loads((Path(old["folder"]) / "audit/manifest.json").read_text(encoding="utf-8")); assert {x["used_as"] for x in m["results_used"].values()} == {"chosen in the request"} and not old["additional_results"] and all(len(x["sha256"]) == 64 for x in m["results_used"].values())
     assert parts(old["folder"])[2]["rainfall.annual.all.trend"].value == parts(a["folder"])[2]["rainfall.annual.all.trend"].value and old["state"] == "ready_for_review"
+    # exactly the supplied files, byte for byte, and no other
+    from climate.quality import file_sha256
+    assert {Path(k).name for k in m["results_used"]} == {Path(k).name for k in used} and all(x["sha256"] == file_sha256(tmp / "out" / k) for k, x in m["results_used"].items())
     # a missing indicator is a named gap, and the report says that it is a draft
     assert part["state"] == "draft_partial" and part["gaps"][0]["indicator"] == "tmean"; html = Path(part["files"]["html"]).read_text(encoding="utf-8")
     assert "Draft, incomplete" in html and "Not available: Mean temperature" in html
