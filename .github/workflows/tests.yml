@@ -1,0 +1,26 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        part: ["tests/test_climate.py tests/test_quality.py tests/test_publication.py tests/test_indicators.py", tests/test_report.py, tests/test_server.py, tests/test_products.py, tests/test_interpretation.py, "tests/test_areas.py tests/test_risk.py tests/test_periods.py", "tests/test_tools.py tests/test_required.py tests/test_cmip6.py"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m climate.boundaries
+      - run: python -m pytest -q ${{ matrix.part }}
