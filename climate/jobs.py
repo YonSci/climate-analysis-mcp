@@ -163,6 +163,7 @@ def _run(job_id):
         while not stop.wait(15):
             beat()
 
+    beat()                                                  # the process number is known at once, so the job can be cancelled from the start
     threading.Thread(target=pulse, daemon=True).start()
     a = dict(j["args"])
     years = a.get("baseline") if j["kind"] == "generate_report" else a.pop("baseline", None)
