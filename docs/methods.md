@@ -86,6 +86,7 @@ Run from this folder, in PowerShell:
     .venv\Scripts\python tests\audit_report.py REPORT_ID         # headline rainfall numbers of a report, with separate code
     .venv\Scripts\python tests\audit_temperature.py             # the same for temperature and SPEI-12, at 9 places
     .venv\Scripts\python tests\audit_tmean.py                   # the same for ERA5 mean temperature, and against AgERA5
+    .venv\Scripts\python tests\audit_spi_datasets.py          # SPI of CHIRPS and of GPCC, each against SciPy, at 8 places
     .venv\Scripts\python tests\compare_gpcc.py                  # CHIRPS against gauge-only GPCC data
     .venv\Scripts\python tests\compare_gpcc_2025.py             # December 2025 drought against GPCC
     .venv\Scripts\python tests\validate_notebooks.py Zambia       # compare with the notebook results; needs files that are not here

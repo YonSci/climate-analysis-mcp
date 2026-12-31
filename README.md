@@ -208,7 +208,7 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 
 ## Quality and checks
 
-- **Automated tests** (more than 200) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`.
+- **Automated tests** (more than 200) cover the calculations, data checks, maps, reports and a real MCP client. They run on made-up data, so nobody needs the download to run them: `.venv\Scripts\python -m pytest tests`. [docs/testing.md](docs/testing.md) lists what each test shows, and [docs/performance.md](docs/performance.md) the time and memory for all of Africa.
 - **Separate recalculation:** scripts that share no calculation code with the program repeat drought events and dry spells at 11 places, the SPI over 1 to 48 months at 8 places, temperature at 9 places, and the main numbers of a report.
 - **Comparison with other data:** rainfall trends were compared with GPCC rain-gauge data; see [docs/validation.md](docs/validation.md), also for where the two disagree.
 - **Pictures are tested too:** maps of made-up data are compared with stored reference pictures, so a moved, missing or recoloured part is found.

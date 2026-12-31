@@ -32,6 +32,7 @@ CHIRPS = "Rainfall: CHIRPS v3.0 final, daily RNL product, 0.25° (doi:10.15780/G
 ERA5 = "Temperature: ERA5 monthly means, 0.25° (doi:10.24381/cds.f17050d7)."
 MOISTURE = "Soil moisture and humidity: ERA5 monthly means, 0.25° (doi:10.24381/cds.f17050d7)."
 AGERA5 = "Temperature: AgERA5 v2.0, averaged to 0.25° (doi:10.24381/cds.6c68c9bb)."
+HUMID = AGERA5.replace("Temperature", "Temperature and humidity", 1)
 SPLIT = " Daily amounts are 5-day totals split with ERA5 timing."
 
 # title, what one value means, class limits, colours, reason for cells without a value
@@ -175,7 +176,7 @@ def free(ds, variable, period) -> dict | None:
         what, unit = title[0].lower() + title[1:], {"degC": "°C", "1": "standard units"}.get(registry.get(k).units, registry.get(k).units)
         ramp, up, down = {id(DRY): DRIER, id(ORANGE): HOT}.get(id(look), WET), "Higher", "Lower"
         needs = registry.get(k).required_variables
-        x["source"] = " ".join([CHIRPS + SPLIT] * ("pr" in needs) + [AGERA5] * (needs != ["pr"]))
+        x["source"] = " ".join([CHIRPS + SPLIT] * ("pr" in needs) + [HUMID if "vp" in needs else AGERA5] * (needs != ["pr"]))
     x |= dict(ramp=ramp, up=up, down=down)
     dry = ARID if season == "annual" else ARID_SEASON
     if subject == "year_anomaly":
@@ -270,7 +271,7 @@ def _style(ds, da, variable, years):
         when = f"{y0}" if y0 == y1 else f"Mean of the yearly values, {y0}-{y1}"
         needs = registry.get(variable).required_variables
         if "pr" not in needs:
-            source = AGERA5 + (" Evaporation: Hargreaves formula." if variable == "PET" else "")
+            source = (HUMID if "vp" in needs else AGERA5) + (" Evaporation: Hargreaves formula." if variable == "PET" else "")
         elif variable == "SPEI12":
             source += " " + AGERA5 + " Evaporation: Hargreaves formula. Values are limited to -3 to 3."
         elif len(needs) > 1:

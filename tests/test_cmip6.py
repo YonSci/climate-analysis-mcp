@@ -27,7 +27,7 @@ class Service:
 
 @pytest.fixture
 def service(tmp_path, monkeypatch):
-    s = Service(tmp_path); monkeypatch.setattr(config, "DATA", tmp_path); monkeypatch.setattr(cmip6.requests, "get", s.get); monkeypatch.setattr(cmip6, "check_disk", lambda: None)
+    s = Service(tmp_path); monkeypatch.setattr(config, "DATA", tmp_path); monkeypatch.setattr(cmip6.requests, "get", s.get); monkeypatch.setattr(cmip6, "check_disk", lambda: None); monkeypatch.setattr(cmip6, "ROOM_GB", 0)
     monkeypatch.setattr(cmip6, "PAUSES", (0,)); monkeypatch.setattr(cmip6, "AT_ONCE", 1); monkeypatch.setattr(cmip6, "PERIODS", {"historical": (1984, 1984), "ssp585": (2041, 2041)}); monkeypatch.setattr(cmip6, "VARIABLES", {"pr": ("mm/day", 0, 2500)})
     return s
 
@@ -71,3 +71,25 @@ def test_a_file_held_by_another_program_does_not_stop_the_download(service, monk
         return real(self, *a, **k)
     monkeypatch.setattr(Path, "unlink", held); service.faults = [None] * 8 + ["break", "break"]
     assert cmip6.download("MRI-ESM2-0")["files"] == 2 and cmip6.usable("MRI-ESM2-0", "ssp585", "pr", 2041)
+
+
+def test_short_memory_makes_the_download_wait_and_try_again(service, monkeypatch):
+    real, bad = cmip6.join, [MemoryError("Unable to allocate"), RuntimeError("NetCDF: HDF error")]
+    def join(*a):
+        if bad: raise bad.pop(0)
+        return real(*a)
+    monkeypatch.setattr(cmip6, "join", join)
+    assert cmip6.download("MRI-ESM2-0")["files"] == 2 and not bad and len(service.asked) == 2 * 24          # the pieces are not fetched twice
+
+
+def test_the_download_waits_for_free_memory(monkeypatch):
+    import psutil, threading, types
+    free = iter([.2e9, .5e9, 3e9]); waits = []; stop = threading.Event(); monkeypatch.setattr(stop, "wait", waits.append)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: types.SimpleNamespace(available=next(free))); cmip6._room(stop); assert waits == [20, 20]
+
+
+def test_old_pieces_are_tidied_and_needed_ones_kept(service):
+    cmip6.download("MRI-ESM2-0"); d = cmip6.folder("MRI-ESM2-0") / "pieces"
+    old, half, needed = (d / n for n in ("pr_historical_1984_03_east.nc", "pr_ssp585_2042_03_east.99.part", "pr_ssp585_2042_04_east.nc"))
+    for f in (old, half, needed): f.write_bytes(b"x")
+    cmip6._tidy("MRI-ESM2-0"); assert not old.exists() and not half.exists() and needed.exists()

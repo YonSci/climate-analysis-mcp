@@ -182,6 +182,21 @@ def test_blocked_reports_keep_their_audit(world):
     finally: f.write_bytes(keep)
     b = next((tmp / "out/reports").glob("*Blocked*")); v = json.loads((b / "audit/validation.json").read_text(encoding="utf-8"))
     assert v["state"] == "blocked" and "1999" in str(v["reasons"]) and (b / "audit/request.json").is_file() and not list(b.glob("*.html"))
+    before = {q: q.read_bytes() for q in b.rglob("*") if q.is_file()}; again = make(tmp, region="Lesotho", template="extremes", formats=["html"], title="Blocked")       # the data are repaired
+    assert again["state"] == "ready_for_review" and Path(again["folder"]) != b and all(q.read_bytes() == v for q, v in before.items())                    # the blocked audit stays as it was
+
+
+def test_temperature_report_without_any_rainfall_file(tmp_path):
+    from test_report import LAT, LON, make
+    rng = np.random.default_rng(6)
+    for y in range(1981, 2023):
+        t = pd.date_range(f"{y}-01-01", f"{y}-12-31"); tx = 24 + 7 * np.cos(2 * np.pi * t.dayofyear.values / 365.25)[:, None, None] + .04 * (y - 1981) + rng.normal(0, 2, (len(t), len(LAT), len(LON)))
+        d = {v: xr.DataArray(x.astype("float32"), dims=("time", "latitude", "longitude"), name=v, attrs={"units": "degC"}, coords={"time": t, "latitude": LAT, "longitude": LON}) for v, x in (("tasmax", tx), ("tasmin", tx - 12), ("tas", tx - 6))}
+        d["tas"] = d["tas"].resample(time="MS").mean().assign_attrs(units="degC")
+        for v, x in d.items(): f = tmp_path / "data/africa" / ("era5_monthly" if v == "tas" else f"agera5/{v}") / f"{v}_{y}.nc"; f.parent.mkdir(parents=True, exist_ok=True); x.to_netcdf(f)
+    a = make(tmp_path, region="Lesotho", subject="temperature", formats=["html"], title="Only temperature"); assert not (tmp_path / "data/africa/pr").exists()
+    assert a["state"] == "ready_for_review" and not a["gaps"] and not a["failed_checks"]
+    m = json.loads((Path(a["folder"]) / "audit/manifest.json").read_text(encoding="utf-8")); assert m["results_used"] and not any("rainfall" in k or "SPI" in k for k in m["results_used"])
 
 
 # ------------------------------------------------------------------ clearance
@@ -220,6 +235,11 @@ def test_a_figure_credits_only_the_data_it_shows():
     f = lambda **d: cls.shown_data(s, d)
     assert f(kind="maps", panels=[["rainfall.annual", "mean", None]]) == f(kind="cycle") == f(stem="SPI12_area.annual") == f(stems=["Rx5day.annual"]) == {"pr"}
     assert f(panels=[["levels_TXx", "level_20", None]]) == {"tasmax"} and f(panels=[["SPEI12", "SPEI12", None]]) == {"pr", "tasmax", "tasmin"} == f(panels=[["month", "x", None]])
+
+
+def test_the_source_line_names_humidity():
+    from climate import captions
+    line = lambda v: captions.source_line(xr.Dataset(attrs={"input_variables": v})); assert line("tasmax, vp").startswith("Temperature and humidity: AgERA5") and line("tasmax, tasmin").startswith("Temperature: AgERA5")
 
 
 def test_keys_can_be_read_and_carry_the_right_sign():

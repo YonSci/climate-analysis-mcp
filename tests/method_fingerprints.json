@@ -1,0 +1,45 @@
+{
+ "indices": {
+  "version": {
+   "CDD": 3,
+   "R95pTOT": 3,
+   "SPEI12": 3,
+   "SPI12": 3,
+   "TXge35": 2
+  },
+  "code": "5f7462ea6c0b7c4f"
+ },
+ "reading and adding up of the input": {
+  "version": {
+   "CDD": 3,
+   "R95pTOT": 3,
+   "SPEI12": 3,
+   "SPI12": 3,
+   "TXge35": 2,
+   "variability": 1,
+   "drought": 2,
+   "dry spells in the rainy season": 1
+  },
+  "code": "d1df7bcc940814ec"
+ },
+ "variability": {
+  "version": 1,
+  "code": "e0875c876fcf7382"
+ },
+ "drought": {
+  "version": 2,
+  "code": "e85628c04299536f"
+ },
+ "dry spells in the rainy season": {
+  "version": 1,
+  "code": "094bfe13485802aa"
+ },
+ "onset and cessation": {
+  "version": 1,
+  "code": "33b66693abd8c24a"
+ },
+ "return levels": {
+  "version": 1,
+  "code": "94a10a32c29bc19a"
+ }
+}

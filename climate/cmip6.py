@@ -39,6 +39,7 @@ VARIABLES = {"pr": ("mm/day", 0, 2500), "tasmax": ("degC", -40, 65), "tasmin": (
 SIDES = {"west": (334.13, 359.88, -25.875, 104), "east": (0.13, 57.88, 0.125, 232)}                     # the service cuts at the Greenwich meridian
 AT_ONCE = 6
 PAUSES = (10, 30, 60, 120, 300)                     # seconds; the last is repeated
+ROOM_GB = 1.0                                       # free memory for one year of Africa; with less the download waits
 TRIES = 60                                          # about four and a half hours without any success for one piece
 
 
@@ -74,6 +75,34 @@ def _drop(f: Path):
         patient(f.unlink, missing_ok=True)
     except PermissionError:
         log.info("%s is in use and was left", f.name)
+
+
+def _room(stop: threading.Event):
+    """Waits while other programs need the memory. Without this the whole download ends when the computer has none left."""
+    import psutil
+    told = False
+    while psutil.virtual_memory().available / 1e9 < ROOM_GB and not stop.is_set():
+        if not told:
+            log.info("waiting for %.1f GB of free memory", ROOM_GB)
+            told = True
+        stop.wait(20)
+
+
+def _short_of_memory(e: Exception) -> bool:
+    return isinstance(e, MemoryError) or "HDF error" in str(e)          # the NetCDF library reports a lack of memory like this
+
+
+def _tidy(model):
+    """Deletes pieces of finished years, which another program held when they were no longer needed, and halves of broken downloads."""
+    d = folder(model) / "pieces"
+    ready = {}
+    for f in d.glob("*") if d.exists() else ():
+        name, scenario, year = f.name.split("_")[:3]
+        key = (scenario, name, int(year))
+        if key not in ready:
+            ready[key] = usable(model, *key)
+        if f.suffix == ".part" or ready[key]:
+            _drop(f)
 
 
 def _read(f: Path, model, name, year, month, side) -> xr.DataArray:
@@ -195,6 +224,7 @@ def download(model: str, progress=None) -> dict:
     done, stop, failed, begun = len(units) - len(todo), threading.Event(), [], time.time()
     if progress:
         progress(done, len(units))
+    _tidy(model)
     pieces = [(m, s) for m in range(1, 13) for s in SIDES]
     with ThreadPoolExecutor(AT_ONCE) as pool:
         sent = {}
@@ -206,7 +236,17 @@ def download(model: str, progress=None) -> dict:
                 for q in todo[i:i + 2]:                                 # the next file starts while the last pieces of this one arrive
                     send(q)
                 try:
-                    found = join(model, *u, {q: f.result() for q, f in sent.pop(u).items()})
+                    for n in range(6):
+                        try:
+                            _room(stop)
+                            found = join(model, *u, {q: f.result() for q, f in sent.pop(u).items()})
+                            break
+                        except Exception as e:
+                            if n == 5 or not _short_of_memory(e):
+                                raise
+                            log.info("%s %s %s: %s, trying again", *u, type(e).__name__)
+                            stop.wait(PAUSES[min(n, len(PAUSES) - 1)])
+                            send(u)                                     # pieces on disk are checked and used again
                 except Exception as e:                                  # one bad file must not end a night of downloading
                     log.warning("%s %s %s failed: %s", *u, e)
                     failed.append(f"{u[1]} {u[0]} {u[2]}: {e}"[:200])
