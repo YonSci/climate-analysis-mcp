@@ -26,7 +26,7 @@ def sources(ds) -> list[str]:
 
 
 def source_line(ds) -> str:
-    kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
+    kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature and humidity" if "vp" in ds.attrs.get("input_variables", "").split(", ") else "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
     return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid") + ds.attrs.get("second_source", "")
 
 
