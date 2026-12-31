@@ -170,7 +170,10 @@ def _run(job_id):
         if baseline_years(years) != BASE:
             raise RuntimeError("The job runs with another baseline than the one asked for.")
         progress = lambda n, total: beat(done=n, total=total)
-        if j["kind"] == "download":
+        if j["kind"] == "download" and a["dataset"] == "cmip6":
+            from . import cmip6
+            res = cmip6.download(a["model"], progress)
+        elif j["kind"] == "download":
             files = download.download(a["dataset"], a["start_year"], a["end_year"], progress)
             res = {"files": len(files), "size_mb": round(sum(f.stat().st_size for f in files) / 1e6), "folders": sorted({str(f.parent) for f in files}),
                    "first": files[0].name, "last": files[-1].name, "next": "Run check_data on these years."}
