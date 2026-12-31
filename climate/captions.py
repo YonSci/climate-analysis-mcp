@@ -12,20 +12,25 @@ from .config import ARID_MM, BASE as SPAN, BASELINE, DISCLAIMER, SEASON_MM
 BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
 SOURCES = {
     "CHIRPS": {"name": "CHIRPS v3.0 final, daily RNL product", "doi": "10.15780/G2JQ0P", "grid_degrees": 0.25},
+    "NEX-GDDP-CMIP6": {"name": "NASA NEX-GDDP-CMIP6 v2.0", "doi": "10.7917/OFSG3345", "grid_degrees": 0.25},
     "AgERA5": {"name": "AgERA5 v2.0, averaged from 0.1° to 0.25°", "doi": "10.24381/cds.6c68c9bb", "grid_degrees": 0.25},
     "ERA5": {"name": "ERA5 monthly means", "doi": "10.24381/cds.f17050d7", "grid_degrees": 0.25},
 }
 SPLIT = "CHIRPS daily amounts are 5-day totals divided with ERA5 timing, so the length of single spells and daily intensities are less certain than totals."
-FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound")             # maps of fields.py, with a period of their own
+FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound", "projection")             # maps of fields.py, with a period of their own
 EARLY = "CHIRPS holds ERA5 rainfall for all of 1981 and about half of 1982 and 1984, because satellite data are missing."
 
 
 def sources(ds) -> list[str]:
     v = ds.attrs.get("input_variables", "").split(", ")
+    if ds.attrs.get("variable") == "projection":
+        return ["NEX-GDDP-CMIP6"]
     return [k for k, names in (("CHIRPS", {"pr"}), ("AgERA5", {"tasmax", "tasmin", "vp"}), ("ERA5", {"tas", "tdew", "swvl"})) if names & set(v)]
 
 
 def source_line(ds) -> str:
+    if ds.attrs.get("variable") == "projection":
+        return f"{ds.attrs['source']} (doi:{ds.attrs['doi']}), {ds.attrs['licence']}".replace("0.25 degree", "0.25° grid")
     kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature and humidity" if "vp" in ds.attrs.get("input_variables", "").split(", ") else "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
     return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid") + ds.attrs.get("second_source", "")
 
@@ -45,6 +50,10 @@ def _method(ds, variable, p) -> list[str]:
         k, base = ds.attrs["index"], st.typeset(ds.attrs["baseline"])
         if subject == "year_anomaly":
             out += [f"Normal is the mean of {base}. The map shows one year; it is no trend and was not tested."]
+        elif subject == "projection":
+            out += [f"One climate model, compared with its own {base} and not with observed years. Other models can give another size and even another sign of change, above all for rainfall. The change was not tested. {ds.attrs['scenario']} is a scenario with very high emissions, not a forecast."]
+            out += [ds.attrs["values_removed_text"]] if "values_removed_text" in ds.attrs else []
+            return out + ([f"The index is {k}. {registry.get(k).definition}"] if k not in ("rainfall", "tmax", "tmin") else [])
         elif subject == "dataset_difference":
             rain = k == "rainfall"
             out += [("Both data sets were compared on cells of 1°, so 16 grid cells share one value. CHIRPS and GPCC share rain gauges and are not independent; where no gauge reports, GPCC is filled from the surroundings." if rain else

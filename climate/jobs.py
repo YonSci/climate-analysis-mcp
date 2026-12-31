@@ -174,6 +174,9 @@ def _run(job_id):
         if j["kind"] == "download" and a["dataset"] == "cmip6":
             from . import cmip6
             res = cmip6.download(a["model"], progress)
+        elif j["kind"] == "compute_projection":
+            from . import projections
+            res = projections.compute_projection(progress=progress, **a)
         elif j["kind"] == "download":
             files = download.download(a["dataset"], a["start_year"], a["end_year"], progress)
             res = {"files": len(files), "size_mb": round(sum(f.stat().st_size for f in files) / 1e6), "folders": sorted({str(f.parent) for f in files}),

@@ -153,7 +153,7 @@ def extra(ds, da, variable) -> dict | None:
 def free(ds, variable, period) -> dict | None:
     """Maps of fields.py: one year against normal, trends of free years, two data sets, and extremes that come together."""
     subject, k = ds.attrs.get("variable"), ds.attrs.get("index")
-    if subject not in ("year_anomaly", "free_trend", "dataset_difference", "compound"):
+    if subject not in ("year_anomaly", "free_trend", "dataset_difference", "compound", "projection"):
         return None
     x = dict(why=None, split=False, sig=None, up="", down="", dates=False)
     if subject == "compound":
@@ -179,6 +179,17 @@ def free(ds, variable, period) -> dict | None:
         x["source"] = " ".join([CHIRPS + SPLIT] * ("pr" in needs) + [HUMID if "vp" in needs else AGERA5] * (needs != ["pr"]))
     x |= dict(ramp=ramp, up=up, down=down)
     dry = ARID if season == "annual" else ARID_SEASON
+    if subject == "projection":
+        a, b = ds.attrs["baseline"], period.split("_vs_")[0]
+        x["source"] = f"{ds.attrs['source']} (doi:{ds.attrs['doi']})."
+        who = f"{ds.attrs['model']}, {ds.attrs['scenario']}"
+        if variable == "change_pct":
+            return x | dict(title=f"Projected relative change: {what}", sub=f"{who}, compared with {a} of the same model", lev=[-40, -30, -20, -10, -5, 5, 10, 20, 30, 40], key="Change (%)", why=dry)
+        if variable == "change":
+            lev = [-400, -200, -100, -50, -25, 25, 50, 100, 200, 400] if rain else [-3, -2.5, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2.5, 3] if unit == "°C" else None
+            return x | dict(title=f"Projected change: {what}", sub=f"{who}, compared with {a} of the same model", lev=lev, key=f"Change ({unit})")
+        usual, colours = (TOTAL, BLUE) if rain else (TEMP[k], ORANGE) if warm else INDEX[k][2:4]
+        return x | dict(title=f"{what[0].upper()}{what[1:]} in the model", sub=who if b != a else f"{ds.attrs['model']}, historical run", lev=usual, ramp=colours, key=f"Mean ({unit})", up="", down="")
     if subject == "year_anomaly":
         year, ref = period.split("_vs_")
         x |= dict(year=year)
