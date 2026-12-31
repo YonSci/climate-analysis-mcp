@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, areas, compare, gis, jobs, maps, other_baseline, regions, registry, returns, risk
+from climate import analysis, areas, compare, fields, gis, jobs, knowledge, maps, other_baseline, regions, registry, returns, risk
 from climate.config import BASE, DATA, baseline_years
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES
@@ -21,12 +21,13 @@ Index = Literal[tuple(registry.annual())]                         # from climate
 Dataset = Literal[tuple(analysis.DATASETS)]
 Extreme = Literal[returns.MAXIMA + returns.MINIMA]
 Scale = Literal["auto", "fixed", "adaptive"]
+SEASON = Literal["annual", "MAM", "JJAS", "OND", "DJF", "FMAM", "ONDJ"]
 
 mcp = MCPServer("Africa Climate", instructions=(
     "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 temperature, humidity and soil moisture (0.25 degree, 1981 onwards, "
     "baseline 1981-2010 unless the user asks for another one, such as [1991, 2020]). Start with list_available; list_indicators names every indicator with its method and says which can be calculated now. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought, analyze_rainy_season, analyze_onset and analyze_return_levels start background jobs; "
     "generate_report makes a complete PDF, HTML and Word report. Only when the user asks for an interpretation of a report: call get_report_evidence, write only from its facts and rules, send the text with add_interpretation, and tell the user that this section is AI-assisted and has not been reviewed. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
-    "country groups, not districts; also boxes, own areas (add_area) and places (point:latitude,longitude, the value of one grid cell). For several regions or a place use compare_regions; for decades or other periods use compare_periods. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
+    "country groups, not districts; also boxes, own areas (add_area) and places (point:latitude,longitude, the value of one grid cell). For several regions or a place use compare_regions; for decades or other periods use compare_periods. For free years and months: compute_climatology, compute_anomaly (one year or season against normal) and compute_trend; extract_timeseries gives daily or monthly values as a file. Before explaining an indicator call get_indicator_definition; when asked how reliable something is, call assess_data_confidence; look with query_results whether a result exists already. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
 
 
 def start(kind: str, baseline, args: dict) -> dict:
@@ -138,6 +139,83 @@ def compare_periods(region: str = "Africa", indicators: list[str] | None = None,
     baseline changes the calibration of percentiles, SPI and SPEI only, not the reference; leave it out unless the user asks for it."""
     ask = other_baseline.call(baseline, "climate.periods", "plan", region, indicators, periods, reference, season, end_year)
     return start("compare_periods", baseline, dict(region=region, indicators=ask["indicators"], periods=[list(p) for p in ask["periods"]], reference=list(ask["reference"]), season=season, end_year=ask["end_year"], maps=maps, work=work))
+
+
+@tool
+def get_indicator_definition(indicator: str) -> dict:
+    """Definition, formula, units, input data, reference and limitations of one indicator, e.g. 'SPI12', 'CDD', 'rainfall' or 'season_onset'. Use it to explain a result; do not explain an indicator from memory."""
+    return knowledge.definition(indicator)
+
+
+@tool
+def get_dataset_metadata(dataset: Dataset) -> dict:
+    """Source, version, grid, processing, known problems and checks of one data set, and which years are on this computer."""
+    return knowledge.dataset(dataset)
+
+
+@tool
+def assess_data_confidence(region: str, indicator: str = "rainfall", season: SEASON = "annual", months: list[int] | None = None) -> dict:
+    """How far the data support statements on an indicator in a region: six questions (files, product, rain gauges, second data set, size of the region, stations), each graded by fixed rules, and medium or low as a whole.
+    It is never high, because nothing was compared with national stations. The grade is about the data, not about one result. Can take half a minute."""
+    return knowledge.confidence(region, indicator, season, months)
+
+
+@tool
+def query_results(text: str | None = None, region: str | None = None, indicator: str | None = None, kind: str | None = None, limit: int = 20, result: str | None = None) -> dict:
+    """Search the stored result files, newest first, before calculating something again. text: words that must appear (indicator, season, years, folder). kind: folder such as indices, variability, trend or drought.
+    result: the id or path of one file; gives its area mean, lowest and highest cell of each variable, origin, settings, checksum, and whether the input data have changed since. Changes nothing."""
+    return knowledge.result(result) if result else knowledge.results(text, region, indicator, kind, limit)
+
+
+@tool
+def compute_climatology(region: str = "Africa", indicators: list[str] | None = None, period: list[int] | None = None, season: SEASON = "annual", months: list[int] | None = None) -> dict:
+    """Start a climatology over free years (period, at least 10 years, default [1981, 2010]) and a season or months in a row, e.g. months=[11, 12, 1]: mean, year-to-year spread, CV, usual low and high year, the year by month, and a map file.
+    indicators: rainfall, tmax, tmin, tmean, or yearly indices such as Rx5day (full year only). Below 30 years it is not a climatological normal: say so."""
+    fields.plan_climatology(region, indicators, period, season, months)
+    return start("compute_climatology", None, dict(region=region, indicators=indicators, period=period, season=season, months=months))
+
+
+@tool
+def compute_anomaly(region: str, year: int, indicators: list[str] | None = None, reference: list[int] | None = None, season: SEASON = "annual", months: list[int] | None = None) -> dict:
+    """Start the comparison of one year, season or month (months=[5]) with the mean of a reference period (at least 10 years, default [1981, 2010]): difference, percent, standard deviations, rank among all years, and a file for maps (anomaly, anomaly_pct, anomaly_sd).
+    indicators as in compute_climatology. A season over the year end carries the year of its January. For finished months of the present year use analyze_month."""
+    fields.plan_anomaly(region, year, indicators, reference, season, months)
+    return start("compute_anomaly", None, dict(region=region, year=year, indicators=indicators, reference=reference, season=season, months=months))
+
+
+@tool
+def compute_trend(region: str = "Africa", indicators: list[str] | None = None, start_year: int = 1981, end_year: int | None = None, season: SEASON = "annual", months: list[int] | None = None,
+                  trend_method: Literal["hamed_rao", "original"] = "hamed_rao") -> dict:
+    """Start a trend test over free years (at least 10) and a season or months in a row, for rainfall, temperature or yearly indices: Sen's slope with 95 % limits, Mann-Kendall test, share of the area with a significant trend, later start years, and a file for maps (slope_per_decade).
+    The baseline need not be inside the years. Below 30 years say that natural swings can make or hide such a trend. For the full analysis with CV and change since the baseline use analyze_variability."""
+    fields.plan_trend(region, indicators, start_year, end_year, season, months)
+    return start("compute_trend", None, dict(region=region, indicators=indicators, start_year=start_year, end_year=end_year, season=season, months=months, trend_method=trend_method))
+
+
+@tool
+def extract_timeseries(region_list: list[str], indicators: list[str] | None = None, frequency: Literal["daily", "monthly"] = "monthly", start_year: int = 1981, end_year: int | None = None, work: str | None = None) -> dict:
+    """Start writing a CSV file with the daily or monthly mean of up to 20 regions or places: a country, a group, 'bbox:south,west,north,east', 'area:NAME' (own polygon or river basin, see add_area) or 'point:latitude,longitude'.
+    indicators: rainfall, tmax, tmin (daily or monthly) and tmean (monthly). Yearly and seasonal values come from compare_regions. The value of a place is that of its grid cell, not of a station."""
+    fields.plan_series(region_list, indicators, frequency, start_year, end_year)
+    return start("extract_timeseries", None, dict(region_list=list(region_list), indicators=indicators, frequency=frequency, start_year=start_year, end_year=end_year, work=work))
+
+
+@tool
+def compare_datasets(region: str = "Africa", indicator: Literal["rainfall", "tmean"] = "rainfall", season: SEASON = "annual", months: list[int] | None = None, start_year: int = 1981, end_year: int | None = None) -> dict:
+    """Start a comparison of two data sets: rainfall of CHIRPS with the gauge-only GPCC (cells of 1 degree; needs the GPCC file on this computer), or mean temperature of ERA5 with AgERA5. Gives means, trends, correlation of the years, typical difference,
+    the share of land with rain gauges, and a file for maps (difference, difference_pct, correlation). Agreement does not show that either is right."""
+    fields.plan(region, [indicator], season, months)
+    if indicator == "rainfall" and not fields.gpcc_file().exists():
+        fields.pair("rainfall", "annual")
+    return start("compare_datasets", None, dict(region=region, indicator=indicator, season=season, months=months, start_year=start_year, end_year=end_year))
+
+
+@tool
+def analyze_compound_events(region: str = "Africa", event: Literal["hot_dry", "hot_wet"] = "hot_dry", scale: Literal[1, 3, 6, 12] = 3, end_year: int | None = None, baseline: list[int] | None = None) -> dict:
+    """Start an analysis of months that are hot and dry (or hot and wet) at the same place: maximum temperature in the hottest tenth of the same calendar month of the baseline, and an SPI over `scale` months of -1 or lower (+1 or higher).
+    Gives the share of months before and after the end of the baseline, each part alone, what chance alone would give, and a file for maps. Warming alone makes such months more frequent: say which part changed. HDM in compute_index counts them per year with other limits."""
+    other_baseline.call(baseline, "climate.fields", "plan_compound", region, event, scale, end_year)
+    return start("analyze_compound_events", baseline, dict(region=region, event=event, scale=scale, end_year=end_year))
 
 
 @tool
@@ -257,8 +335,8 @@ def make_map_panels(path: str | None = None, variable: str | None = None, period
 
 
 @tool
-def export_gis(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats: list[Literal["cog", "tiles", "stac"]] = ["cog", "stac"], work: str | None = None) -> dict:
-    """Export one variable of a result file for GIS or a web map: 'cog' (Cloud Optimized GeoTIFF, EPSG:4326, values not changed), 'tiles' (coloured PNG tiles, XYZ, zoom 0-6, with a legend file) and 'stac' (a STAC item with the metadata).
+def export_gis(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats: list[Literal["cog", "tiles", "stac", "geojson"]] = ["cog", "stac"], work: str | None = None) -> dict:
+    """Export one variable of a result file for GIS or a web map: 'cog' (Cloud Optimized GeoTIFF, EPSG:4326, values not changed), 'tiles' (coloured PNG tiles, XYZ, zoom 0-6, with a legend file), 'geojson' (each cell as a square with its value, for small regions) and 'stac' (a STAC item with the metadata).
     A yearly file gives one band for each year; with start_year or end_year it gives the mean. The files hold no borders."""
     return gis.export(path, variable, start_year, end_year, tuple(formats), work)
 

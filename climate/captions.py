@@ -16,6 +16,7 @@ SOURCES = {
     "ERA5": {"name": "ERA5 monthly means", "doi": "10.24381/cds.f17050d7", "grid_degrees": 0.25},
 }
 SPLIT = "CHIRPS daily amounts are 5-day totals divided with ERA5 timing, so the length of single spells and daily intensities are less certain than totals."
+FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound")             # maps of fields.py, with a period of their own
 EARLY = "CHIRPS holds ERA5 rainfall for all of 1981 and about half of 1982 and 1984, because satellite data are missing."
 
 
@@ -26,7 +27,7 @@ def sources(ds) -> list[str]:
 
 def source_line(ds) -> str:
     kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
-    return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid")
+    return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid") + ds.attrs.get("second_source", "")
 
 
 def _months() -> str:
@@ -40,6 +41,24 @@ def _months2() -> str:
 def _method(ds, variable, p) -> list[str]:
     subject, season = ds.attrs.get("variable", variable), ds.attrs.get("season", "annual")
     out = []
+    if subject in FREE:
+        k, base = ds.attrs["index"], st.typeset(ds.attrs["baseline"])
+        if subject == "year_anomaly":
+            out += [f"Normal is the mean of {base}. The map shows one year; it is no trend and was not tested."]
+        elif subject == "dataset_difference":
+            rain = k == "rainfall"
+            out += [("Both data sets were compared on cells of 1°, so 16 grid cells share one value. CHIRPS and GPCC share rain gauges and are not independent; where no gauge reports, GPCC is filled from the surroundings." if rain else
+                     "AgERA5 is made from ERA5, so the two are not independent; the mean of its daily maximum and minimum is not the mean of all hours."), "Agreement does not show that either data set is right."]
+            return out + ([EARLY] if rain and "1981" in ds.attrs["baseline"] else [])
+        elif subject == "compound":
+            n, dry = ds.attrs["scale"], k == "hot_dry"
+            out += [f"A month counts if its mean daily maximum temperature is above the 90th percentile of the same calendar month in {base} and its SPI-{n} is {'−1 or lower' if dry else '1 or higher'}. Months of a dry season do not count.",
+                    "Heat is measured against the baseline, so warming alone makes such months more frequent."]
+            return out + (["The map shows a difference of two shares; it is descriptive and was not tested."] if variable == "share_change" else [])
+        if k not in ("rainfall", "tmax", "tmin", "tmean"):
+            i = registry.get(k)
+            return out + [f"The index is {k}. {i.definition}"] + ([SPLIT] if i.required_variables == ["pr"] else [])
+        subject = k                                                     # the notes on rainfall and temperature below hold as well
     if subject == "season_onset":
         out += [f"Onset is the first day with rain from which {onset.START_DAYS} days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row (less than 1 mm) follow within {onset.LOOK} days; the search begins one month before the fixed months of each region (" + (_months2() if season == "second" else _months()) + ").",
                 f"The season ends when a soil store of at most {onset.STORE:.0f} mm, which gains the rain and loses {onset.LOSS:.0f} mm a day from the onset on, is empty, not before the first day of the last fixed month.",
@@ -134,7 +153,8 @@ def _test(L, p) -> list[str]:
     if p.significance == "cv_change_significant":
         how = f"Change was tested by permutation (1,000 shuffles of yearly values divided by the mean of their period) with a Benjamini–Hochberg false discovery rate of 10 % for this map: {n:,} of {m:,} tested cells are significant."
     else:
-        how = ("Slopes are Sen’s slopes. They were tested with the Mann–Kendall test and the Hamed–Rao correction for autocorrelation, which may only widen the variance and never narrow it, "
+        plain = "original" in L.path.stem
+        how = ("Slopes are Sen’s slopes. They were tested with the Mann–Kendall test " + ("without a correction for autocorrelation, " if plain else "and the Hamed–Rao correction for autocorrelation, which may only widen the variance and never narrow it, ") +
                f"and a Benjamini–Hochberg false discovery rate of 10 % for this map (p ≤ {limit:.4f}): {n:,} of {m:,} tested cells are significant.")
     out = [how]
     if n and L.region_id != "africa":
@@ -194,7 +214,7 @@ def metadata(L, files: dict) -> dict:
     from pyproj import CRS
     crs = CRS(maps.ALBERS)
     return {
-        "title": p.title, "subtitle": p.subtitle, "key": p.key, "variable": L.variable, "period": p.period, "baseline": BASE, "region": L.region, "series": "Africa climate maps",
+        "title": p.title, "subtitle": p.subtitle, "key": p.key, "variable": L.variable, "period": p.period, "baseline": st.typeset(ds.attrs["baseline"]) if ds.attrs.get("variable") in FREE else BASE, "region": L.region, "series": "Africa climate maps",
         "caption": caption(L), "alt_text": alt_text(L),
         "input": {"file": L.path.name, "folder": L.path.parent.relative_to(maps.OUTPUTS).as_posix(), "data": [SOURCES[k] for k in sources(ds)],
                   "run": {k: (json.loads(v) if k == "settings" else v) for k, v in ds.attrs.items() if k in ("source", "input_years", "input_files_written", "settings", "signature", "tool", "libraries", "created")}},

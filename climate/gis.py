@@ -40,6 +40,19 @@ def cog(da: xr.DataArray, path: Path, tags: dict) -> Path:
     return path
 
 
+def geojson(da: xr.DataArray, path: Path, tags: dict) -> Path:
+    """Every cell with a value as a square with its value (one map, not one for each year)."""
+    h, cells = RES / 2, []
+    for i, j in np.argwhere(np.isfinite(da.values)):
+        y, x = float(da.latitude[i]), float(da.longitude[j])
+        w, e, s, n = round(x - h, 4), round(x + h, 4), round(y - h, 4), round(y + h, 4)
+        cells.append({"type": "Feature", "properties": {"value": float(f"{float(da.values[i, j]):.5g}")}, "geometry": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}})
+    tmp = path.with_suffix(f".{os.getpid()}.part")
+    tmp.write_text(json.dumps({"type": "FeatureCollection", "name": path.stem, "properties": {k: str(v) for k, v in tags.items()}, "features": cells}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    replace(tmp, path)
+    return path
+
+
 def tiles(v, lat, lon, breaks, colors, folder: Path, zooms=range(0, MAX_ZOOM + 1)) -> int:
     """Transparent PNG tiles of 256 pixels in Web Mercator (XYZ order), each pixel with the class colour of the cell it lies in."""
     from PIL import Image
@@ -91,8 +104,8 @@ def stac_item(name: str, da, ds, assets: dict, title: str) -> dict:
 def export(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, formats=("cog", "stac"), work: str | None = None) -> dict:
     """Writes one variable of a result file for GIS. With years, the mean over them; a yearly file without years gives one band per year."""
     from . import maps, mapstyle as st
-    if not formats or set(formats) - {"cog", "tiles", "stac"}:
-        raise ValueError("formats must name some of: cog, tiles, stac.")
+    if not formats or set(formats) - {"cog", "tiles", "stac", "geojson"}:
+        raise ValueError("formats must name some of: cog, tiles, stac, geojson.")
     p, ds = maps.open_result(path)
     names = [v for v in ds.data_vars if ds[v].dims[-2:] == ("latitude", "longitude")]
     variable = variable or next(v for v in names if v not in NOT_MAPPED)
@@ -127,6 +140,10 @@ def export(path: str, variable: str | None = None, start_year: int | None = None
         f = cog(da, folder / f"{name}.tif", tags)
         out["cog"] = str(f)
         assets["data"] = (f, "image/tiff; application=geotiff; profile=cloud-optimized", ["data"])
+    if "geojson" in formats:
+        f = geojson(mean, folder / f"{name.replace('_yearly_', '_mean_')}.geojson", tags)
+        out["geojson"] = str(f)
+        assets["cells"] = (f, "application/geo+json", ["data"])
     if "tiles" in formats:
         if variable in NOT_MAPPED:
             raise ValueError(f"{variable} has no map style, so tiles can not be made. Use cog.")

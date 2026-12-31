@@ -48,9 +48,34 @@ SEASONS = {"MAM": (3, 4, 5), "JJAS": (6, 7, 8, 9), "OND": (10, 11, 12), "DJF": (
            "FMAM": (2, 3, 4, 5), "ONDJ": (10, 11, 12, 1)}        # Belg and Bega seasons of Ethiopia
 
 
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+
+def season_name(months) -> str:
+    """The name of 1 to 11 months in a row, for example [11, 12, 1] = 'November-January'. A usual season keeps its short name."""
+    try:
+        m = tuple(int(x) for x in months)
+    except (TypeError, ValueError):
+        raise ValueError("months must be a list of numbers, for example [11, 12, 1].") from None
+    if not 1 <= len(m) <= 11 or not all(1 <= x <= 12 for x in m) or any(b != a % 12 + 1 for a, b in zip(m, m[1:])):
+        raise ValueError("months must be 1 to 11 months in a row, for example [3, 4, 5] or [11, 12, 1]. For the full year use season='annual'.")
+    return next((k for k, v in SEASONS.items() if v == m), MONTH_NAMES[m[0] - 1] + (f"-{MONTH_NAMES[m[-1] - 1]}" if len(m) > 1 else ""))
+
+
+def season_months(season: str) -> tuple[int, ...]:
+    """The months of a season, given by its short name or by the name that season_name makes."""
+    if season in SEASONS:
+        return SEASONS[season]
+    try:
+        a, b = (MONTH_NAMES.index(x) for x in (season.split("-") * 2 if "-" not in season else season.split("-")))
+    except ValueError:
+        raise ValueError(f"Unknown season {season!r}. Use 'annual' or one of {list(SEASONS)}.") from None
+    return tuple((a + i) % 12 + 1 for i in range((b - a) % 12 + 1))
+
+
 def previous_year_months(season: str) -> list[int]:
     """Months of a season that fall in the year before its label: December for DJF, October-December for ONDJ."""
-    m = SEASONS[season]
+    m = season_months(season)
     return [x for x in m if x > m[-1]]
 
 

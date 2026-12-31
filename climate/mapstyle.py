@@ -228,7 +228,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
         p.title, p.key, p.up, p.down, p.significance = typeset(x["title"]), x["key"], x["up"], x["down"], x["sig"]
         p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month") else f"{p.period} · {typeset(x['sub'])}"
         p.excluded = {maps.ARID: arid}.get(x["why"], x["why"] or "")
-        p.untested = "a season without a date" if x["sig"] else ""
+        p.untested = x.get("untested", "a season without a date") if x["sig"] else ""
         if x["dates"]:
             p.labels = [f"before {maps.day_text(lev[0])}", *(f"from {maps.day_text(q)}" for q in lev)]
         return p
@@ -327,7 +327,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
         return p
 
     q, rain = QUANTITY[subject], subject == "rainfall"
-    s = typeset(maps.SEASON[season])
+    s = typeset(maps.SEASON.get(season, season))
     b = typeset(ds.attrs.get("baseline", base))
     p.period = typeset(da.attrs.get("period", b)).replace("_vs_", " minus ")
     state = maps.STATE.get(subject)

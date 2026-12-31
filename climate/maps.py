@@ -146,7 +146,58 @@ def extra(ds, da, variable) -> dict | None:
             return x | dict(title=f"Return period of the {bare} of {da.attrs['year']}", sub=f"Fitted to {period}{now}", lev=[2, 3, 5, 10, 20, 50], ramp=DRY, key="Return period (years)", year=str(da.attrs["year"]))
         n = variable.split("_")[1]
         return x | dict(title=f"{name.split(' (')[0]}, {n}-year return level", sub=f"GEV distribution fitted to {period}{now}", lev=LEVELS.get(k, INDEX[k][2]), ramp=BLUE if rain else ORANGE, key="Rainfall (mm)" if rain else "Temperature (°C)")
-    return None
+    return free(ds, variable, period)
+
+
+def free(ds, variable, period) -> dict | None:
+    """Maps of fields.py: one year against normal, trends of free years, two data sets, and extremes that come together."""
+    subject, k = ds.attrs.get("variable"), ds.attrs.get("index")
+    if subject not in ("year_anomaly", "free_trend", "dataset_difference", "compound"):
+        return None
+    x = dict(why=None, split=False, sig=None, up="", down="", dates=False)
+    if subject == "compound":
+        name, n = {"hot_dry": "hot and dry", "hot_wet": "hot and wet"}[k], ds.attrs["scale"]
+        x |= dict(why="a dry season in most months, or annual rainfall below 100 mm", source=f"{CHIRPS} {AGERA5}")
+        rule = f"Hottest tenth of the same months in {BASE}, and SPI-{n} of {'-1 or lower' if k == 'hot_dry' else '1 or higher'}"
+        if variable == "share_change":
+            return x | dict(title=f"Change in the share of months that are {name}", sub=rule, lev=[-15, -10, -5, -2, 2, 5, 10, 15], ramp=HOT, key="Change (percentage points)", up="More", down="Fewer")
+        return x | dict(title=f"Months that are {name}", sub=rule, lev=[1, 2, 3, 4, 6, 8, 10, 15, 20], ramp=ORANGE, key="Share (% of months)")
+    season = ds.attrs.get("season", "annual")
+    s, rain = SEASON.get(season, season), k == "rainfall"
+    warm = k in ("tmax", "tmin", "tmean")
+    if rain or warm:
+        what = f"{s} " + {"rainfall": "rainfall", "tmax": "mean daily maximum temperature", "tmin": "mean daily minimum temperature", "tmean": "mean temperature"}[k]
+        unit, ramp, up, down = ("mm", WET, "Wetter", "Drier") if rain else ("°C", HOT, "Warmer", "Cooler")
+        x["source"] = CHIRPS if rain else ERA5 if k == "tmean" else AGERA5
+    else:
+        title, _, _, look, x["why"] = INDEX[k]
+        title = title.split(" (")[0]
+        what, unit = title[0].lower() + title[1:], {"degC": "°C", "1": "standard units"}.get(registry.get(k).units, registry.get(k).units)
+        ramp, up, down = {id(DRY): DRIER, id(ORANGE): HOT}.get(id(look), WET), "Higher", "Lower"
+        needs = registry.get(k).required_variables
+        x["source"] = " ".join([CHIRPS + SPLIT] * ("pr" in needs) + [AGERA5] * (needs != ["pr"]))
+    x |= dict(ramp=ramp, up=up, down=down)
+    dry = ARID if season == "annual" else ARID_SEASON
+    if subject == "year_anomaly":
+        year, ref = period.split("_vs_")
+        x |= dict(year=year)
+        if variable == "anomaly_pct":
+            return x | dict(title=f"Difference from normal in {year}: {what}", sub=f"In percent of the mean {ref}", lev=[-60, -40, -20, -10, 10, 20, 40, 60], key="Difference (% of mean)", why=dry)
+        if variable == "anomaly_sd":
+            return x | dict(title=f"Unusual values in {year}: {what}", sub=f"In standard deviations of the years {ref}", lev=[-2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2], key="Difference (standard deviations)", why=dry if rain else x["why"])
+        return x | dict(title=f"Difference from normal in {year}: {what}", sub=f"Compared with the mean {ref}", lev=([-400, -200, -100, -50, 50, 100, 200, 400] if season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200]) if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2] if warm else None, key=f"Difference ({unit})")
+    if subject == "free_trend":
+        x |= dict(sig="significant", untested="mean <100 mm/year" + ("" if season == "annual" else " or <25 mm/season") if rain else "no trend value", up="Increasing" if not warm else "Warming", down="Decreasing" if not warm else "Cooling")
+        if variable == "slope_pct_per_decade":
+            return x | dict(title=f"Relative trend in {what}", sub="Sen's slope", lev=TREND_PCT, key="Trend (% of mean per decade)", why=dry)
+        return x | dict(title=f"Trend in {what}", sub="Sen's slope", lev=TREND if rain else TEMP_TREND if warm else None, key=f"Trend ({unit}/decade)")
+    one, two = ds.attrs["datasets"].split("; ")
+    x |= dict(source=f"{one} and {two}.", up=f"{one.split(' ')[0]} higher", down=f"{one.split(' ')[0]} lower")
+    if variable == "correlation":
+        return x | dict(title=f"Agreement of two data sets: {what}", sub=f"Correlation of the yearly values of {one} and {two}", lev=[0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], ramp=BLUE, key="Correlation", up="", down="", why=dry if rain else None)
+    if variable == "difference_pct":
+        return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}, in percent", lev=[-50, -25, -10, -5, 5, 10, 25, 50], key="Difference (%)", why=dry)
+    return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}", lev=[-400, -200, -100, -50, 50, 100, 200, 400] if rain and season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200] if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], key=f"Difference ({unit})")
 
 
 def day_text(x) -> str:
@@ -489,7 +540,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
             cx, cy = to_xy(*np.meshgrid(lon, lat))
             q = ax.contourf(cx, cy, untested.astype(float), levels=[0.5, 1.5], colors="none", hatches=["////"], zorder=1.5)
             q.set_edgecolor("#a3a29c"); q.set_linewidth(0)
-            key.append(Patch(facecolor="#e9e9e6", edgecolor="#a3a29c", hatch="////", lw=0.4, label="Not tested: " + (ARID if ds.attrs.get("season") == "annual" and ds.attrs.get("variable") == "rainfall" else ARID_SEASON if ds.attrs.get("variable") == "rainfall" else "no trend value")))
+            key.append(Patch(facecolor="#e9e9e6", edgecolor="#a3a29c", hatch="////", lw=0.4, label="Not tested: " + (ARID if ds.attrs.get("season") == "annual" and ds.attrs.get("variable") == "rainfall" else ARID_SEASON if ds.attrs.get("variable") == "rainfall" else look.get("untested") or "no trend value")))
         step = max(1, round(len(rows) / 75)) if sig.sum() > 400 else 1            # mark every cell when there are few
         at = np.argwhere(sig)
         at = at[(at[:, 0] % step == 0) & (at[:, 1] % step == 0)]

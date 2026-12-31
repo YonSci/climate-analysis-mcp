@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-twenty-five-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-thirty-five-tools)
 
 ## 1. Start using it
 
@@ -228,7 +228,7 @@ The program records these names but can not check who typed them.
 
 There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The twenty-five tools
+## 10. The thirty-five tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -239,6 +239,13 @@ Claude chooses these for you. The names help if you want to be exact.
 | `analyze_variability` | Mean, variability, change and trend |
 | `compare_regions` | Profile of one place, or a comparison of up to 20 regions |
 | `compare_periods` | Decades or free periods against a reference period |
+| `compute_climatology`, `compute_anomaly`, `compute_trend` | Normal, one year against normal, and trend, for years and months you choose |
+| `extract_timeseries` | Values of a place as a table for Excel |
+| `compare_datasets` | Two data sets side by side |
+| `analyze_compound_events` | Heat and drought, or heat and heavy rain months, together |
+| `assess_data_confidence` | How far the data can be trusted for your region |
+| `get_indicator_definition`, `get_dataset_metadata` | What an indicator or a data set is |
+| `query_results` | Find earlier results |
 | `add_area` | Read an own outline from a file |
 | `list_indicators` | All indicators, their definitions, and which can be calculated now |
 | `compute_index` | Yearly indices |

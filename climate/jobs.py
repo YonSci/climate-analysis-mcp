@@ -134,6 +134,7 @@ def status(job_id: str | None = None) -> dict:
 
 
 CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "compare_regions", "assess_risk")
+FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_timeseries", "compare_datasets", "analyze_compound_events")          # in fields.py
 
 
 def about_baseline(end_year=None) -> dict:
@@ -189,6 +190,9 @@ def _run(job_id):
         elif j["kind"] == "compare_periods":
             from . import periods
             res = periods.compare_periods(progress=progress, **a)
+        elif j["kind"] in FREE:
+            from . import fields
+            res = getattr(fields, j["kind"])(progress=progress, **a)
         elif j["kind"] == "assess_risk":
             from . import risk
             res = risk.assess_risk(progress=progress, **a)

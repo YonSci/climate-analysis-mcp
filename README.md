@@ -14,7 +14,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 
 *Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
 
-**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The twenty-five tools](#the-twenty-five-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The thirty-five tools](#the-thirty-five-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
 ## What it does
 
@@ -53,7 +53,7 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 ```mermaid
 flowchart LR
     U[You ask a question] --> A[AI assistant]
-    A <-->|MCP over stdio| S[server.py<br/>25 tools]
+    A <-->|MCP over stdio| S[server.py<br/>35 tools]
     S --> J[Background job]
     D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
     Q --> C[Calculation<br/>indices, trends, drought]
@@ -80,7 +80,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 
 | Part | Technology | Used for |
 |---|---|---|
-| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The twenty-five tools an assistant can call |
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The thirty-five tools an assistant can call |
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
@@ -98,7 +98,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 | File | Purpose |
 |---|---|
-| `server.py` | MCP server: the twenty-five tools and their descriptions |
+| `server.py` | MCP server: the thirty-five tools and their descriptions |
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
@@ -169,7 +169,7 @@ Start a new conversation and begin with "Using the climate tools":
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
 
-## The twenty-five tools
+## The thirty-five tools
 
 | Tool | Purpose |
 |---|---|
@@ -179,6 +179,15 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 | `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
 | `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
 | `compare_periods` | Decades or free periods against a reference period, with a table, a chart of the years and one sheet of maps |
+| `compute_climatology` | Mean, spread and usual range of free years and months, also seasons such as November to January |
+| `compute_anomaly` | One year compared with free reference years |
+| `compute_trend` | Trend of free years and months, with a check of later start years |
+| `extract_timeseries` | Daily or monthly values of countries, areas or points as a table (CSV) |
+| `compare_datasets` | CHIRPS against GPCC rainfall, or ERA5 against AgERA5 temperature |
+| `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
+| `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
+| `get_indicator_definition`, `get_dataset_metadata` | Formula, unit and limits of an indicator; origin, version, years and licence of a data set |
+| `query_results` | Search earlier results, and check whether one still fits its input data |
 | `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
 | `list_indicators` | Every indicator with its method, and whether it can be calculated now |
 | `compute_index` | Yearly climate indices |
@@ -189,7 +198,7 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 | `analyze_month` | One month compared with normal |
 | `make_map` | Map of a result |
 | `make_map_panels` | Two to six maps on one sheet with one colour key |
-| `export_gis` | GeoTIFF, web map tiles and STAC metadata |
+| `export_gis` | GeoTIFF (cloud-optimised), GeoJSON, web map tiles and STAC metadata |
 | `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for six domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
 | `generate_report` | Complete report as PDF, HTML and Word |
 | `validate_report` | Check a saved report again |

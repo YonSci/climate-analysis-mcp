@@ -1,0 +1,100 @@
+# What is known about the data sets and the formulas of the indicators that have their own code. Read by climate/knowledge.py.
+# Statements about quality come from the checks in docs/validation.md or from the producers; nothing here is an estimate.
+datasets:
+  chirps:
+    title: CHIRPS v3.0 final, daily product RNL
+    variables: {pr: "rainfall, mm/day"}
+    producer: Climate Hazards Center, University of California, Santa Barbara
+    doi: 10.15780/G2JQ0P
+    kind: satellite and rain-gauge blend
+    grid: 0.25° (cells of the producer's 0.25° files, not resampled)
+    steps: Totals of five days are the basic product. Daily amounts are these totals divided with the timing of ERA5.
+    known_problems:
+      - ERA5 rainfall replaces missing satellite data in all of 1981, about half of 1982 and 1984, a quarter of 1983 and some periods until 1994.
+      - The number of rain gauges falls strongly. In the Congo Basin it was 147 a month in 1981, 30 in 2010 and 7 in 2024.
+      - Heavy rain is smoothed in space, so daily extremes are lower than at a rain gauge.
+      - The length of single dry spells and daily intensities are less certain than monthly and yearly totals.
+    checked: "Monthly totals equal the monthly files of the producer in five test months. Yearly totals correlate with the gauge-only GPCC data at 0.97 in the Sahel and 0.50 in the Congo Basin (1981-2024)."
+    not_suited_for: Design rainfall, flash floods and single local storms.
+  agera5:
+    title: AgERA5 v2.0, daily maximum and minimum temperature
+    variables: {tasmax: "daily maximum temperature at 2 m, °C", tasmin: "daily minimum temperature at 2 m, °C"}
+    producer: Copernicus Climate Change Service, made from ERA5
+    doi: 10.24381/cds.6c68c9bb
+    kind: reanalysis, corrected to finer terrain
+    grid: 0.1°, averaged to 0.25°
+    steps: Hourly ERA5 values are combined into local days and adjusted to the terrain at 0.1° by the producer. Here they are averaged to 0.25°.
+    known_problems:
+      - A reanalysis is a weather model fed with observations. Where few stations report, as in parts of Central Africa, it rests mostly on the model.
+      - A cell of about 28 km smooths mountains, coasts and cities.
+      - On a few days the minimum lies slightly above the maximum in single cells.
+    checked: "Not compared with station records. On the coast around Luanda it shows cooling of the maximum temperature against its surroundings, which may be a fault of the reanalysis."
+    not_suited_for: Temperatures of single stations, cities or mountain slopes.
+  era5_monthly:
+    title: ERA5 monthly mean temperature
+    variables: {tas: "mean temperature of all hours at 2 m, °C"}
+    producer: Copernicus Climate Change Service, ECMWF
+    doi: 10.24381/cds.f17050d7
+    kind: reanalysis
+    grid: 0.25°
+    steps: Monthly means of the producer, used as they are.
+    known_problems:
+      - It warms faster than AgERA5 (0.33 against 0.28 °C per decade in the mean of Africa, 1981-2025), mostly in the Congo Basin and East Africa. The cause was not studied, so do not mix the two in one comparison.
+      - The latest months can be preliminary for about three months.
+    checked: Compared with AgERA5; no comparison with national station records.
+    not_suited_for: Daily extremes.
+  era5_moisture:
+    title: ERA5 monthly mean dew point and soil moisture
+    variables: {tdew: "dew point temperature at 2 m, °C", swvl: "soil water of the top metre, share of the volume"}
+    producer: Copernicus Climate Change Service, ECMWF
+    doi: 10.24381/cds.f17050d7
+    kind: reanalysis
+    grid: 0.25°
+    steps: Soil layers of ERA5 are averaged over the top metre by thickness.
+    known_problems:
+      - Soil moisture jumps on 1 January 2000, 2010 and 2015, where the production runs of ERA5 join. Land below 600 mm of rain a year is therefore left out.
+      - Small breaks remain in wetter land. The size of a soil moisture trend is not established.
+      - Soil moisture is a model value, not a measurement.
+    checked: The breaks were found and mapped in this project. No comparison with measured soil moisture.
+    not_suited_for: Trends of soil moisture in dry land.
+  agera5_humidity:
+    title: AgERA5 v2.0, daily mean vapour pressure
+    variables: {vp: "daily mean vapour pressure, hPa"}
+    producer: Copernicus Climate Change Service, made from ERA5
+    doi: 10.24381/cds.6c68c9bb
+    kind: reanalysis
+    grid: 0.1°, averaged to 0.25°
+    steps: Used with the daily maximum temperature for the heat index and the wet-bulb temperature.
+    known_problems:
+      - The humidity is a mean of the day. The value at the hottest hour is estimated from it.
+    checked: No comparison with station records.
+    not_suited_for: Heat stress of workers or patients at one place.
+formulas:
+  rainfall: {name: Rainfall total, units: mm, tool: "compute_climatology, compute_trend, analyze_variability", required_variables: [pr], definition: Sum of the daily rainfall of the season. The annual total is scaled to a year of 365.25 days., formula: "sum(P_d); year: mean(P_d) × 365.25", reference: project definition}
+  tmax: {name: Mean maximum temperature, units: degC, tool: "compute_climatology, compute_trend, analyze_variability", required_variables: [tasmax], definition: Mean of the daily maximum temperature., formula: mean(TX_d), reference: project definition}
+  tmin: {name: Mean minimum temperature, units: degC, tool: "compute_climatology, compute_trend, analyze_variability", required_variables: [tasmin], definition: Mean of the daily minimum temperature., formula: mean(TN_d), reference: project definition}
+  tmean: {name: Mean temperature, units: degC, tool: "compute_climatology, compute_trend, analyze_variability", required_variables: [tas], definition: Mean of all hours from the monthly means of ERA5, weighted by the length of the months., formula: sum(T_m × days_m) / sum(days_m), reference: project definition}
+  PRCPTOT: {definition: Rainfall of the year on days with at least 1 mm., formula: sum(P_d where P_d ≥ 1 mm)}
+  R1mm: {definition: Number of days with at least 1 mm., formula: count(P_d ≥ 1 mm)}
+  R20mm: {definition: Number of days with at least 20 mm., formula: count(P_d ≥ 20 mm)}
+  SDII: {definition: Mean rainfall of the days with at least 1 mm., formula: sum(P_d where P_d ≥ 1 mm) / count(P_d ≥ 1 mm)}
+  R95p: {definition: Rainfall of the year on days above the 95th percentile of the wet days of the baseline. Needs 100 wet days in the baseline., formula: "sum(P_d where P_d > P95), P95 = 95th percentile of P_d ≥ 1 mm in the baseline"}
+  R95pTOT: {definition: Share of the wet-day rainfall of the year that falls on days above the 95th percentile of the wet days of the baseline., formula: 100 × R95p / PRCPTOT}
+  Rx5day: {definition: Largest rainfall of five days in a row in the year., formula: max(P_d-4 + … + P_d)}
+  CDD: {definition: Longest run of days with less than 1 mm. A spell may begin in the year before and counts for the year in which it ends., formula: max(run length of P_d < 1 mm)}
+  CDDcal: {definition: Longest run of days with less than 1 mm inside the calendar year. Spells are cut at 31 December., formula: max(run length of P_d < 1 mm) within the year}
+  TXx: {definition: Highest daily maximum temperature of the year., formula: max(TX_d)}
+  TXge35: {definition: Number of days with a maximum temperature of 35 °C or more., formula: count(TX_d ≥ 35 °C)}
+  WSDI: {definition: Number of days in runs of at least six days with a maximum temperature above the 90th percentile of the same time of the year in the baseline., formula: "count(days in runs ≥ 6 of TX_d > TX90), TX90 from a window of 5 days in the baseline"}
+  SPI12: {definition: "Rainfall of January to December in standard units, by a gamma distribution fitted to the baseline.", formula: "Φ⁻¹(q + (1 − q) · G(P_12)), G = gamma distribution, q = share of totals of zero"}
+  SPEI12: {definition: "Rainfall minus potential evapotranspiration (Hargreaves) of January to December in standard units, by a log-logistic distribution fitted to the baseline and limited to −3 to 3.", formula: "Φ⁻¹(F(P_12 − PET_12)), F = log-logistic distribution"}
+  SPI: {definition: "Rainfall of the last 1 to 48 months in standard units, with a gamma distribution for each calendar month. Below 12 months, dry seasons have no value.", formula: "Φ⁻¹(q + (1 − q) · G_m(P_n))"}
+  SPEI: {definition: "Rainfall minus potential evapotranspiration (Hargreaves) of the last 1 to 48 months in standard units, with a log-logistic distribution for each calendar month.", formula: "Φ⁻¹(F_m(P_n − PET_n))"}
+  SSMI: {definition: "Soil moisture of the top metre in standard units, with a log-logistic distribution for each calendar month; also as a percentile.", formula: "Φ⁻¹(F_m(W_n))"}
+  soil_moisture: {definition: Mean water of the top metre as a share of the volume., formula: 100 × mean(W)}
+  humidity: {definition: Relative humidity from the monthly means of temperature and dew point., formula: "100 × es(Td) / es(T), es(T) = 6.108 · exp(17.27 T / (T + 237.3))"}
+  vpd: {definition: Vapour pressure deficit from the monthly means of temperature and dew point. It is a little lower than the mean of hourly deficits., formula: es(T) − es(Td)}
+  dry_spells: {definition: "Longest dry spell and number of spells of at least 7, 10 and 15 days with less than 1 mm, inside months that are fixed for each region.", formula: runs of P_d < 1 mm inside the season}
+  season_onset: {definition: "Start: first wet day from which 3 days bring 20 mm and no 10 dry days in a row follow within 30 days. End: a soil store of at most 100 mm that loses 5 mm a day is empty.", formula: "start: sum(P, 3 days) ≥ 20 mm; store_d = min(100, store_d-1 + P_d − 5)"}
+  UTCI: {definition: Not built., formula: ""}
+  return_levels: {definition: Value that is reached or passed on average once in T years., formula: "x_T = u + (a / k) · (1 − (−ln(1 − 1/T))^k), generalised extreme value distribution fitted by L-moments"}

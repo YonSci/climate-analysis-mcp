@@ -13,7 +13,7 @@ import pandas as pd
 import xarray as xr
 
 from . import __version__, download, drought, indices, methods, onset, returns, quality, rainy_season, regions, registry, variability
-from .config import ARID_MM, BASE, BASE_TAG, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, SOIL_MM, TMIN_ABOVE_PCT, UNITS, previous_year_months, year_dir, year_file, replace, open_data
+from .config import ARID_MM, BASE, BASE_TAG, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, SOIL_MM, TMIN_ABOVE_PCT, UNITS, previous_year_months, season_months, year_dir, year_file, replace, open_data
 
 DATASETS = {"chirps": ("pr",), "agera5": ("tasmax", "tasmin"), "era5_monthly": ("tas",), "era5_moisture": ("tdew", "swvl"), "agera5_humidity": ("vp",)}
 SOURCES = {"pr": "CHIRPS v3.0 final, daily RNL, 0.25 degree", "tasmax": "AgERA5 v2.0", "tasmin": "AgERA5 v2.0", "tas": "ERA5 monthly means, 0.25 degree", "tdew": "ERA5 monthly means, 0.25 degree", "swvl": "ERA5 monthly means, 0.25 degree", "vp": "AgERA5 v2.0"}
@@ -444,11 +444,9 @@ def yearly(name, season, start, end, season_start=1, cut=lambda x: x) -> xr.Data
     if season == "annual":
         months = [(season_start + i - 1) % 12 + 1 for i in range(12)]
         prev = [m for m in months if season_start > 1 and m >= season_start]
-    elif season in SEASONS:
-        months = list(SEASONS[season])
-        prev = previous_year_months(season)
     else:
-        raise ValueError(f"Unknown season {season!r}. Use 'annual' or one of {list(SEASONS)}.")
+        months = list(season_months(season))
+        prev = previous_year_months(season)
     years = range(start + (1 if prev else 0), end + 1)
     if not len(years):
         raise ValueError("The years do not cover one complete season.")
