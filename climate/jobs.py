@@ -10,7 +10,7 @@ import time
 import traceback
 import uuid
 
-from .config import OUTPUTS, PROJECT, replace
+from .config import BASE, OUTPUTS, PROJECT, baseline_years, replace, with_baseline
 
 JOBS = OUTPUTS / "jobs"
 STALE = 90      # seconds without a heartbeat
@@ -112,7 +112,7 @@ def _start(kind: str, args: dict) -> dict:
     flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     with open(JOBS / f"{j['id']}.log", "wb") as log:
         try:
-            subprocess.Popen([sys.executable, "-m", "climate.jobs", j["id"]], cwd=PROJECT, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **flags)
+            subprocess.Popen([sys.executable, "-m", "climate.jobs", j["id"]], cwd=PROJECT, env=with_baseline(args.get("baseline")), stdin=subprocess.DEVNULL, stdout=log, stderr=log, **flags)
         except OSError as e:
             j.update(state="failed", error=f"The job could not be started: {e}")
             _write(j)
@@ -133,6 +133,21 @@ def status(job_id: str | None = None) -> dict:
     return out | {k: j[k] for k in ("result", "error") if k in j}
 
 
+CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "compare_regions", "assess_risk")
+FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_timeseries", "compare_datasets", "analyze_compound_events")          # in fields.py
+
+
+def about_baseline(end_year=None) -> dict:
+    """What a reader of a result must know about a baseline other than the usual one."""
+    from . import analysis
+    end = end_year or analysis.last_year(["pr"])
+    out, n = {"baseline": f"{BASE[0]}-{BASE[1]}"}, end - BASE[1]
+    if n < 10:
+        out["baseline_note"] = ("No year follows this baseline, so there is no change since the baseline." if n < 1 else
+                                f"Only {n} year{'s' * (n > 1)} follow{'s' * (n == 1)} this baseline ({BASE[1] + 1}-{end}). {'Their' if n > 1 else 'Its'} mean shows recent weather and can not show a change of climate; use the trend, or compare_periods with longer periods.")
+    return out
+
+
 def _run(job_id):
     from . import analysis, download
     j = _read(job_id)
@@ -150,7 +165,10 @@ def _run(job_id):
 
     threading.Thread(target=pulse, daemon=True).start()
     a = dict(j["args"])
+    years = a.get("baseline") if j["kind"] == "generate_report" else a.pop("baseline", None)
     try:
+        if baseline_years(years) != BASE:
+            raise RuntimeError("The job runs with another baseline than the one asked for.")
         progress = lambda n, total: beat(done=n, total=total)
         if j["kind"] == "download":
             files = download.download(a["dataset"], a["start_year"], a["end_year"], progress)
@@ -166,6 +184,18 @@ def _run(job_id):
             res = analysis.analyze_rainy_season(progress=progress, **a)
         elif j["kind"] in ("analyze_return_levels", "analyze_onset", "analyze_month"):
             res = getattr(analysis, j["kind"])(progress=progress, **a)
+        elif j["kind"] == "compare_regions":
+            from . import compare
+            res = compare.compare_regions(progress=progress, **a)
+        elif j["kind"] == "compare_periods":
+            from . import periods
+            res = periods.compare_periods(progress=progress, **a)
+        elif j["kind"] in FREE:
+            from . import fields
+            res = getattr(fields, j["kind"])(progress=progress, **a)
+        elif j["kind"] == "assess_risk":
+            from . import risk
+            res = risk.assess_risk(progress=progress, **a)
         elif j["kind"] == "generate_report":
             from .report import engine
             res = engine.generate(a, lambda text: beat(stage=text))
@@ -174,6 +204,8 @@ def _run(job_id):
             res = engine.interpret(a["report_id"], a["paragraphs"], a.get("model"), lambda text: beat(stage=text))
         else:
             res = analysis.analyze(progress=progress, **a)
+        if years and j["kind"] in CLIMATE:
+            res |= about_baseline(a.get("end_year"))
         stop.set()
         for _ in range(10):
             if beat(state="finished", result=res):

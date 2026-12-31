@@ -12,7 +12,8 @@ import xarray as xr
 from shapely.geometry import LineString, Polygon
 
 from . import __version__, drought, names as naming, rainy_season, regions, registry
-from .config import ARID_MM, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data
+from .config import ARID_MM, BASE as SPAN, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data
+from .other_baseline import follows_file
 
 ALBERS = "ESRI:102022"      # Africa Albers Equal Area Conic
 BLUE = ["#eaf2fb", "#c3daf3", "#93bce6", "#5d98d3", "#3072b3", "#174a7c", "#0b2747"]
@@ -145,7 +146,58 @@ def extra(ds, da, variable) -> dict | None:
             return x | dict(title=f"Return period of the {bare} of {da.attrs['year']}", sub=f"Fitted to {period}{now}", lev=[2, 3, 5, 10, 20, 50], ramp=DRY, key="Return period (years)", year=str(da.attrs["year"]))
         n = variable.split("_")[1]
         return x | dict(title=f"{name.split(' (')[0]}, {n}-year return level", sub=f"GEV distribution fitted to {period}{now}", lev=LEVELS.get(k, INDEX[k][2]), ramp=BLUE if rain else ORANGE, key="Rainfall (mm)" if rain else "Temperature (°C)")
-    return None
+    return free(ds, variable, period)
+
+
+def free(ds, variable, period) -> dict | None:
+    """Maps of fields.py: one year against normal, trends of free years, two data sets, and extremes that come together."""
+    subject, k = ds.attrs.get("variable"), ds.attrs.get("index")
+    if subject not in ("year_anomaly", "free_trend", "dataset_difference", "compound"):
+        return None
+    x = dict(why=None, split=False, sig=None, up="", down="", dates=False)
+    if subject == "compound":
+        name, n = {"hot_dry": "hot and dry", "hot_wet": "hot and wet"}[k], ds.attrs["scale"]
+        x |= dict(why="a dry season in most months, or annual rainfall below 100 mm", source=f"{CHIRPS} {AGERA5}")
+        rule = f"Hottest tenth of the same months in {BASE}, and SPI-{n} of {'-1 or lower' if k == 'hot_dry' else '1 or higher'}"
+        if variable == "share_change":
+            return x | dict(title=f"Change in the share of months that are {name}", sub=rule, lev=[-15, -10, -5, -2, 2, 5, 10, 15], ramp=HOT, key="Change (percentage points)", up="More", down="Fewer")
+        return x | dict(title=f"Months that are {name}", sub=rule, lev=[1, 2, 3, 4, 6, 8, 10, 15, 20], ramp=ORANGE, key="Share (% of months)")
+    season = ds.attrs.get("season", "annual")
+    s, rain = SEASON.get(season, season), k == "rainfall"
+    warm = k in ("tmax", "tmin", "tmean")
+    if rain or warm:
+        what = f"{s} " + {"rainfall": "rainfall", "tmax": "mean daily maximum temperature", "tmin": "mean daily minimum temperature", "tmean": "mean temperature"}[k]
+        unit, ramp, up, down = ("mm", WET, "Wetter", "Drier") if rain else ("°C", HOT, "Warmer", "Cooler")
+        x["source"] = CHIRPS if rain else ERA5 if k == "tmean" else AGERA5
+    else:
+        title, _, _, look, x["why"] = INDEX[k]
+        title = title.split(" (")[0]
+        what, unit = title[0].lower() + title[1:], {"degC": "°C", "1": "standard units"}.get(registry.get(k).units, registry.get(k).units)
+        ramp, up, down = {id(DRY): DRIER, id(ORANGE): HOT}.get(id(look), WET), "Higher", "Lower"
+        needs = registry.get(k).required_variables
+        x["source"] = " ".join([CHIRPS + SPLIT] * ("pr" in needs) + [AGERA5] * (needs != ["pr"]))
+    x |= dict(ramp=ramp, up=up, down=down)
+    dry = ARID if season == "annual" else ARID_SEASON
+    if subject == "year_anomaly":
+        year, ref = period.split("_vs_")
+        x |= dict(year=year)
+        if variable == "anomaly_pct":
+            return x | dict(title=f"Difference from normal in {year}: {what}", sub=f"In percent of the mean {ref}", lev=[-60, -40, -20, -10, 10, 20, 40, 60], key="Difference (% of mean)", why=dry)
+        if variable == "anomaly_sd":
+            return x | dict(title=f"Unusual values in {year}: {what}", sub=f"In standard deviations of the years {ref}", lev=[-2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2], key="Difference (standard deviations)", why=dry if rain else x["why"])
+        return x | dict(title=f"Difference from normal in {year}: {what}", sub=f"Compared with the mean {ref}", lev=([-400, -200, -100, -50, 50, 100, 200, 400] if season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200]) if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2] if warm else None, key=f"Difference ({unit})")
+    if subject == "free_trend":
+        x |= dict(sig="significant", untested="mean <100 mm/year" + ("" if season == "annual" else " or <25 mm/season") if rain else "no trend value", up="Increasing" if not warm else "Warming", down="Decreasing" if not warm else "Cooling")
+        if variable == "slope_pct_per_decade":
+            return x | dict(title=f"Relative trend in {what}", sub="Sen's slope", lev=TREND_PCT, key="Trend (% of mean per decade)", why=dry)
+        return x | dict(title=f"Trend in {what}", sub="Sen's slope", lev=TREND if rain else TEMP_TREND if warm else None, key=f"Trend ({unit}/decade)")
+    one, two = ds.attrs["datasets"].split("; ")
+    x |= dict(source=f"{one} and {two}.", up=f"{one.split(' ')[0]} higher", down=f"{one.split(' ')[0]} lower")
+    if variable == "correlation":
+        return x | dict(title=f"Agreement of two data sets: {what}", sub=f"Correlation of the yearly values of {one} and {two}", lev=[0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], ramp=BLUE, key="Correlation", up="", down="", why=dry if rain else None)
+    if variable == "difference_pct":
+        return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}, in percent", lev=[-50, -25, -10, -5, 5, 10, 25, 50], key="Difference (%)", why=dry)
+    return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}", lev=[-400, -200, -100, -50, 50, 100, 200, 400] if rain and season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200] if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], key=f"Difference ({unit})")
 
 
 def day_text(x) -> str:
@@ -242,7 +294,7 @@ def _style(ds, da, variable, years):
             name, sub = name, f"Share of months with {short} of {LIMIT[variable]}, {season}"
         elif variable == "change_pct_months_le_1":
             name, sub = "Change in the share of months in drought", f"Months with {short} of {LIMIT['pct_months_le_1']}, {season} compared with {BASE}"
-            source += f" The baseline has {361 - n} months, because the first {n}-month total ends in {drought.MONTHS[(n - 1) % 12]} {1981 + (n - 1) // 12}." if n >= 12 else " Months in the dry season do not count."
+            source += f" {drought.baseline_note(n)}" if n >= 12 else " Months in the dry season do not count."
         elif variable == "events":
             lev = EVENTS_SHORT if n < 12 else lev
             sub = f"{season}. An event is an unbroken spell of {short} below 0 that reaches -1"
@@ -250,7 +302,7 @@ def _style(ds, da, variable, years):
             what = {"longest_event": f"First to last month with {short} below 0", "max_severity": f"Sum of {short} below 0, sign reversed"}.get(variable, f"{short} during the event")
             sub = f"{what}, in events that reach -1 in {season}"
         elif variable in ("minimum", "minimum_year"):
-            sub = f"{season}. {short} relative to {BASE}" + ("; 30 years can not grade values below -3" if variable == "minimum" else "")
+            sub = f"{season}. {short} relative to {BASE}" + (f"; {SPAN[1] - SPAN[0] + 1} years can not grade values below -3" if variable == "minimum" else "")
             lev = [2013, 2015, 2017, 2019, 2021, 2023] if variable == "minimum_year" else lev
         elif variable == "recovery":
             sub = f"Months from the lowest {short} to the first month at 0 or above, mean of the events that ended in {season}"
@@ -352,7 +404,7 @@ def refuse_blank(da, variable, years) -> None:
     """A standardised index has a mean of zero over the baseline in every cell, so a map of that mean is one blank colour."""
     if not years or not (drought.scale_of(variable) or str(variable).startswith("SSMI")):
         return
-    a, b = int(BASELINE[0][:4]), int(BASELINE[1][:4])
+    a, b = SPAN
     if a <= years[0] < years[1] <= b and not (np.abs(np.nan_to_num(da.values)) >= SPI_MEAN[4]).any():
         raise ValueError(f"This map would be one blank colour: {variable} is scaled to a mean of zero over {a}-{b} in every cell, so its mean over {years[0]}-{years[1]} shows nothing. "
                          f"Choose years after {b}, a single year, or map the months in drought from analyze_drought.")
@@ -394,11 +446,14 @@ def _publication(path, variable, start_year, end_year, work=None, scale="auto") 
     return {"folder": str(folder), "map": r["png"], **{k: r[k] for k in ("pdf", "webp", "captions", "metadata")}, "variable": variable, "style": "publication", "scale": r["scale"]}
 
 
+@follows_file
 def make_map(path: str, variable: str | None = None, start_year: int | None = None, end_year: int | None = None, pdf: bool = False,
              style: str = "standard", work: str | None = None, scale: str = "auto") -> dict:
     """Map one variable. Annual index files are averaged over start_year..end_year (default: all years).
     All maps with the same work (a short name) go to one folder, outputs/maps/DATE_WORK/. style='publication' makes the print version of climate/publication.py.
     scale: 'fixed' classes for comparing maps, 'adaptive' classes from this map, 'auto' = fixed unless fewer than four of them would show."""
+    if regions.is_point(Path(path).parent.name):
+        raise ValueError("A place is one grid cell, so a map would show one colour. compare_regions gives its table and chart.")
     if style == "publication":
         return _publication(path, variable, start_year, end_year, work, scale)
     if style != "standard":
@@ -485,7 +540,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
             cx, cy = to_xy(*np.meshgrid(lon, lat))
             q = ax.contourf(cx, cy, untested.astype(float), levels=[0.5, 1.5], colors="none", hatches=["////"], zorder=1.5)
             q.set_edgecolor("#a3a29c"); q.set_linewidth(0)
-            key.append(Patch(facecolor="#e9e9e6", edgecolor="#a3a29c", hatch="////", lw=0.4, label="Not tested: " + (ARID if ds.attrs.get("season") == "annual" and ds.attrs.get("variable") == "rainfall" else ARID_SEASON if ds.attrs.get("variable") == "rainfall" else "no trend value")))
+            key.append(Patch(facecolor="#e9e9e6", edgecolor="#a3a29c", hatch="////", lw=0.4, label="Not tested: " + (ARID if ds.attrs.get("season") == "annual" and ds.attrs.get("variable") == "rainfall" else ARID_SEASON if ds.attrs.get("variable") == "rainfall" else look.get("untested") or "no trend value")))
         step = max(1, round(len(rows) / 75)) if sig.sum() > 400 else 1            # mark every cell when there are few
         at = np.argwhere(sig)
         at = at[(at[:, 0] % step == 0) & (at[:, 1] % step == 0)]

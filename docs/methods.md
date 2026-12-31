@@ -20,7 +20,8 @@ Daily CHIRPS v3 rainfall (`rnl`), AgERA5 v2.0 Tmax/Tmin (local-time days) and ER
 - Index files also carry a signature of input files, method and settings, and are calculated again when any of them, or the country borders, change. The signature uses size and time of the input files; the checksums are for tracing a result. The other results are calculated at every request.
 - DJF, ONDJ and July-June years start in 1982, so their baseline has 29 years (1982-2010). Results state the years used.
 - Annual rainfall in the variability results is scaled to 365.25 days, as in the notebooks; `PRCPTOT` is a plain sum.
-- Regions: Africa, countries, country groups, `bbox:south,west,north,east`, or `area:NAME` with an outline in `data/areas/NAME.geojson`.
+- Regions: Africa, countries, country groups, `bbox:south,west,north,east`, `area:NAME` with an outline in `data/areas/NAME.geojson` (made by `add_area`), or `point:latitude,longitude`, which stands for the land of the grid cell that holds the place.
+- **Comparison of regions:** each mean uses the cells that have a value in all years. Below 50 % of the land area with values, no result is given. A trend is called detected when the test gives p < 0.05 over all years and also from 1985 on, sensitive when only over all years. Changes between the two periods are not tested.
 - Rainfall CV and standard deviation are for 1981-2010; trends are for all years. Variability files hold the 95 % confidence limits of the slope in each cell (`slope_low`, `slope_high`), with the same variance as the test. `trend_for_other_periods` in the answer repeats the regional trend for starts in 1985 and 1991 and for an end five years earlier; these are not corrected for multiple tests.
 - **Shares of area:** tested, too dry and without data are shares of the land area of the region from its borders, so places without data count. The shares with a significant trend are of the area tested.
 - Variables that are calculated together must have the same cells; shifted or reversed grids are refused.
@@ -88,3 +89,17 @@ Run from this folder, in PowerShell:
     .venv\Scripts\python tests\compare_gpcc.py                  # CHIRPS against gauge-only GPCC data
     .venv\Scripts\python tests\compare_gpcc_2025.py             # December 2025 drought against GPCC
     .venv\Scripts\python tests\validate_notebooks.py Zambia       # compare with the notebook results; needs files that are not here
+
+## Other baselines and free periods
+
+- **Baseline.** Every calculation runs in a process of its own, and the baseline is set for that process. It is used for the baseline mean, the CV, percentiles, SPI, SPEI and SSMI, the 100 mm limit for dry areas, and the division into "baseline" and "later years". Trends use all years and do not change, except that the dry areas left out of the test can differ. Maps and exports of a result file are drawn with the baseline stored in that file; maps with different baselines are not put on one sheet.
+- **SPI-12 and a later baseline.** The record begins in 1981, so a baseline from 1981 has 349 twelve-month totals and one from 1982 or later has all of them.
+- **`compare_periods`.** The mean of each period and of the reference, per cell and for the region. A cell has a mean if at least 80 % of the years have a value; the regional mean uses the cells with a value in all years. `difference_in_sd` divides the difference by the standard deviation of the yearly values in the reference. Nothing is tested: with free choice of periods, a test would find "significant" differences by the choice alone.
+- Percentiles, SPI and SPEI keep the baseline when only the reference changes.
+
+## Free years and months, two data sets, and joint events
+
+- **`compute_climatology`, `compute_anomaly`, `compute_trend`** use the same yearly values, Sen's slope and Mann-Kendall test as the other tools; only the years and months are free. A season is any run of consecutive months; one that crosses New Year belongs to the year in which it ends. Cells need a value in all years. A trend needs at least 10 years, and below 30 years the answer says that natural swings can make or hide it. The trend is repeated from start years 5 and 10 years later, if about 20 years remain.
+- **`compare_datasets`.** Rainfall: CHIRPS v3.0 is averaged to the 1 degree cells of GPCC v2025. Temperature: ERA5 monthly mean against the mean of AgERA5 Tmax and Tmin. The pairs are not independent: CHIRPS and GPCC share gauges, and AgERA5 is made from ERA5.
+- **`analyze_compound_events`.** A month counts as hot if its mean Tmax is above the 90th percentile of the same calendar month in the baseline, as dry if the SPI (3 months by default) is -1 or lower, and as wet if it is +1 or higher. The share expected by chance is the product of the two single shares. Hot is measured against the baseline, so warming alone raises the share; the answer gives the single shares too.
+- **`assess_data_confidence`** applies fixed rules, chosen for this program and not taken from a standard. It asks whether the files passed the checks, whether the product measures the quantity well, how much land has gauges (good from 50 %, weak below 20 %), how well a second data set agrees (correlation good from 0.8, weak below 0.6), and whether the region has at least 10 grid cells. One weak point gives "low", otherwise "medium". It never says "high", because nothing was compared with weather stations.

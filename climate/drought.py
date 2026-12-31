@@ -8,7 +8,7 @@ import pandas as pd
 import xarray as xr
 from scipy import special
 
-from .config import ARID_MM, BASELINE
+from .config import ARID_MM, BASE, BASELINE
 
 SCALES = (1, 3, 6, 9, 12, 24, 48)
 MAX_ZERO = 0.10         # with more rainless totals than this in the baseline, even a rainless month would hardly count as drought (-1.28)
@@ -75,6 +75,15 @@ def _gamma_ml(x):
     for _ in range(8):          # Newton steps on log(k) - digamma(k) = s
         k = k - (np.log(k) - special.digamma(k) - s) / (1 / k - special.polygamma(1, k))
     return np.where(ok, k, np.nan), np.where(ok, mean / k, np.nan), 1 - n / len(x)
+
+
+def baseline_note(n: int) -> str:
+    """Months of the baseline with an n-month total. The record begins in 1981, so a baseline from 1981 lacks the first totals."""
+    a, b = BASE
+    first = 1981 + (n - 1) // 12
+    lost = max(12 * 1981 + n - 1 - 12 * a, 0)
+    held = f"The baseline {a}-{b} has {12 * (b - a + 1) - lost} months"
+    return held + (f", because the first {n}-month total ends in {MONTHS[(n - 1) % 12]} {first}." if lost else ".")
 
 
 def monthly_spi(total: xr.DataArray, n: int = 12, cal=BASELINE) -> xr.DataArray:

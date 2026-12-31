@@ -93,6 +93,30 @@ def _box_of(folder: str) -> str:
     return f"bbox:{s:g},{w:g},{n:g},{e:g}"
 
 
+def is_point(region_id: str) -> bool:
+    return region_id.startswith("point_")
+
+
+def _point(text: str) -> tuple[str, str, list[str]]:
+    """A place in degrees. Its values are those of the grid cell in which it lies, so the region is the land of that cell."""
+    import re
+    if m := re.fullmatch(r"point_([\d.]+)([NS])_([\d.]+)([EW])", text):
+        y, x = (float(m[i]) * (-1 if m[i + 1] in "SW" else 1) for i in (1, 3))
+    else:
+        try:
+            y, x = (float(q) for q in text.split(":", 1)[1].split(","))
+        except (ValueError, IndexError):
+            raise ValueError("Give a point as 'point:latitude,longitude', for example 'point:-1.29,36.82'.") from None
+    if not (-90 <= y <= 90 and -180 <= x <= 180):
+        raise ValueError("The latitude of a point must lie within -90 to 90 and the longitude within -180 to 180.")
+    y, x = round(y, 4) + 0.0, round(x, 4) + 0.0
+    s, w = np.floor(y / RES) * RES, np.floor(x / RES) * RES
+    if not countries().intersects(box(w, s, w + RES, s + RES)).any():
+        raise ValueError(f"The point {y:g}, {x:g} lies in a grid cell without African land. Is it latitude first, then longitude?")
+    lat, lon = f"{abs(y):g}{'N' if y >= 0 else 'S'}", f"{abs(x):g}{'E' if x >= 0 else 'W'}"
+    return f"point_{lat}_{lon}", f"Point {lat}, {lon}", [f"bbox:{s:g},{w:g},{s + RES:g},{w + RES:g}"]
+
+
 def _norm(s: str) -> str:
     import unicodedata
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
@@ -112,8 +136,10 @@ def group_list() -> list[dict]:
 
 def resolve(region: str) -> tuple[str, str, list[str]]:
     """(short id, display name, ISO3 list) of a country, a country group, 'Africa' (all 55 UN units) or the African land
-    in a box 'bbox:south,west,north,east' in degrees."""
+    in a box 'bbox:south,west,north,east' in degrees, or of the grid cell of a place 'point:latitude,longitude'."""
     c = countries()
+    if region.strip().lower().startswith(("point:", "point_")):
+        return _point(region.strip())
     if region.startswith("box_"):
         region = _box_of(region)
     if region.lower().startswith(("area:", "area_")):

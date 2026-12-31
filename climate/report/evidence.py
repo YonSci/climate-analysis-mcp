@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from .. import analysis, captions, indices, onset, quality, rainy_season, regions, registry, variability
 from ..drought import MONTHS
-from ..config import ARID_MM, OUTPUTS, RES, SEASON_MM, SEASONS, grid, open_data
+from ..config import ARID_MM, BASE_TAG, OUTPUTS, RES, SEASON_MM, SEASONS, grid, open_data
 from . import stats
 from .request import EXPOSURE, LEVELS_OF, VARIABILITY, exposure_file, variables
 
@@ -232,17 +232,17 @@ class Files:
         rid = self.s["region_id"]
         sig = analysis.signature([analysis.VARIABLES[var]], self.start, self.end, analysis="variability", season=season, region=rid, trend_method="hamed_rao",
                                  trend_years=f"{first}-{self.end}", rainfall_year_start=1)
-        path = OUTPUTS / "variability" / rid / f"{var}_{season}_{self.start}_{self.end}_hamed_rao.nc"
+        path = OUTPUTS / "variability" / rid / f"{var}_{season}_{self.start}_{self.end}{BASE_TAG}_hamed_rao.nc"
         return self._find([(path, sig)], lambda: analysis.analyze(var, self.s["region"], season, self.start, self.end)["grid_file"], f"{var}, {season}")
 
     def drought(self):
         a = self.s["comparison"][0]
-        opts = [(OUTPUTS / "drought" / rid / f"SPI12_monthly_{a}_{self.end}.nc", analysis.signature(["pr"], self.start, self.end, analysis="drought", drought_years=f"{a}-{self.end}", region=rid))
+        opts = [(OUTPUTS / "drought" / rid / f"SPI12_monthly_{a}_{self.end}{BASE_TAG}.nc", analysis.signature(["pr"], self.start, self.end, analysis="drought", drought_years=f"{a}-{self.end}", region=rid))
                 for rid, _ in self._regions()]
         return self._find(opts, lambda: analysis.analyze_drought(self.s["region"], a, self.end)["grid_file"], "monthly SPI-12 drought")
 
     def dry_spells(self):
-        opts = [(OUTPUTS / "rainy_season" / rid / f"dry_spells_main_{self.start}_{self.end}.nc",
+        opts = [(OUTPUTS / "rainy_season" / rid / f"dry_spells_main_{self.start}_{self.end}{BASE_TAG}.nc",
                  analysis.signature(["pr"], self.start, self.end, analysis="dry spells in the rainy season", season="main", region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR)) for rid, _ in self._regions()]
         path = self._find(opts, lambda: analysis.analyze_rainy_season(self.s["region"], "main", self.start, self.end)["grid_file"], "dry spells of the rainy season")
         self._use(path.with_name(path.stem + "_yearly.nc"), "yearly values of the same calculation")
@@ -250,13 +250,13 @@ class Files:
 
 
     def onset(self):
-        opts = [(OUTPUTS / "rainy_season" / rid / f"onset_main_{self.start}_{self.end}.nc",
+        opts = [(OUTPUTS / "rainy_season" / rid / f"onset_main_{self.start}_{self.end}{BASE_TAG}.nc",
                  analysis.signature(["pr"], self.start, self.end, analysis="onset and cessation", season="main", region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR, rules=analysis.ONSET, **onset.SETTINGS)) for rid, _ in self._regions()]
         return self._find(opts, lambda: analysis.analyze_onset(self.s["region"], "main", self.start, self.end)["grid_file"], "onset and end of the rainy season")
 
     def levels(self, k):
         names, adjust = indices.required_variables([k]), not k.startswith("Rx")
-        opts = [(OUTPUTS / "return_levels" / rid / f"{k}_{self.start}_{self.end}.nc", analysis.signature(sorted(names), self.start, self.end, analysis="return levels", index=k, region=rid, adjust_trend=adjust, year=None,
+        opts = [(OUTPUTS / "return_levels" / rid / f"{k}_{self.start}_{self.end}{BASE_TAG}.nc", analysis.signature(sorted(names), self.start, self.end, analysis="return levels", index=k, region=rid, adjust_trend=adjust, year=None,
                  index_signature=analysis.index_signature(k, regions.resolve(name)[2], self.start, self.end))) for rid, name in self._regions()]
         return self._find(opts, lambda: analysis.analyze_return_levels(k, self.s["region"], self.start, self.end)["grid_file"], f"return levels of {k}")
 

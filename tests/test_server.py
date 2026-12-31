@@ -54,7 +54,9 @@ def test_server(env):
     async def body(s, call, job):
         assert {t.name for t in (await s.list_tools()).tools} == {"list_available", "download_data", "check_data", "compute_index",
                                                                  "analyze_variability", "analyze_drought", "analyze_rainy_season", "make_map", "job_status", "cancel_job", "generate_report", "validate_report",
-                                                                 "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation"}
+                                                                 "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation", "add_area", "compare_regions", "compare_periods", "list_risk_domains", "assess_risk",
+                                                                 "get_indicator_definition", "get_dataset_metadata", "assess_data_confidence", "query_results", "compute_climatology", "compute_anomaly", "compute_trend",
+                                                                 "extract_timeseries", "compare_datasets", "analyze_compound_events"}
         a = await call("list_available"); assert {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
         assert a["datasets"]["chirps"]["pr"] == ["1981-2015"]
         assert (await call("check_data", dataset="chirps", start_year=1981, end_year=2015))["passed"]
@@ -84,6 +86,16 @@ def test_server(env):
             with xr.open_dataset(f) as g:
                 assert {"source", "input_years", "input_files_written", "settings", "signature", "tool", "libraries", "created"} <= set(g.attrs), f
                 assert ("AgERA5" if "tmax" in f or "TXx" in f else "CHIRPS") in g.attrs["source"] and g.attrs["input_years"] == "1981-2015"
+        # the tools for free years and months, facts and search
+        k = await job("compute_climatology", region="LSO", indicators=["rainfall", "tmax"], period=[1991, 2015], months=[11, 12, 1]); assert [q[0] for q in k["rows"]] == ["rainfall", "tmax"]
+        k = await job("compute_trend", region="LSO", indicators=["tmax"], start_year=1985); assert k["rows"][0][2] == "1985-2015" and k["rows"][0][3] == pytest.approx(0.5, abs=.15)
+        await call("make_map", path=k["grid_files"]["tmax"], variable="slope_per_decade")
+        k = await job("compute_anomaly", region="LSO", year=2015, indicators=["tmax"]); assert k["year"] == 2015
+        k = await job("extract_timeseries", region_list=["LSO"], indicators=["rainfall"]); assert k["rows"] == 35 * 12
+        k = await job("analyze_compound_events", region="LSO"); assert k["event"] == "hot_dry"
+        k = await job("compare_datasets", region="LSO", indicator="tmean"); assert [q[0] for q in k["rows"]][0] == "ERA5"
+        k = await call("query_results", kind="trend"); assert k["found"] == 1 and k["results"][0]["years"] == "1985-2015"
+        assert (await call("query_results", result=k["results"][0]["id"])); await call("get_indicator_definition", indicator="CDD"); await call("get_dataset_metadata", dataset="chirps")
         assert "wet_months" in await call("compute_index", ok=False, indices=["CDD"], region="LSO", end_year=2015, wet_months=[])
         assert "not running" in await call("cancel_job", ok=False, job_id=(await call("job_status"))["jobs"][0]["job_id"])
         assert "Unknown region" in await call("compute_index", ok=False, indices=["CDD"], region="Atlantis", end_year=2015)

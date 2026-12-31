@@ -10,6 +10,7 @@ import re
 import unicodedata
 from datetime import date
 
+from .config import BASE_TAG
 from .drought import MONTHS, scale_of
 
 SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells", "season_onset": "rainy-season", "soil_moisture": "soil-moisture", "one_month": "month"}
@@ -56,8 +57,8 @@ def map_name(stem: str, attrs: dict, region: str, variable: str, years, period: 
         when = attrs["season"][-4:] if variable.startswith("latest") else attrs["season"]
     else:
         v = attrs.get("variable")
-        what = [SUBJECT.get(v, v or stem), f"{attrs['season']}-season" if v == "dry_spells" else (attrs["index"] if v == "return_levels" else attrs.get("season", "")), QUANTITY.get(variable, variable), *extra]
+        what = [{"year_anomaly": "", "free_trend": "", "dataset_difference": "two-data-sets", "compound": "months"}.get(v, SUBJECT.get(v, v or stem)), *([SUBJECT.get(attrs["index"], attrs["index"])] if v in ("year_anomaly", "free_trend", "dataset_difference", "compound") else []), f"{attrs['season']}-season" if v == "dry_spells" else (attrs["index"] if v == "return_levels" else attrs.get("season", "")), QUANTITY.get(variable, variable), *extra]
         what += ["original-test"] if stem.endswith("_original") and "slope" in variable else []
         when = period or attrs.get("baseline", "")
     part = lambda t: re.sub(r"[^A-Za-z0-9]+", "-", str(t)).strip("-")
-    return "_".join([today(), slug(region, 40), *(part(w) for w in what if w), *([part(when)] if when else [])])
+    return "_".join([today(), slug(region, 40), *(part(w) for w in what if w), *([part(when)] if when else [])]) + BASE_TAG

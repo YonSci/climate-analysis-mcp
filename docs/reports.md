@@ -30,7 +30,8 @@ Example of a request (tool arguments and `request.json` are the same; only `regi
 | `month` | For the bulletin: `YYYY-MM`; default the last month on disk |
 | `exposure` | For `risk_evidence`: name of a table in `data/exposure/`, see below |
 | `region` | `Africa`, a country, a country group, `bbox:south,west,north,east` or `area:NAME` for the outline in `data/areas/NAME.geojson` |
-| `baseline`, `comparison`, `trend_period` | Only 1981-2010, 2011-last year and 1981-last year; other years are refused, not changed |
+| `baseline` | Reference period, default 1981-2010. Another one needs at least 30 years, must begin before 1985 (trends are repeated from 1985) and leave 10 later years, for example `[1984, 2013]` |
+| `comparison`, `trend_period` | Always the years after the baseline, and all years from its first; other years are refused, not changed. For free periods use `compare_periods` |
 | `seasons`, `indicators` | See `list_available`; the defaults depend on `profile` and `subject` |
 | `subject` | `rainfall` (default), `temperature` or `both`: the standard indicators when none are named. Title, question and last year follow the indicators |
 | `profile` | `brief` (short, no annex), `assessment` or `technical` (more indices) |

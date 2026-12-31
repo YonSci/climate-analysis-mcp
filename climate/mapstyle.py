@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import drought, maps, rainy_season, registry
-from .config import BASELINE
+from .config import BASE as SPAN, BASELINE
 
 # ------------------------------------------------------------------ page, in mm from the top left corner
 PAGE = (180.0, 205.0)
@@ -120,6 +120,11 @@ def number(x, plus=False) -> str:
     return ("−" if x < 0 else "+" if plus and x > 0 else "") + t
 
 
+def signed(p) -> bool:
+    """A plus sign belongs to changes and differences. Percent of normal has two directions, but no negative values."""
+    return p.kind == "diverging" and min(p.breaks) < 0
+
+
 def typeset(t: str) -> str:
     """Year and month ranges with en dashes, real minus signs."""
     t = re.sub(r"(?<=\d{4})-(?=\d{4})", "–", t)
@@ -177,7 +182,7 @@ DROUGHT = {
     "pct_months_le_2": ("Share of months in extreme drought", "Months with SPI-12 of −2 or lower", "Share (% of months)"),
     "change_pct_months_le_1": ("Change in the share of months in drought", "Months with SPI-12 of −1 or lower", "Change (percentage points)"),
     "mean": ("Mean monthly SPI-12", "All months, relative to {b}", "SPI-12 (standard units)"),
-    "minimum": ("Lowest monthly SPI-12", "30 baseline years cannot grade values below −3", "SPI-12 (standard units)"),
+    "minimum": ("Lowest monthly SPI-12", f"{SPAN[1] - SPAN[0] + 1} baseline years cannot grade values below −3", "SPI-12 (standard units)"),
     "minimum_year": ("Year of the lowest monthly SPI-12", "SPI-12 relative to {b}", "Year"),
     "longest_drought": ("Longest run of months in drought", "Months in a row with SPI-12 of −1 or lower", "Duration (months)"),
     "longest_event": ("Longest drought event", "Months in a row with SPI-12 below 0, reaching −1", "Duration (months)"),
@@ -223,7 +228,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
         p.title, p.key, p.up, p.down, p.significance = typeset(x["title"]), x["key"], x["up"], x["down"], x["sig"]
         p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month") else f"{p.period} · {typeset(x['sub'])}"
         p.excluded = {maps.ARID: arid}.get(x["why"], x["why"] or "")
-        p.untested = "a season without a date" if x["sig"] else ""
+        p.untested = x.get("untested", "a season without a date") if x["sig"] else ""
         if x["dates"]:
             p.labels = [f"before {maps.day_text(lev[0])}", *(f"from {maps.day_text(q)}" for q in lev)]
         return p
@@ -322,7 +327,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
         return p
 
     q, rain = QUANTITY[subject], subject == "rainfall"
-    s = typeset(maps.SEASON[season])
+    s = typeset(maps.SEASON.get(season, season))
     b = typeset(ds.attrs.get("baseline", base))
     p.period = typeset(da.attrs.get("period", b)).replace("_vs_", " minus ")
     state = maps.STATE.get(subject)

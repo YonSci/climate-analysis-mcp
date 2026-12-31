@@ -11,9 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..drought import MONTHS
 from .. import analysis, indices, rainy_season, regions, registry
-from ..config import BASELINE, DATA, OUTPUTS, SEASONS
+from ..config import BASE, DATA, OUTPUTS, SEASONS
 
-BASE = (int(BASELINE[0][:4]), int(BASELINE[1][:4]))
 INDEX_KEYS = tuple(k for k in indices.INDICES if k != "CDDcal" and not registry.get(k).gaps)       # an index with empty years gives no area mean
 VARIABILITY = ("rainfall", "tmax", "tmin", "tmean")
 INDICATORS = ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean", "dry_spells", "onset", "return_levels", *INDEX_KEYS)
@@ -136,12 +135,13 @@ def _files_of(results) -> list:
 def _scope(files) -> dict:
     """Region, years, seasons and indicators of existing results; results that do not belong together are refused."""
     import xarray as xr
-    places, spans, ind, sea, trends = set(), set(), [], [], set()
+    places, spans, ind, sea, trends, bases = set(), set(), [], [], set(), set()
     for f in files:
         with xr.open_dataset(f) as d:
             a, names = dict(d.attrs), list(d.data_vars)
         s, sub = json.loads(a.get("settings", "{}")), a.get("variable")
         places.add(f.parent.name)
+        bases.add(s.get("baseline") or "1981-2010")
         spans.add(a.get("input_years"))
         if f.parent.parent.name == "indices":
             if s.get("rainfall_year_start", 1) != 1 or s.get("wet_months"):
@@ -169,6 +169,8 @@ def _scope(files) -> dict:
     place = places.pop()
     if place.startswith("box_"):
         raise ValueError("Existing results of a box can not be reported, because the file does not keep its corners. Use mode 'analyze' with region 'bbox:...'.")
+    if len(bases) > 1 or bases != {"{}-{}".format(*BASE)}:
+        raise ValueError(f"These results have the baseline {' and '.join(sorted(bases))}. Give baseline with the same years, and results of one baseline only.")
     return {"region": place, "start": start, "end": end, "indicators": list(dict.fromkeys(ind)), "seasons": sorted(set(sea), key=["annual", *SEASONS].index)}
 
 
@@ -206,12 +208,16 @@ def resolve(req: ReportRequest) -> dict:
     if not ind:
         raise ValueError("Give at least one indicator.")
     rid, label, iso = regions.resolve(region)
+    if regions.is_point(rid):
+        raise ValueError("A report needs an area, not a single place. compare_regions makes the profile of a place.")
     for name, given, want in (("baseline", req.baseline, BASE), ("comparison", req.comparison, (BASE[1] + 1, end)), ("trend_period", req.trend_period, (start, end))):
         if given and tuple(given) != want:
             raise ValueError(f"{name} {given[0]}-{given[1]} is not supported here; the results use {want[0]}-{want[1]}. "
-                             + ("The baseline is fixed in climate/config.py." if name == "baseline" else "Comparison and trend must end in the same year and follow the baseline."))
+                             + ("The baseline is set when the process starts: use the option baseline of generate_report or of the command line." if name == "baseline" else "Comparison and trend must end in the same year and follow the baseline."))
     if end - BASE[1] < 10:
-        raise ValueError(f"The comparison period {BASE[1] + 1}-{end} needs at least 10 years.")
+        raise ValueError(f"The comparison period after the baseline needs at least 10 years; after {BASE[1]} there are {max(end - BASE[1], 0)}. A report can use a baseline that ends in {end - 10} or earlier. For other periods use compare_periods.")
+    if BASE[0] >= req.check_trend_start:
+        raise ValueError(f"A report needs a baseline that begins before {req.check_trend_start}, because it repeats the trends from that year.")
     if not start < req.check_trend_start <= end - 15:
         raise ValueError(f"check_trend_start must lie between {start + 1} and {end - 15}.")
     if not req.formats:
@@ -241,6 +247,11 @@ def resolve(req: ReportRequest) -> dict:
             "template": req.template, "kicker": t.get("kicker"), "month": month, "exposure": req.exposure,
             "title": (req.title or "").strip() or f"{title}: {'Africa' if rid == 'africa' else label}",
             "question": (req.question or "").strip() or question}
+
+
+def check(given: dict) -> None:
+    """Refuses a wrong request before a job starts."""
+    resolve(ReportRequest(**given))
 
 
 ZONE_NAMES = [z[0] for z in rainy_season.ZONES]

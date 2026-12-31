@@ -11,11 +11,13 @@
 """
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 
 def main():
+    from ..config import BASE, baseline_years, with_baseline
     from . import engine
     a = argparse.ArgumentParser(prog="python -m climate.report", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = a.add_subparsers(dest="what", required=True)
@@ -30,6 +32,7 @@ def main():
     m.add_argument("--profile", choices=["brief", "assessment", "technical"])
     m.add_argument("--indicators", nargs="+")
     m.add_argument("--subject", choices=["rainfall", "temperature", "both"])
+    m.add_argument("--baseline", nargs=2, type=int, metavar=("FIRST", "LAST"), help="reference period, default 1981 2010")
     m.add_argument("--seasons", nargs="+")
     m.add_argument("--formats", nargs="+")
     m.add_argument("--results", nargs="+", help="existing result files or job ids; nothing is calculated")
@@ -52,9 +55,11 @@ def main():
     try:
         if a.what == "make":
             req = json.loads(Path(a.request).read_text(encoding="utf-8")) if a.request else {}
-            req |= {k: v for k in ("region", "title", "profile", "template", "month", "exposure", "indicators", "subject", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
+            req |= {k: v for k in ("baseline", "region", "title", "profile", "template", "month", "exposure", "indicators", "subject", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
             if a.results:
                 req["mode"] = "existing"
+            if baseline_years(req.get("baseline")) != BASE:          # the baseline belongs to the process
+                sys.exit(subprocess.run([sys.executable, "-m", "climate.report", *sys.argv[1:]], env=with_baseline(req.get("baseline"))).returncode)
             x = engine.generate(req, lambda t: print("..", t))
         elif a.what == "check":
             x = engine.validate(engine.folder_of(a.id))
