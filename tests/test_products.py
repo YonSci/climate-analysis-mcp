@@ -237,6 +237,11 @@ def test_a_figure_credits_only_the_data_it_shows():
     assert f(panels=[["levels_TXx", "level_20", None]]) == {"tasmax"} and f(panels=[["SPEI12", "SPEI12", None]]) == {"pr", "tasmax", "tasmin"} == f(panels=[["month", "x", None]])
 
 
+def test_the_source_line_names_humidity():
+    from climate import captions
+    line = lambda v: captions.source_line(xr.Dataset(attrs={"input_variables": v})); assert line("tasmax, vp").startswith("Temperature and humidity: AgERA5") and line("tasmax, tasmin").startswith("Temperature: AgERA5")
+
+
 def test_keys_can_be_read_and_carry_the_right_sign():
     from types import SimpleNamespace as N
     from climate import mapstyle as st, publication as pub
