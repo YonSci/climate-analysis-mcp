@@ -68,6 +68,14 @@ def address(model: str, scenario: str, name: str, year: int, month: int, side: s
             f"&time_start={d[0]}T00:00:00Z&time_end={d[-1]}T23:59:59Z&accept=netcdf4")
 
 
+def _drop(f: Path):
+    """Deletes a file of no further use. One that a virus scanner holds for longer stays, and is written over or found again later."""
+    try:
+        patient(f.unlink, missing_ok=True)
+    except PermissionError:
+        log.info("%s is in use and was left", f.name)
+
+
 def _read(f: Path, model, name, year, month, side) -> xr.DataArray:
     """A piece, if it is exactly what was asked for."""
     with xr.open_dataset(f, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)) as d:
@@ -91,7 +99,7 @@ def piece(model, scenario, name, year, month, side, stop: threading.Event) -> Pa
             _read(f, model, name, year, month, side)
             return f
         except Exception:
-            f.unlink()
+            _drop(f)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp, odd = f.with_suffix(f".{os.getpid()}.part"), 0
     for n in range(TRIES):
@@ -105,7 +113,7 @@ def piece(model, scenario, name, year, month, side, stop: threading.Event) -> Pa
             replace(tmp, f)
             return f
         except Exception as e:
-            tmp.unlink(missing_ok=True)
+            _drop(tmp)
             code = getattr(getattr(e, "response", None), "status_code", None)
             odd += isinstance(e, Incomplete)
             if code in (400, 401, 403, 404) or odd >= 5 or n == TRIES - 1:          # waiting does not help
@@ -160,7 +168,7 @@ def join(model, scenario, name, year, pieces: dict) -> dict:
     da.to_netcdf(tmp, engine="netcdf4", encoding={name: {"zlib": True, "complevel": 4, "shuffle": True, "dtype": "float32", "_FillValue": np.float32(np.nan), "chunksizes": (min(92, len(t)), 74, 84)}})
     replace(tmp, f)
     for q in pieces.values():
-        q.unlink(missing_ok=True)
+        _drop(q)
     return found
 
 

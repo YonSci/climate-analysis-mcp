@@ -61,3 +61,13 @@ def test_a_missing_file_is_named_and_the_others_are_kept(service):
 
 def test_unknown_model():
     with pytest.raises(ValueError, match="Unknown model"): cmip6.download("GFDL")
+
+
+def test_a_file_held_by_another_program_does_not_stop_the_download(service, monkeypatch):
+    from pathlib import Path
+    real = Path.unlink; monkeypatch.setattr(cmip6, "patient", lambda do, *a, **k: do(*a, **k))
+    def held(self, *a, **k):
+        if "_05_east" in self.name: raise PermissionError(32, "used by another process")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", held); service.faults = [None] * 8 + ["break", "break"]
+    assert cmip6.download("MRI-ESM2-0")["files"] == 2 and cmip6.usable("MRI-ESM2-0", "ssp585", "pr", 2041)
