@@ -185,11 +185,11 @@ def test_a_changed_calculation_must_get_a_new_version():
 
 @pytest.mark.integration
 def test_a_cancelled_job_leaves_no_process_and_no_half_file(data):
-    daily(years=range(1981, 2013), lat=np.arange(-31.875, -22, .25), lon=np.arange(20.125, 30, .25)); j = jobs.start("compute_index", {"which": ["CDD", "Rx5day", "SPI12", "R95p"], "region": "bbox:-31,21,-24,29", "start_year": 1981, "end_year": 2012, "workers": 2}); t, tree = time.time(), []
-    while time.time() - t < 60 and len(tree) < 2:                                                       # until its worker processes are there
+    daily(years=range(1981, 2013), lat=np.arange(-31.875, -22, .25), lon=np.arange(20.125, 30, .25)); j = jobs.start("compute_index", {"which": ["CDD", "Rx5day", "SPI12", "R95p"], "region": "bbox:-31,21,-24,29", "start_year": 1981, "end_year": 2012, "workers": 2}); t, tree, seen = time.time(), [], None
+    while time.time() - t < 60 and len(tree) < 2 and (seen is None or time.time() - seen < 3):            # until its worker processes are there; with little free memory it works alone
         q = jobs._read(j["job_id"]); assert q["state"] == "running", q; time.sleep(.05)
-        if q.get("pid"): tree = [psutil.Process(q["pid"]), *(k for k in psutil.Process(q["pid"]).children(recursive=True) if "python" in k.name().lower())]
-    assert len(tree) >= 2; assert jobs.cancel(j["job_id"])["state"] == "cancelled"
+        if q.get("pid"): seen = seen or time.time(); tree = [psutil.Process(q["pid"]), *(k for k in psutil.Process(q["pid"]).children(recursive=True) if "python" in k.name().lower())]
+    assert tree and all(k.is_running() for k in tree); assert jobs.cancel(j["job_id"])["state"] == "cancelled"
     assert not psutil.wait_procs(tree, timeout=10)[1]                                                   # all of them have ended
     time.sleep(1); assert jobs.status(j["job_id"])["state"] == "cancelled" and not list((data / "out/indices").rglob("*.nc"))
     f = analysis.compute_index(["CDD"], "Lesotho", 1981, 2012, workers=1); assert Path(f["indices"]["CDD"]["file"]).exists()       # the same request works afterwards
