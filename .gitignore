@@ -22,3 +22,4 @@ data/boundaries/bnda_report.json
 .cdsapirc
 .env
 .claude/
+data/cmip6/
