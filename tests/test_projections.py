@@ -89,9 +89,10 @@ def test_the_number_removed_stands_in_every_temperature_result(data, monkeypatch
         ds = f.load()
     assert ds.attrs["values_removed"] == 4 and json.loads(ds.attrs["settings"])["highest_temperature"] == 56.7
     assert int(ds.days_removed_historical.sum()) == 1 and int(ds.days_removed_future.sum()) == 3 and np.isfinite(ds.change).all()
-    p = type("p", (), {}); text = " ".join(captions._method(ds, "change", p)); assert "treated as missing" in text and "not a forecast" in text and "One climate model" in text
+    p = type("p", (), {}); text = " ".join(captions._method(ds, "change", p)); assert "Congo" in text and "treated as missing" in text and "not a forecast" in text and "One climate model" in text
     assert "NEX-GDDP" in captions.source_line(ds) and "CHIRPS" not in captions.source_line(ds) and "AgERA5" not in captions.source_line(ds)
     for v in ("mean_historical", "mean_future", "change"): x = maps.extra(ds, ds[v], v); assert MODEL in x["sub"] and "NEX-GDDP" in x["source"]
+    with xr.open_dataset(tmp_path / "projections/africa/yearly/TXx_MRI-ESM2-0_ssp585_yearly.nc") as f: assert f.TXx.shape == (60, 2, 3) and int(f.TXx.isnull().sum()) == 2 and f.attrs["values_removed"] == 4
     with xr.open_dataset(r["grid_files"]["rainfall"]) as f: assert "values_removed" not in f.attrs and "change_pct" in f
 
 
@@ -108,3 +109,12 @@ def test_requests_that_can_not_work_are_refused(data):
     try:
         with pytest.raises(ValueError, match="1 daily files.*pr 2060"): P.compute_projection(MODEL, ["rainfall"])
     finally: g.rename(f)
+
+
+def test_cells_without_a_result_say_why():
+    c = {"year": [*range(1981, 2011), *range(2041, 2071)], "latitude": LAT, "longitude": LON}; one = xr.DataArray(np.ones((60, 2, 3), "float32"), dims=("year", "latitude", "longitude"), coords=c)
+    x = one.copy(); x[:, 0, 0] = np.nan; r = P.result("R95pTOT", x, MODEL, {}, land=np.ones((2, 3), bool)); assert r.exclusion.values[0, 0] == analysis.FEW_WET_DAYS and r.exclusion.values[1, 1] == analysis.ANALYSED
+    x = one.copy(); x[30:37, 0, 1] = np.nan; gone = {"tasmax": (x.isnull() * 1).astype(int)}; land = np.ones((2, 3), bool); land[1, 2] = False
+    r = P.result("TXx", x.where(xr.DataArray(land, dims=("latitude", "longitude"))), MODEL, gone, land=land)
+    assert r.exclusion.values[0, 1] == analysis.OTHER and r.exclusion.values[1, 2] == analysis.NO_DATA and "more than 6 of 30 years" in maps.extra(r, r.change, "change")["why"]
+    assert maps.extra(r, r.change, "change")["lev"][-1] == 3

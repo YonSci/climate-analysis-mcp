@@ -52,6 +52,7 @@ def _method(ds, variable, p) -> list[str]:
             out += [f"Normal is the mean of {base}. The map shows one year; it is no trend and was not tested."]
         elif subject == "projection":
             out += [f"One climate model, compared with its own {base} and not with observed years. Other models can give another size and even another sign of change, above all for rainfall. The change was not tested. {ds.attrs['scenario']} is a scenario with very high emissions, not a forecast."]
+            out += [st.typeset(ds.attrs["model_note"])] if "model_note" in ds.attrs else []
             out += [ds.attrs["values_removed_text"]] if "values_removed_text" in ds.attrs else []
             return out + ([f"The index is {k}. {registry.get(k).definition}"] if k not in ("rainfall", "tmax", "tmin") else [])
         elif subject == "dataset_difference":

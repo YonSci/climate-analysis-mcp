@@ -183,10 +183,12 @@ def free(ds, variable, period) -> dict | None:
         a, b = ds.attrs["baseline"], period.split("_vs_")[0]
         x["source"] = f"{ds.attrs['source']} (doi:{ds.attrs['doi']})."
         who = f"{ds.attrs['model']}, {ds.attrs['scenario']}"
+        x["why"] = x["why"] or ds.attrs.get("excluded_text")
         if variable == "change_pct":
             return x | dict(title=f"Projected relative change: {what}", sub=f"{who}, compared with {a} of the same model", lev=[-40, -30, -20, -10, -5, 5, 10, 20, 30, 40], key="Change (%)", why=dry)
         if variable == "change":
-            lev = [-400, -200, -100, -50, -25, 25, 50, 100, 200, 400] if rain else [-3, -2.5, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2.5, 3] if unit == "°C" else None
+            lev = [-400, -200, -100, -50, -25, 25, 50, 100, 200, 400] if rain else [-3, -2.5, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 2.5, 3] if unit == "°C" else [-q for q in PROJECTED[k][::-1]] + PROJECTED[k] if k in PROJECTED else None
+            unit = "percentage points" if unit == "%" else unit
             return x | dict(title=f"Projected change: {what}", sub=f"{who}, compared with {a} of the same model", lev=lev, key=f"Change ({unit})")
         usual, colours = (TOTAL, BLUE) if rain else (TEMP[k], ORANGE) if warm else INDEX[k][2:4]
         return x | dict(title=f"{what[0].upper()}{what[1:]} in the model", sub=who if b != a else f"{ds.attrs['model']}, historical run", lev=usual, ramp=colours, key=f"Mean ({unit})", up="", down="")
@@ -210,6 +212,9 @@ def free(ds, variable, period) -> dict | None:
     if variable == "difference_pct":
         return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}, in percent", lev=[-50, -25, -10, -5, 5, 10, 25, 50], key="Difference (%)", why=dry)
     return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}", lev=[-400, -200, -100, -50, 50, 100, 200, 400] if rain and season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200] if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], key=f"Difference ({unit})")
+
+
+PROJECTED = {"TXge35": [10, 30, 60, 100, 150], "TR20": [10, 30, 60, 100, 150], "WSDI": [10, 50, 100, 150, 200], "Rx5day": [5, 10, 20, 30, 50], "R20mm": [1, 2, 3, 5, 7], "CDD": [5, 10, 20, 30, 50], "R95pTOT": [2.5, 5, 7.5, 10, 15]}      # one scale for all models
 
 
 def day_text(x) -> str:

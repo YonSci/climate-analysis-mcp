@@ -27,6 +27,9 @@ FILLER = {2011: 2009, 2012: 2008}                   # between the two periods; n
 LAST = FUTURE[1] - SHIFT
 BASIC = {"rainfall": ("pr", "mm"), "tmax": ("tasmax", "degC"), "tmin": ("tasmin", "degC")}
 USUAL = ("rainfall", "tmax", "tmin", "Rx5day", "R20mm", "CDD", "R95pTOT", "TXx", "TXge35", "TR20", "WSDI")
+KNOWN = {                       # behaviour of single models that a reader must know
+    "MRI-ESM2-0": "In this model the central Congo Basin (about 4°S-3°N, 18-28°E) becomes abruptly hotter and drier around 2033 under SSP5-8.5, in blocks of the coarse grid of the model. "
+                  "Alinaghi and others (2026, preprint, arXiv:2608.07325) report the abrupt drying in the same run and could not settle its cause. Do not take the change there as established unless other models show it."}
 BLOCK = 37, 42                  # cells, half chunks of the files
 
 
@@ -139,23 +142,27 @@ def rule(counts: dict) -> str:
             "A year with such a day has no value in that cell. Faulty values below this limit can not be recognised and remain.")
 
 
-def result(k, x, model, removed, region="Africa") -> xr.Dataset:
+def result(k, x, model, removed, region="Africa", land=None) -> xr.Dataset:
     """The file of one index: mean of both periods, change, and the removed days of each cell."""
     then, now = _mean(x, *PAST), _mean(x, *FUTURE)
     a, b = "-".join(map(str, PAST)), "-".join(map(str, FUTURE))
     u, against = unit(k), f"{b} minus {a}"
     ds = xr.Dataset({"mean_historical": then.assign_attrs(units=u, long_name=f"Mean {a}", period=a), "mean_future": now.assign_attrs(units=u, long_name=f"Mean {b}", period=b),
                      "change": (now - then).assign_attrs(units=u, long_name=against, period=f"{b}_vs_{a}")})
-    seen, why = x.notnull().any("year").values, {}
+    seen, why, text = x.notnull().any("year").values if land is None else land, {}, None
     if k == "rainfall":
         why = {"ARID": then.values < ARID_MM}
         ds["change_pct"] = (100 * (now - then) / then).where(then >= ARID_MM).assign_attrs(units="%", long_name=against, period=f"{b}_vs_{a}")
+    if k.startswith("R95"):
+        why = {"FEW_WET_DAYS": ~np.isfinite(x.values).any(0)}
     counts = {}
     if mine := [n for n in needs(k) if n in removed]:
         cut = {p: sum(removed[n].sel(year=slice(*q)).sum("year") for n in mine) for p, q in (("historical", PAST), ("future", FUTURE))}
         counts = {a: int(cut["historical"].sum()), b: int(cut["future"].sum())}
         for p, q in cut.items():
             ds[f"days_removed_{p}"] = q.astype("int32").assign_attrs(units="1", long_name=f"Daily temperatures above {HIGHEST} degC treated as missing")
+        if (faults := seen & ~np.isfinite(ds.change.values) & (sum(cut.values()).values > 0)).any():
+            why["OTHER"], text = faults, f"more than {(1 - FEW) * 30:.0f} of 30 years with a temperature above {HIGHEST} °C"
     ds = analysis.with_reasons(ds, seen, **why)
     member = cmip6.MODELS[model][0]
     ds.attrs = {"region": region, "variable": "projection", "index": k, "season": "annual", "baseline": a, "model": model, "scenario": "SSP5-8.5",
@@ -163,6 +170,10 @@ def result(k, x, model, removed, region="Africa") -> xr.Dataset:
                 "input_variables": ", ".join(needs(k)), "input_years": f"{a} and {b}", "settings": json.dumps({"baseline": a, "highest_temperature": HIGHEST, "method": METHOD}),
                 "tool": f"Africa climate tools {analysis.__version__}", "created": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "years_with_values": f"at least {FEW:.0%} of the years of each period", **analysis.code_version()}
+    if model in KNOWN:
+        ds.attrs["model_note"] = KNOWN[model]
+    if text:
+        ds.attrs["excluded_text"] = text
     if counts:
         ds.attrs |= {"values_removed": sum(counts.values()), "values_removed_text": rule(counts)}
     return ds
@@ -205,12 +216,19 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
             removed[n].values[:, a, b] = np.where(land[a, b], q[keep], 0)
         if progress:
             progress(i + 1, len(blocks))
+    covered = {}
+    for n in names:                                                         # cells with input data: the same on every day, which the download checks
+        with open_data(cmip6.file(model, "historical", n, PAST[0]), True) as f:
+            covered[n] = np.isfinite(f.isel(time=0).values)
     if _stamp(model, names) != before:
         raise RuntimeError("The daily files changed during the calculation. Start it again.")
     rows, files, notes = [], {}, {}
     for k in which:
-        ds = result(k, out[k], model, removed)
+        ds = result(k, out[k], model, removed, land=land & covered[needs(k)[0]])
         files[k] = analysis.save(ds, output(model, k))
+        years = out[k].assign_attrs(units=unit(k)).to_dataset(name=k)                   # kept after the daily files are gone, to join the models later
+        years.attrs = {q: v for q, v in ds.attrs.items() if q != "variable"} | {"content": "value of every year"}
+        analysis.save(years, output(model, k).parent / "yearly" / f"{k}_{model}_ssp585_yearly.nc")
         iso = regions.resolve("Africa")[2]
         two = xr.concat([ds.mean_historical, ds.mean_future], pd.Index([PAST[0], FUTURE[0]], name="year"))
         s, cover = compare._mean(two, iso)
@@ -221,6 +239,7 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
     return {"region": "Africa", "model": model, "scenario": "SSP5-8.5", "periods": f"{FUTURE[0]}-{FUTURE[1]} against {PAST[0]}-{PAST[1]} of the same model",
             "columns": ["indicator", "unit", "mean_historical", "mean_future", "change", "change_pct", "area_with_values_pct", "daily_values_removed"], "rows": rows, "grid_files": files,
             "map_variables": ["change", "change_pct (rainfall)", "mean_historical", "mean_future"], "values_removed": notes,
+            **({"model_note": KNOWN[model]} if model in KNOWN else {}),
             "reading": "One model and one run: the size and even the sign of a change, above all of rainfall, can differ in other models. The change was not tested. SSP5-8.5 is a scenario with very high emissions, not a forecast."}
 
 
