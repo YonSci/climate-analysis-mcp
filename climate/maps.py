@@ -22,6 +22,8 @@ DRY = ["#fffbe0", "#fdeaa0", "#f9c85c", "#ec9a35", "#c96f20", "#8f4715", "#4f250
 WET = ["#6e380b", "#a9692b", "#d9ab6d", "#f0ddc0", "#e9e9e6", "#c5e3df", "#79bdb6", "#2f8a81", "#0a4f48"]
 DRIER = WET[::-1]
 WETNESS = ["#f3e3b8", "#e3c98a", "#c9c88f", "#93bfa0", "#4f9fa3", "#23719a", "#143f6b"]      # dry to wet without a neutral middle
+MONTH_RING = ["#2f5d9b", "#4f93c0", "#7cbcb0", "#86b65a", "#c9c24a", "#efb93f", "#e58a3a", "#cc5a45", "#a8456f", "#7b4a94", "#54529c", "#3b4f97"]      # twelve months in a circle: December ends near January
+SUPPORTED = ["#d9a066", "#e6e2c8", "#3f8f8a"]
 HOT = ["#1c5a9c", "#6a9fd4", "#bdd5ec", "#e9e9e6", "#f3c0ae", "#d9745b", "#9e2a1c"]
 BASE = f"{BASELINE[0][:4]}-{BASELINE[1][:4]}"
 ARID = f"mean annual rainfall below {ARID_MM:.0f} mm"
@@ -128,6 +130,18 @@ def extra(ds, da, variable) -> dict | None:
         if variable.endswith("_change"):
             return x | dict(title=f"Change in the share of seasons with {text}", sub="Difference of two shares", lev=DAYS_CHANGE, ramp=DRIER, key="Change (percentage points)", up="More", down="Fewer")
         return x | dict(title=f"Seasons with {text}", sub=f"Share of all {rains}s", lev=[5, 10, 15, 20, 30, 40, 50, 60] if what == "false" else [1, 5, 10, 20, 30, 40, 50], ramp=DRY, key="Share (% of seasons)")
+    if subject == "usual_season":
+        other = variable.startswith("second_")
+        what, which = variable.removeprefix("second_"), "second rainy season" if other else "main rainy season"
+        x = dict(why="one rainy season only, or annual rainfall below 100 mm" if other else ARID, split=False, sig=None, up="", down="", dates=False, fixed=True)
+        rule = "From the mean year, without fixed months"
+        if what in ("onset", "cessation"):
+            return x | dict(title=f"Usual {'start' if what == 'onset' else 'end'} of the {which}", sub=rule, lev=MONTH_STARTS, ramp=MONTH_RING, key="Month", labels=list(MONTHS))
+        if what == "length":
+            return x | dict(title=f"Usual length of the {which}", sub=rule, lev=[60, 90, 120, 150, 180, 210, 240], ramp=BLUE, key="Duration (days)")
+        if what == "share":
+            return x | dict(title=f"Share of the yearly rain in the {which}", sub=rule, lev=[30, 40, 50, 60, 70, 80, 90], ramp=BLUE, key="Share (% of annual rainfall)")
+        return x | dict(title="One or two rainy seasons", sub="Yearly against half-yearly wave of the mean year", lev=[1.5], ramp=["#e0a030", "#1b5e8c"], key="Rainy seasons", labels=["One", "Two"])
     if subject == "one_month":
         x = dict(why=None, split=False, sig=None, up="", down="", dates=False, month=True)
         name, lev, ramp, key, up, down = {
@@ -207,6 +221,11 @@ def free(ds, variable, period) -> dict | None:
         return x | dict(title=f"Trend in {what}", sub="Sen's slope", lev=TREND if rain else TEMP_TREND if warm else None, key=f"Trend ({unit}/decade)")
     one, two = ds.attrs["datasets"].split("; ")
     x |= dict(source=f"{one} and {two}.", up=f"{one.split(' ')[0]} higher", down=f"{one.split(' ')[0]} lower")
+    if variable in ("reliability", "gauge_support"):
+        x |= dict(up="", down="", ramp=SUPPORTED, lev=[0.5, 1.5], why=dry, fixed=True)
+        if variable == "reliability":
+            return x | dict(title=f"How well other data support {what}", sub="Weakest of four points: gauges, correlation, mean and trend", key="Support", labels=["Weak", "Partial", "Better"])
+        return x | dict(title="Rain gauges behind the data", sub="In cells of 1°, in at least half of the months", key="Gauge in the cell", labels=["None", "1981–1990 only", "Last ten years"])
     if variable == "correlation":
         return x | dict(title=f"Agreement of two data sets: {what}", sub=f"Correlation of the yearly values of {one} and {two}", lev=[0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], ramp=BLUE, key="Correlation", up="", down="", why=dry if rain else None)
     if variable == "difference_pct":
@@ -214,6 +233,8 @@ def free(ds, variable, period) -> dict | None:
     return x | dict(title=f"Difference of two data sets: {what}", sub=f"{one} minus {two}", lev=[-400, -200, -100, -50, 50, 100, 200, 400] if rain and season == "annual" else [-200, -100, -50, -25, 25, 50, 100, 200] if rain else [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], key=f"Difference ({unit})")
 
 
+MONTHS = drought.MONTHS
+MONTH_STARTS = [31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]                 # counted from 1 January = 0
 PROJECTED = {"TXge35": [10, 30, 60, 100, 150], "TR20": [10, 30, 60, 100, 150], "WSDI": [10, 50, 100, 150, 200], "Rx5day": [5, 10, 20, 30, 50], "R20mm": [1, 2, 3, 5, 7], "CDD": [5, 10, 20, 30, 50], "R95pTOT": [2.5, 5, 7.5, 10, 15]}      # one scale for all models
 
 
@@ -245,6 +266,8 @@ def class_limits(v, lev, ramp, variable: str, scale: str = "auto") -> list:
     A class includes its lower limit. scale='fixed' always keeps the fixed classes, 'adaptive' always takes them from the values of this map."""
     if scale not in SCALES:
         raise ValueError(f"scale must be one of {', '.join(SCALES)}.")
+    if ramp in (MONTH_RING, SUPPORTED) or lev is not None and len(lev) == 1:          # classes with names
+        return list(lev)
     if scale == "fixed" and lev is None and variable != "zone":
         raise ValueError(f"{variable} has no fixed classes. Use scale='auto'.")
     if lev is not None and scale == "fixed":
@@ -262,9 +285,13 @@ def family_of(subject) -> str:
     return {"SPI": "Rainfall", "SPEI": "Rainfall minus potential evapotranspiration", "SSMI": "Soil moisture (0-1 m)"}[str(subject).rstrip("0123456789")]
 
 
-def drought_source(subject) -> str:
+def evaporation_note(formula="hargreaves") -> str:
+    return " Evaporation: Hargreaves formula." if formula == "hargreaves" else " Evaporation: FAO-56 Penman-Monteith, estimated radiation, wind 2 m/s."
+
+
+def drought_source(subject, formula="hargreaves") -> str:
     f = str(subject).rstrip("0123456789")
-    return CHIRPS if f == "SPI" else CHIRPS + " " + AGERA5 + " Evaporation: Hargreaves formula. Values are limited to -3 to 3." if f == "SPEI" else MOISTURE + " Values are limited to -3 to 3."
+    return CHIRPS if f == "SPI" else CHIRPS + " " + (AGERA5 if formula == "hargreaves" else HUMID) + evaporation_note(formula) + " Values are limited to -3 to 3." if f == "SPEI" else MOISTURE + " Values are limited to -3 to 3."
 
 
 def _style(ds, da, variable, years):
@@ -287,11 +314,11 @@ def _style(ds, da, variable, years):
         when = f"{y0}" if y0 == y1 else f"Mean of the yearly values, {y0}-{y1}"
         needs = registry.get(variable).required_variables
         if "pr" not in needs:
-            source = (HUMID if "vp" in needs else AGERA5) + (" Evaporation: Hargreaves formula." if variable == "PET" else "")
+            source = (HUMID if "vp" in needs else AGERA5) + (evaporation_note(registry.get(variable).parameters.get("formula", "hargreaves")) if variable in ("PET", "PETpm") else "")
         elif variable == "SPEI12":
             source += " " + AGERA5 + " Evaporation: Hargreaves formula. Values are limited to -3 to 3."
         elif len(needs) > 1:
-            source += " " + AGERA5 + (" Evaporation: Hargreaves formula." if "tasmin" in needs else "")
+            source += " " + (HUMID if "vp" in needs else AGERA5) + (evaporation_note(registry.get(variable).parameters.get("formula", "hargreaves")) if "tasmin" in needs else "")
         elif variable not in ("SPI12", "PRCPTOT"):
             source += SPLIT
         return f"{region}: {name}", sub if variable in ("SPI12", "SPEI12") else f"{sub}. {when}", lev, ramp, why, source
@@ -299,11 +326,11 @@ def _style(ds, da, variable, years):
     if n and variable == subject:                   # one month of every year
         y0, y1 = years
         months = drought.window(n, ds.attrs["month"])
-        short, source = drought.label(subject), drought_source(subject)
+        short, source = drought.label(subject), drought_source(subject, ds.attrs.get("evaporation", "hargreaves"))
         name = f"{short} for {months} {y0}" if y0 == y1 else f"Mean {short} for {months}, {y0}-{y1}"
         return f"{region}: {name}", f"{family_of(subject)} of the {'month' if n == 1 else f'{n} months'}, standardised against {BASE}", SPI_CLASS if y0 == y1 else SPI_MEAN, WET, DRY_SEASON if n < 12 and "SPI" in subject else arid, source
     if n:
-        short, source = drought.label(subject), drought_source(subject)
+        short, source = drought.label(subject), drought_source(subject, ds.attrs.get("evaporation", "hargreaves"))
         lev, ramp = DROUGHT[variable]
         lev = lev or (SPI_CLASS if variable == "latest" else SPI_MEAN)
         name, sub = da.attrs["long_name"], f"{season}, all months. {short} relative to {BASE}"
@@ -484,7 +511,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     from matplotlib.patheffects import withStroke
     from pyproj import Transformer
     from . import mapstyle
-    plt.rcParams.update(mapstyle.register_fonts())                  # the same look, whichever map was drawn before
+    matplotlib.rcdefaults(); plt.rcParams.update(mapstyle.register_fonts())               # the same look, whichever map was drawn before
     p, ds = open_result(path)
     names = [v for v in ds.data_vars if v not in NOT_MAPPED]
     variable = variable or names[0]
@@ -513,7 +540,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     cols = [LinearSegmentedColormap.from_list("r", ramp)(x) for x in np.linspace(0, 1, n)]
     if zones:
         cols = ["#8c6bb1", "#e0a030", "#238b45", "#d6604d", "#9ecae1", "#1b5e8c", "#a6c85a", "#5a5a5a"]
-    cmap = ListedColormap(cols[1:-1], "m").with_extremes(under=cols[0], over=cols[-1])
+    cmap = ListedColormap(cols[1:-1] or cols[-1:], "m").with_extremes(under=cols[0], over=cols[-1])
 
     lat, lon = da.latitude.values, da.longitude.values
     to_xy = Transformer.from_crs(4326, ALBERS, always_xy=True).transform
@@ -545,7 +572,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     coast.plot(ax=ax, facecolor="#ffffff" if whole else "#f1f2f2", edgecolor="#bdbcb6", hatch="////" if why and whole else None, lw=0, zorder=0)
     if not whole:                                                   # neighbours are not "not shown", they are not part of the map
         gpd.GeoSeries(regions.shapes(iso).geometry, crs=4326).to_crs(ALBERS).plot(ax=ax, facecolor="#ffffff", edgecolor="#bdbcb6", hatch="////" if why else None, lw=0, zorder=0.1)
-    im = ax.pcolormesh(X, Y, np.ma.masked_invalid(v), cmap=cmap, norm=(norm := BoundaryNorm(lev, cmap.N)), shading="flat", zorder=1, rasterized=True)
+    im = ax.pcolormesh(X, Y, np.ma.masked_invalid(v), cmap=cmap, norm=(norm := BoundaryNorm(lev if len(lev) > 1 else [lev[0], lev[0] + 1e9], cmap.N)), shading="flat", zorder=1, rasterized=True)
     halo = [withStroke(linewidth=1.7, foreground="#ffffff", alpha=0.65)]          # keeps borders visible on dark colours
     key = []
     test = look.get("sig") or ("cv_change_significant" if variable == "cv_change" else "significant")
@@ -620,7 +647,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     u = {"%/decade": "% per decade", "mm/day": "mm per wet day", "days/decade": "days per decade", "degC/decade": "°C per decade"}.get(u, u).replace("degC", "°C").replace("mm/decade", "mm per decade")
     if look or subject_is_percentile(variable):
         u = look.get("key", "Percentile")
-    elif variable == "AI":
+    elif variable in ("AI", "AIpm"):
         u = "rainfall / potential evapotranspiration"
     elif variable in registry.from_registry() and "/year" in registry.get(variable).map.key:
         u = registry.get(variable).map.key.split("(")[-1].rstrip(")").replace("/year", " per year")
@@ -635,6 +662,10 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
         found = sorted({int(z) for z in v[np.isfinite(v)]})
         side = [Patch(facecolor=cols[z], label=f"{rainy_season.ZONES[z][0]}\n{rainy_season.months_name(rainy_season.ZONES[z][1 + (ds.attrs['season'] == 'second')])}") for z in found]
         fig.legend(handles=side, loc="outside right center", fontsize=9, frameon=False, labelspacing=1.2)
+    if look.get("labels"):
+        cb.remove()
+        side = [Patch(facecolor=q, label=t) for q, t in zip(cols, look["labels"])]
+        fig.legend(handles=side, loc="outside right center", fontsize=9, frameon=False, labelspacing=0.9, title=look["key"])
     if why:
         key.append(Patch(facecolor="#ffffff", edgecolor="#bdbcb6", hatch="////", lw=0.4, label=f"Not shown: {why}"))
     if key:

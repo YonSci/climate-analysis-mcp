@@ -60,6 +60,15 @@ class Block:
         x = potential_evapotranspiration(tasmin=low, tasmax=self.d.tasmax.assign_attrs(units="degC"), method="HG85").transpose("time", ...).values
         return x.reshape(len(x), -1) * 86400
 
+    @cached_property
+    def pet_fao(self) -> np.ndarray:
+        """FAO-56 Penman-Monteith evapotranspiration in mm a day."""
+        from . import evaporation
+        one = self.d.tasmax.isel(time=0, drop=True)
+        lat, lon = (np.broadcast_arrays(xr.broadcast(self.d[k], one)[0].transpose(*one.dims).values, one.values)[0].ravel() for k in ("latitude", "longitude"))
+        day = np.asarray(self.t.dayofyear)[:, None]
+        return evaporation.penman_monteith(self.v("tasmax"), self.v("tasmin"), self.v("vp"), day, lat, evaporation.elevation(lat, lon)).astype("float32")
+
     def limit(self, name, percentile) -> np.ndarray:
         """The percentile of the calendar day for every day of the record (time, cell)."""
         if (name, percentile) not in self._limits:
@@ -209,8 +218,8 @@ def growing_degree_days(b: Block, base: float, cap: float):
     return b.total((np.clip(b.v("tasmax"), base, cap) + np.clip(b.v("tasmin"), base, cap)) / 2 - base)
 
 
-def water_balance(b: Block, measure: str):
-    pet = b.total(b.pet)
+def water_balance(b: Block, measure: str, formula: str = "hargreaves"):
+    pet = b.total({"hargreaves": lambda: b.pet, "penman_monteith": lambda: b.pet_fao}[formula]())
     if measure == "pet":
         return pet
     rain = b.total(b.v("pr"))

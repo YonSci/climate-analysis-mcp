@@ -34,6 +34,8 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 - "Map the 3-month SPI of July to September 2025 for the Sahel."
 - "How much of Kenya was in drought in each month of 2025, by SPI-6?"
 - "Compare SPI-12 and SPEI-12 for Ethiopia, and tell me how much warming adds to drought."
+- "Does the change in SPEI-12 for Ethiopia depend on the evapotranspiration formula? Run Hargreaves and Penman-Monteith."
+- "Map how well other data support the rainfall data in Africa."
 
 **Extreme indices**
 - "Calculate the longest dry spell and the wettest five days for Ghana."
@@ -44,6 +46,7 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 
 **Rainy season and single months**
 - "When does the rainy season start and end in Senegal, and has this changed?"
+- "When does the rainy season normally start in East Africa, and where are there two seasons?"
 - "How often does the season in Kenya begin with a false start?"
 - "Compare last month in Ethiopia with normal." (Download the present year first.)
 
@@ -241,7 +244,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `compare_periods` | Decades or free periods against a reference period |
 | `compute_climatology`, `compute_anomaly`, `compute_trend` | Normal, one year against normal, and trend, for years and months you choose |
 | `extract_timeseries` | Values of a place as a table for Excel |
-| `compare_datasets` | Two data sets side by side |
+| `compare_datasets` | Two data sets side by side; for rainfall also a map of how well gauges and GPCC support each cell |
 | `analyze_compound_events` | Heat and drought, or heat and heavy rain months, together |
 | `assess_data_confidence` | How far the data can be trusted for your region |
 | `get_indicator_definition`, `get_dataset_metadata` | What an indicator or a data set is |
@@ -251,7 +254,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `compute_index` | Yearly indices |
 | `analyze_drought` | Drought events and area in drought from monthly SPI over 1 to 48 months |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
-| `analyze_onset` | Start, end and length of the rainy season |
+| `analyze_onset` | Start, end and length of the rainy season in every year, or the usual season of the average year |
 | `analyze_return_levels` | Events that come once in 2 to 50 years |
 | `analyze_month` | One month compared with normal |
 | `make_map`, `make_map_panels` | One map, or several on a sheet |

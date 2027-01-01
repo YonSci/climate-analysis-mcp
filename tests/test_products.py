@@ -62,6 +62,13 @@ def test_pictures_equal_the_reference(out, name):
     mean, worst = same_picture(PICTURES[name](out), name, keep=True); assert mean < 1.5 and worst < 14, f"{name} differs from tests/images/{name}.png: mean {mean:.2f}, worst part {worst:.1f}"
 
 
+@pytest.mark.parametrize("name", ["standard_index", "publication_mean"])
+def test_a_report_before_does_not_change_a_map(out, name):
+    """The style of report charts once stayed in the process and thinned the frame of the next standard map."""
+    from climate.report import figures; figures._plt()
+    mean, worst = same_picture(PICTURES[name](out), name); assert mean < 1.5 and worst < 14, (mean, worst)
+
+
 def test_the_comparison_finds_a_small_fault(tmp_path):
     im = Image.open(IMAGES / "publication_trend.png").convert("RGB"); w, h = im.size; im.save(tmp_path / "x.png"); assert same_picture(tmp_path / "x.png", "publication_trend") == (0, 0)
     square = im.copy(); square.paste((240, 0, 0), (w // 2, h // 2, w // 2 + 16, h // 2 + 16))

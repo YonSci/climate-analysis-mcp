@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, areas, compare, fields, gis, jobs, knowledge, maps, other_baseline, regions, registry, returns, risk
+from climate import analysis, areas, compare, fields, gis, jobs, knowledge, maps, modules, other_baseline, regions, registry, returns, risk
 from climate.config import BASE, DATA, baseline_years
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES
@@ -56,8 +56,8 @@ def tool(fn):
 
 @tool
 def list_available() -> dict:
-    """List the years on disk, the indices, seasons, country groups and existing result files."""
-    return analysis.available() | {"report_indicators": list(INDICATORS), "reports": reports.list_reports()[:10]}
+    """List the years on disk, the indices, seasons, country groups and existing result files, and the seven modules of the server with their tools and what is not built yet."""
+    return analysis.available() | {"modules": modules.overview(), "report_indicators": list(INDICATORS), "reports": reports.list_reports()[:10]}
 
 
 @tool
@@ -256,20 +256,21 @@ def analyze_variability(variable: Literal[tuple(analysis.VARIABLES)], region: st
 
 @tool
 def analyze_drought(region: str = "Africa", start_year: int | None = None, end_year: int | None = None, scale: Literal[1, 3, 6, 9, 12, 24, 48] = 12,
-                    month: int | None = None, index: Literal["SPI", "SPEI", "SSMI"] = "SPI", baseline: list[int] | None = None) -> dict:
+                    month: int | None = None, index: Literal["SPI", "SPEI", "SSMI"] = "SPI", pet: Literal["hargreaves", "penman_monteith"] = "hargreaves", baseline: list[int] | None = None) -> dict:
     """Start a drought analysis from monthly SPI (calibrated on the baseline, default [1981, 2010], see compute_index): share of months in moderate, severe and extreme
     drought, change since the baseline, lowest value and its date, number, longest duration, severity and dates of drought events, the latest SPI, and the share of the area in drought in every month.
     scale: months of rainfall behind each value. 1-3 for short dry periods and soil moisture, 3-6 for crops and seasons, 9-12 (default 12) for a year, 24-48 for rivers, lakes and groundwater.
     Below 12 months, the dry season of each place has no value. month (1-12): also save the SPI at the end of that month in every year, for a map of one year;
     for the rains of July to September use scale=3, month=9. Default start_year: the year after the baseline.
-    index: SPI (rain only, default), SPEI (rain minus potential evapotranspiration, so warming counts) or SSMI (soil moisture; needs era5_moisture, also gives percentiles, and leaves out land below 600 mm of rain a year). Reports use SPI-12 only."""
+    index: SPI (rain only, default), SPEI (rain minus potential evapotranspiration, so warming counts) or SSMI (soil moisture; needs era5_moisture, also gives percentiles, and leaves out land below 600 mm of rain a year). Reports use SPI-12 only.
+    pet, for SPEI only: hargreaves (temperature only, default) or penman_monteith (FAO-56 with humidity, estimated radiation and a fixed wind; needs agera5_humidity). Running both shows how much a result depends on the formula."""
     if month is not None and not 1 <= month <= 12:
         raise ValueError("month must be between 1 and 12.")
     regions.resolve(region)
-    names = analysis.DROUGHT_INPUTS[index]
+    names = analysis.drought_inputs(index, pet)
     end_year = analysis.last_year(names) if end_year is None else end_year
     analysis.need(names, 1981, end_year)
-    return start("analyze_drought", baseline, dict(region=region, start_year=start_year or baseline_years(baseline)[1] + 1, end_year=end_year, scale=scale, month=month, index=index))
+    return start("analyze_drought", baseline, dict(region=region, start_year=start_year or baseline_years(baseline)[1] + 1, end_year=end_year, scale=scale, month=month, index=index, **({} if pet == "hargreaves" else {"pet": pet})))
 
 
 @tool
@@ -284,10 +285,15 @@ def analyze_rainy_season(region: str = "Africa", season: Literal["main", "second
 
 
 @tool
-def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "main", end_year: int | None = None, baseline: list[int] | None = None) -> dict:
+def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "main", dates: Literal["yearly", "usual"] = "yearly", end_year: int | None = None, baseline: list[int] | None = None) -> dict:
     """Start an analysis of the start, end and length of the rainy season in every cell, false starts and years without onset, with the change since the baseline (default [1981, 2010]; it needs 10 later years) and trends.
-    Rain-based rules, the same everywhere: 20 mm in 3 days and no 10 dry days in the next 30; the end comes when a soil store of 100 mm is empty. They are not the dates of a crop or a national service."""
+    Rain-based rules, the same everywhere: 20 mm in 3 days and no 10 dry days in the next 30; the end comes when a soil store of 100 mm is empty. They are not the dates of a crop or a national service.
+    dates='usual' gives instead the normal season of the average year, found from the rain itself without fixed months: one or two seasons per cell, their start, end, length and share of the rain. Use it for "when does the rainy season normally start"; season and end_year do not apply."""
     regions.resolve(region)
+    if dates == "usual":
+        a, b = baseline_years(baseline)
+        analysis.need(["pr"], a, b)
+        return start("usual_seasons", baseline, dict(region=region))
     end_year = analysis.last_year(["pr"]) if end_year is None else end_year
     analysis.need(["pr"], 1981, end_year)
     return start("analyze_onset", baseline, dict(region=region, season=season, end_year=end_year))

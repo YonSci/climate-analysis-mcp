@@ -1,8 +1,8 @@
 # Climate Analysis MCP
 
-**Ask climate questions about Africa in plain language, and get calculated answers, maps and reports.**
+**Climate Intelligence and Scientific Evidence MCP Server for Africa.** Ask climate questions in plain language, and get calculated answers, maps and reports.
 
-Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude twenty tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude thirty-five tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
 
 > *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
 > *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
@@ -96,6 +96,8 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 ### Structure
 
+The project has seven modules; see [docs/architecture.md](docs/architecture.md). Each tool and file belongs to one of them.
+
 | File | Purpose |
 |---|---|
 | `server.py` | MCP server: the thirty-five tools and their descriptions |
@@ -113,7 +115,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 | `climate/doctor.py` | Checks the installation |
 | `tests/` | Automated tests, and separate recalculations (`audit_*.py`) |
 
-**Main methods.** Trends: Sen's slope with the Mann-Kendall test, Hamed-Rao correction and a 10 % false discovery rate (Benjamini-Hochberg). SPI: gamma distribution. SPEI: Hargreaves evapotranspiration and a log-logistic distribution. Details and reasons are in [docs/methods.md](docs/methods.md).
+**Main methods.** Trends: Sen's slope with the Mann-Kendall test, Hamed-Rao correction and a 10 % false discovery rate (Benjamini-Hochberg). SPI: gamma distribution. SPEI: Hargreaves evapotranspiration, or FAO-56 Penman-Monteith on request, and a log-logistic distribution. Details and reasons are in [docs/methods.md](docs/methods.md).
 
 ## Install
 
@@ -171,39 +173,74 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 
 ## The thirty-five tools
 
+They are ordered by the seven modules of the project. [docs/architecture.md](docs/architecture.md) shows what each module covers, and what is only partly built or missing.
+
+### 01 Data integration and management
+
 | Tool | Purpose |
 |---|---|
 | `list_available` | Data on disk, indices, seasons, country groups and results |
 | `download_data` | Download or continue a dataset |
+| `get_dataset_metadata` | Origin, version, years and licence of a data set |
+
+### 02 Data quality and scientific validation
+
+| Tool | Purpose |
+|---|---|
 | `check_data` | Look for missing days, gaps, impossible values and wrong units |
+| `compare_datasets` | CHIRPS against GPCC rainfall, with a map of how well gauges and GPCC support each cell, or ERA5 against AgERA5 temperature |
+| `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
+
+### 03 Climate analysis engine
+
+| Tool | Purpose |
+|---|---|
+| `list_indicators` | Every indicator with its method, and whether it can be calculated now |
+| `get_indicator_definition` | Formula, unit and limits of an indicator |
+| `compute_index` | Yearly climate indices |
 | `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
-| `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
-| `compare_periods` | Decades or free periods against a reference period, with a table, a chart of the years and one sheet of maps |
 | `compute_climatology` | Mean, spread and usual range of free years and months, also seasons such as November to January |
 | `compute_anomaly` | One year compared with free reference years |
 | `compute_trend` | Trend of free years and months, with a check of later start years |
+| `compare_periods` | Decades or free periods against a reference period, with a table, a chart of the years and one sheet of maps |
 | `extract_timeseries` | Daily or monthly values of countries, areas or points as a table (CSV) |
-| `compare_datasets` | CHIRPS against GPCC rainfall, or ERA5 against AgERA5 temperature |
-| `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
-| `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
-| `get_indicator_definition`, `get_dataset_metadata` | Formula, unit and limits of an indicator; origin, version, years and licence of a data set |
-| `query_results` | Search earlier results, and check whether one still fits its input data |
-| `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
-| `list_indicators` | Every indicator with its method, and whether it can be calculated now |
-| `compute_index` | Yearly climate indices |
-| `analyze_drought` | Frequency, length and severity of droughts |
-| `analyze_rainy_season` | Dry spells inside the rainy season |
-| `analyze_onset` | Start, end and length of the rainy season |
 | `analyze_return_levels` | How strong events are that come once in 2 to 50 years |
-| `analyze_month` | One month compared with normal |
+| `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
+
+### 04 Drought and agroclimate intelligence
+
+| Tool | Purpose |
+|---|---|
+| `analyze_drought` | Frequency, length and severity of droughts; SPEI with the Hargreaves or the Penman-Monteith formula |
+| `analyze_rainy_season` | Dry spells inside the rainy season |
+| `analyze_onset` | Start, end and length of the rainy season in every year, or the usual season of the average year |
+
+### 05 Spatial intelligence and cartography
+
+| Tool | Purpose |
+|---|---|
+| `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
+| `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
 | `make_map` | Map of a result |
 | `make_map_panels` | Two to six maps on one sheet with one colour key |
 | `export_gis` | GeoTIFF (cloud-optimised), GeoJSON, web map tiles and STAC metadata |
-| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for six domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
+
+### 06 Scientific evidence and reporting
+
+| Tool | Purpose |
+|---|---|
 | `generate_report` | Complete report as PDF, HTML and Word |
 | `validate_report` | Check a saved report again |
 | `get_report_evidence` | The stored results of a report as a short list of facts |
 | `add_interpretation` | Add a section written by the assistant, labelled as AI-assisted, to a copy of a report |
+| `query_results` | Search earlier results, and check whether one still fits its input data |
+
+### 07 Operational monitoring and decision support
+
+| Tool | Purpose |
+|---|---|
+| `analyze_month` | One month compared with normal |
+| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for six domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
 | `job_status`, `cancel_job` | Follow or stop a background job |
 
 ## Quality and checks

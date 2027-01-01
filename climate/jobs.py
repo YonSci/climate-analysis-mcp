@@ -133,7 +133,7 @@ def status(job_id: str | None = None) -> dict:
     return out | {k: j[k] for k in ("result", "error") if k in j}
 
 
-CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "compare_regions", "assess_risk")
+CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "usual_seasons", "compare_regions", "assess_risk")
 FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_timeseries", "compare_datasets", "analyze_compound_events")          # in fields.py
 
 
@@ -189,6 +189,9 @@ def _run(job_id):
             res = analysis.analyze_drought(progress=progress, **a)
         elif j["kind"] == "analyze_rainy_season":
             res = analysis.analyze_rainy_season(progress=progress, **a)
+        elif j["kind"] == "usual_seasons":
+            from . import usual
+            res = usual.usual_seasons(progress=progress, **a)
         elif j["kind"] in ("analyze_return_levels", "analyze_onset", "analyze_month"):
             res = getattr(analysis, j["kind"])(progress=progress, **a)
         elif j["kind"] == "compare_regions":

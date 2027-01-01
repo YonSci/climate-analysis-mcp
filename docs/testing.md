@@ -25,11 +25,12 @@ On a computer with 16 GB or less, run one file at a time.
 | Report from existing results | `test_report.py` | Exactly the supplied files, with their SHA-256; changed input data are refused |
 | Failed data validation | `test_products.py` | A blocked audit that names the year, and that a later good report leaves unchanged |
 | SPI of several data sets | `test_required.py`, `audit_spi_datasets.py` | SPI-3 and SPI-12 of each data set equal SciPy's; with real CHIRPS and GPCC data at 8 places |
-| Leap years and calendars | `test_required.py` | Annual totals, December-February and dry spells over 29 February; a year without 29 February is refused |
+| Leap years and calendars | `test_required.py` | Annual totals, December-February and dry spells over 29 February; observations without 29 February are refused, and models with a 365-day calendar are counted in that calendar |
 | Comparison of maps | `test_required.py`, `test_products.py` | One set of classes on a sheet, in any order of the maps; the same fixed classes on single maps |
 | Reproducibility | `test_required.py` | Equal values and signatures in a second run, also with another number of processes |
 | Changed method | `test_required.py`, `test_quality.py` | Old results are calculated again; see below |
 | Cancelled job | `test_required.py`, `test_quality.py` | The process and its workers have ended, no result file is left, and the same request works again |
+| Penman-Monteith, usual rainy season, support of the rainfall data | `test_phase2.py` | Examples 8 and 18 of FAO-56; made-up seasons found on the right days, also across New Year; the weakest of the four points decides |
 | All of Africa | `benchmark_africa.py` | [performance.md](performance.md) |
 
 ## When a calculation is changed
@@ -45,5 +46,4 @@ The checksum does not cover the versions of NumPy, SciPy and pandas. They are wr
 ## What the tests do not show
 
 - They compare calculations with other calculations, not with weather stations.
-- Models with a 365-day calendar are not analysed yet. Their years are refused rather than summed wrongly.
 - No tool compares the SPI of two data sets; the test and the audit script do. `compare_datasets` compares rainfall totals and mean temperature.

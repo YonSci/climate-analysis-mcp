@@ -12,13 +12,13 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from . import __version__, download, drought, indices, methods, onset, returns, quality, rainy_season, regions, registry, variability
+from . import __version__, download, drought, evaporation, indices, methods, onset, returns, quality, rainy_season, regions, registry, variability
 from .config import ARID_MM, BASE, BASE_TAG, BASELINE, BOUNDARIES, DATA, MONTHLY, NOT_MAPPED, OUTPUTS, SEASON_MM, SEASONS, SOIL_MM, TMIN_ABOVE_PCT, UNITS, previous_year_months, season_months, year_dir, year_file, replace, open_data
 
 DATASETS = {"chirps": ("pr",), "agera5": ("tasmax", "tasmin"), "era5_monthly": ("tas",), "era5_moisture": ("tdew", "swvl"), "agera5_humidity": ("vp",)}
 SOURCES = {"pr": "CHIRPS v3.0 final, daily RNL, 0.25 degree", "tasmax": "AgERA5 v2.0", "tasmin": "AgERA5 v2.0", "tas": "ERA5 monthly means, 0.25 degree", "tdew": "ERA5 monthly means, 0.25 degree", "swvl": "ERA5 monthly means, 0.25 degree", "vp": "AgERA5 v2.0"}
 VARIABLES = {"rainfall": "pr", "tmax": "tasmax", "tmin": "tasmin", "tmean": "tas", "humidity": "rh", "vpd": "vpd", "soil_moisture": "swvl"}
-DERIVED = {"pet": ("tasmax", "tasmin"), "rh": ("tas", "tdew"), "vpd": ("tas", "tdew")}          # monthly values calculated from other variables
+DERIVED = {"pet": ("tasmax", "tasmin"), "pet_pm": ("tasmax", "tasmin", "vp"), "rh": ("tas", "tdew"), "vpd": ("tas", "tdew")}          # monthly values calculated from other variables
 YEARLY_UNITS = {"pr": "mm", "rh": "%", "vpd": "hPa", "swvl": "%"}                             # the others are in degC
 
 
@@ -287,7 +287,8 @@ def index_file(k, region_id, start, end, season_start, wet_months):
 
 
 def index_signature(k, iso, start, end, rainfall_year_start=1, wet_months=None) -> str:
-    return signature(sorted(indices.required_variables([k])), start, end, index=k, method=indices.VERSION.get(k, 1), region=iso,
+    height = {"elevation": quality.stamp(evaporation.need_elevation())} if registry.get(k).parameters.get("formula") == "penman_monteith" else {}
+    return signature(sorted(indices.required_variables([k])), start, end, **height, index=k, method=indices.VERSION.get(k, 1), region=iso,
                      season_start=rainfall_year_start if k in indices.RAIN_KEYS else 1, wet_months=wet_months if k in ("CDD", "CDDcal") else None)
 
 
@@ -414,6 +415,13 @@ def _monthly_sums(name, year) -> xr.DataArray:
         high["latitude"].attrs = low["latitude"].attrs = {"units": "degrees_north", "standard_name": "latitude"}
         x = potential_evapotranspiration(tasmin=low, tasmax=high, method="HG85").transpose("time", "latitude", "longitude")
         return (x * 86400).groupby("time.month").sum("time", skipna=False).astype("float32").drop_attrs()
+    if name == "pet_pm":
+        lat, lon = np.meshgrid(d["tasmax"].latitude, d["tasmax"].longitude, indexing="ij")
+        height, month, out = evaporation.elevation(lat, lon), d["tasmax"].time.dt.month.values, []
+        for k in (np.flatnonzero(month == q) for q in range(1, 13)):                    # month by month, to keep the memory small
+            x = [d[n].transpose("time", "latitude", "longitude").values[k] for n in ("tasmax", "tasmin", "vp")]
+            out.append(evaporation.penman_monteith(*x, d["tasmax"].time.dt.dayofyear.values[k][:, None, None], lat[None], height[None]).sum(0))
+        return xr.DataArray(np.array(out, "float32"), dims=("month", "latitude", "longitude"), coords={"month": range(1, 13), "latitude": d["tasmax"].latitude.values, "longitude": d["tasmax"].longitude.values})
     if name in ("rh", "vpd"):                       # from monthly means: a little lower than the mean of hourly deficits
         full, part = methods.saturation(d["tas"]), methods.saturation(np.minimum(d["tdew"], d["tas"]))
         x = 100 * part / full if name == "rh" else full - part
@@ -476,7 +484,18 @@ def add_significance(ds, name, start, end):
 DROUGHT_INPUTS = {"SPI": ["pr"], "SPEI": ["pr", "tasmax", "tasmin"], "SSMI": ["pr", "swvl"]}          # rain also decides which cells are too dry
 
 
-def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=1981, scale=12, month=None, index="SPI", progress=None) -> dict:
+def drought_inputs(index, pet="hargreaves") -> list[str]:
+    if pet not in evaporation.FORMULAS:
+        raise ValueError(f"pet must be one of {', '.join(evaporation.FORMULAS)}.")
+    if pet == "hargreaves":
+        return DROUGHT_INPUTS[index]
+    if index != "SPEI":
+        raise ValueError(f"pet belongs to SPEI; {index} uses no evapotranspiration.")
+    evaporation.need_elevation()
+    return [*DROUGHT_INPUTS[index], "vp"]
+
+
+def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=1981, scale=12, month=None, index="SPI", pet="hargreaves", progress=None) -> dict:
     """Drought frequency, severity and duration in start_year..end_year from monthly SPI, SPEI or SSMI (soil moisture) over `scale` months, calibrated on the baseline.
 
     With `month` (1-12) also a file with the SPI at the end of that month in every year, for maps of single years.
@@ -488,7 +507,8 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
     if index not in drought.FAMILY:
         raise ValueError(f"index must be one of {', '.join(drought.FAMILY)}.")
     var, short, spi_only = f"{index}{scale}", f"{index}-{scale}", index == "SPI"
-    names = DROUGHT_INPUTS[index]
+    names, fao = drought_inputs(index, pet), pet == "penman_monteith"
+    tag, formula = ("_pm", {"evaporation": pet}) if fao else ("", {})
     end_year = end_year or last_year(names)
     base = BASE
     start_year = start_year or base[1] + 1
@@ -501,7 +521,7 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
     rid, label, iso = regions.resolve(region)
     parts = []
     for y in range(first_year, end_year + 1):
-        x = _monthly("pr", y) if spi_only else _monthly("pr", y) - _monthly("pet", y) if index == "SPEI" else _monthly("swvl", y)
+        x = _monthly("pr", y) if spi_only else _monthly("pr", y) - _monthly("pet_pm" if fao else "pet", y) if index == "SPEI" else _monthly("swvl", y)
         x = x.rename(month="time")
         t = pd.date_range(f"{y}-01-01", periods=12, freq="MS")
         parts.append(x.assign_coords(time=t).astype("float32"))
@@ -525,14 +545,14 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
         ds["latest_percentile"] = (100 * ds["latest"].copy(data=ndtr(ds["latest"].values))).assign_attrs(long_name=f"Soil moisture percentile for {drought.window(scale, 12)} {end_year}", units="percentile")
     lost = ~ds["mean"].notnull().values
     ds = with_reasons(ds, covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry & lost}, DRY_SEASON=lost)
-    more = ({} if scale == 12 else {"scale": scale}) | ({} if spi_only else {"index": index}) | ({"soil_mm": SOIL_MM} if soil else {})
-    ds.attrs = {"region": label, "variable": var, "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}",
+    more = ({} if scale == 12 else {"scale": scale}) | ({} if spi_only else {"index": index}) | ({"soil_mm": SOIL_MM} if soil else {}) | ({"pet": pet, "elevation": quality.stamp(evaporation.elevation_file())} if fao else {})
+    ds.attrs = {"region": label, "variable": var, "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}", **formula,
                 **provenance(names, first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid, **more)}
-    path = save(ds, OUTPUTS / "drought" / rid / f"{var}_monthly_{start_year}_{end_year}{BASE_TAG}.nc")
+    path = save(ds, OUTPUTS / "drought" / rid / f"{var}_monthly_{start_year}_{end_year}{tag}{BASE_TAG}.nc")
     w = regions.region_weights(iso, ds["mean"])
     s = regions.zonal_mean(w, ds.to_array("v"), [rid]).isel(region=0)
     extent = drought.extent(spi, w[0])
-    csv = OUTPUTS / "drought" / rid / f"{var}_area_in_drought_{first_year}_{end_year}{BASE_TAG}.csv"
+    csv = OUTPUTS / "drought" / rid / f"{var}_area_in_drought_{first_year}_{end_year}{tag}{BASE_TAG}.csv"
     one = {}
     if month:
         x = spi.isel(time=np.flatnonzero(spi.time.dt.month == month))
@@ -542,8 +562,8 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
             raise ValueError(f"{label} has no {short} for {drought.window(scale, month)}: these months are a dry season there. Choose another month.")
         x = x.assign_coords(time=pd.to_datetime([f"{y}-01-01" for y in x.time.dt.year.values])).rename(var)
         x.attrs = {"long_name": f"{short} for {drought.window(scale, month)}", "units": "1"}
-        f = save(with_reasons(x.to_dataset(), covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry}, DRY_SEASON=~np.isfinite(x.values).any(0)).assign_attrs(region=label, month=month, **provenance(names, first_year, end_year, analysis="drought", region=rid, scale=scale, month=month, **({} if spi_only else {"index": index}), **({"soil_mm": SOIL_MM} if soil else {}))),
-                 OUTPUTS / "drought" / rid / f"{var}_{name}_{first_year}_{end_year}{BASE_TAG}.nc")
+        f = save(with_reasons(x.to_dataset(), covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry}, DRY_SEASON=~np.isfinite(x.values).any(0)).assign_attrs(region=label, month=month, **formula, **provenance(names, first_year, end_year, analysis="drought", region=rid, scale=scale, month=month, **({"pet": pet} if fao else {}), **({} if spi_only else {"index": index}), **({"soil_mm": SOIL_MM} if soil else {}))),
+                 OUTPUTS / "drought" / rid / f"{var}_{name}_{first_year}_{end_year}{tag}{BASE_TAG}.nc")
         one = {"one_month": {"months": drought.window(scale, month), "file": f, "variable": var, "years": f"{x.time.dt.year.values[0]}-{end_year}",
                              "hint": "For a map of one year give make_map this file with start_year = end_year = that year."}}
     extent.round(2).to_csv(csv, index_label="month")
@@ -558,7 +578,7 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
             "area_in_drought": {"unit": "% of the area with a value in that month", "latest_month": {"month": recent.index[-1]} | {k: r(v, 1) for k, v in recent.iloc[-1].items()},
                                 "largest": {"month": top, "pct_area_le_1": r(wide.max(), 1)}, "monthly_file": str(csv)},
             "map_variables": [v for v in ds.data_vars if v not in NOT_MAPPED], "provenance": _origin(path),
-            "caution": ("Soil moisture is that of the ERA5 land model, not measured, and has not been compared with observations here. It has breaks on 1 January 2000, 2010 and 2015, so land below 600 mm of rain a year is left out; small breaks remain elsewhere. " if index == "SSMI" else "Evapotranspiration follows temperature only (Hargreaves formula). " if index == "SPEI" else "") + "Few rain gauges report in the Congo Basin since 1990, so the strength of drought in Central Africa is uncertain. The gauge-only GPCC data show about half of the CHIRPS drying there.",
+            "caution": ("Soil moisture is that of the ERA5 land model, not measured, and has not been compared with observations here. It has breaks on 1 January 2000, 2010 and 2015, so land below 600 mm of rain a year is left out; small breaks remain elsewhere. " if index == "SSMI" else "Evapotranspiration is the FAO-56 Penman-Monteith value with estimated radiation and a wind of 2 m/s. " if fao else "Evapotranspiration follows temperature only (Hargreaves formula). " if index == "SPEI" else "") + "Few rain gauges report in the Congo Basin since 1990, so the strength of drought in Central Africa is uncertain. The gauge-only GPCC data show about half of the CHIRPS drying there.",
             "note": f"A drought event is an unbroken spell of {short} below 0 that reaches -1; it ends when {short} is 0 or more. Events count if they reach -1 inside the period, with their whole length. {short} below -3 can not be graded with {base[1] - base[0] + 1} baseline years" + ("." if scale == 12 and spi_only else "; values are limited to -3 to 3.") + "" + f" Cells below {SOIL_MM if soil else ARID_MM:.0f} mm a year are not included."
                     + (f" Months whose {scale}-month rainfall is a dry season (baseline mean below {drought.least_mm(scale):.0f} mm, or more than 10 % of the totals without rain) have no value and end an event; shares count the other months only." if scale < 12 and spi_only else "")
                     + (f" The fits rest on {(12 * (base[1] - base[0] + 1) - (scale - 1 if first_year == base[0] else 0)) // 12} to {-(-(12 * (base[1] - base[0] + 1) - (scale - 1 if first_year == base[0] else 0)) // 12)} totals for each calendar month, and these overlap, so long droughts are few." if scale > 12 else "")}

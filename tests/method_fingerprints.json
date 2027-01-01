@@ -7,7 +7,7 @@
    "SPI12": 3,
    "TXge35": 2
   },
-  "code": "cd927cfd3609b3ad"
+  "code": "d031a775afa42405"
  },
  "reading and adding up of the input": {
   "version": {
@@ -20,7 +20,7 @@
    "drought": 2,
    "dry spells in the rainy season": 1
   },
-  "code": "d1df7bcc940814ec"
+  "code": "22fe392c652c8856"
  },
  "variability": {
   "version": 1,
@@ -28,7 +28,7 @@
  },
  "drought": {
   "version": 2,
-  "code": "e85628c04299536f"
+  "code": "f1e9fcf375667ccf"
  },
  "dry spells in the rainy season": {
   "version": 1,
@@ -36,7 +36,7 @@
  },
  "onset and cessation": {
   "version": 1,
-  "code": "33b66693abd8c24a"
+  "code": "3bc0493881b1faf2"
  },
  "return levels": {
   "version": 1,

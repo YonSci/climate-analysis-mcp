@@ -313,6 +313,38 @@ indicators:
   year: rainfall
   definition: Rainfall of the year divided by potential evapotranspiration (Hargreaves formula). A low value is dry. The class limits 0.05, 0.2, 0.5 and 0.65 are those of the World Atlas of Desertification for hyper-arid, arid, semi-arid and dry sub-humid land; that atlas used another evapotranspiration formula.
   map: {title: Aridity index, mean: Mean annual aridity index, one: Aridity index, what: Rainfall divided by potential evapotranspiration (Hargreaves), key: Aridity index (ratio), breaks: [0.05, 0.2, 0.5, 0.65, 1, 1.5], ramp: WETNESS}
+- id: PETpm
+  name: Annual potential evapotranspiration (FAO-56 Penman-Monteith)
+  category: water_balance
+  units: mm
+  required_variables: [tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: pet, formula: penman_monteith}
+  reference: Allen and others 1998 (FAO-56)
+  definition: Reference evapotranspiration of the year by the FAO-56 Penman-Monteith equation. Temperature and humidity are data; radiation is estimated from the daily temperature range and the wind is 2 m/s everywhere, as FAO-56 advises where they are missing. It does not see changes in wind or cloud.
+  map: {title: "Potential evapotranspiration (PET, Penman-Monteith)", mean: "Mean annual evapotranspiration, Penman–Monteith", one: "Annual evapotranspiration, Penman–Monteith", what: "FAO-56, estimated radiation, wind 2 m/s", key: Evapotranspiration (mm/year), breaks: [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600], ramp: ORANGE}
+- id: WBpm
+  name: Annual rainfall minus potential evapotranspiration (Penman-Monteith)
+  category: water_balance
+  units: mm
+  required_variables: [pr, tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: balance, formula: penman_monteith}
+  reference: "P - PET, Allen and others 1998 (FAO-56)"
+  year: rainfall
+  definition: Rainfall of the year minus reference evapotranspiration by the FAO-56 Penman-Monteith equation with estimated radiation and a wind of 2 m/s. Negative values are the rule in Africa and do not mean drought.
+  map: {title: "Rainfall minus evapotranspiration (Penman-Monteith)", mean: "Mean annual climatic water balance, Penman–Monteith", one: "Annual climatic water balance, Penman–Monteith", what: "Rainfall minus FAO-56 evapotranspiration", key: Balance (mm/year), breaks: [-2000, -1500, -1000, -500, -200, 200, 500, 1000, 1500, 2000], ramp: WET, up: Surplus, down: Deficit}
+- id: AIpm
+  name: Aridity index (rainfall / Penman-Monteith evapotranspiration)
+  category: water_balance
+  units: "1"
+  required_variables: [pr, tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: aridity, formula: penman_monteith}
+  reference: "UNEP 1997 classes; PET by Allen and others 1998 (FAO-56)"
+  year: rainfall
+  definition: Rainfall of the year divided by reference evapotranspiration by the FAO-56 Penman-Monteith equation with estimated radiation and a wind of 2 m/s. A low value is dry. The class limits 0.05, 0.2, 0.5 and 0.65 are those of the World Atlas of Desertification.
+  map: {title: "Aridity index (Penman-Monteith)", mean: "Mean annual aridity index, Penman–Monteith", one: "Aridity index, Penman–Monteith", what: "Rainfall divided by FAO-56 evapotranspiration", key: Aridity index (ratio), breaks: [0.05, 0.2, 0.5, 0.65, 1, 1.5], ramp: WETNESS}
 # ---------------------------------------------------------------- meteorological drought
 - {id: SPI12, name: 12-month standardised precipitation index, category: meteorological_drought, units: "1", required_variables: [pr], method: spi, reference: "McKee and others 1993; WMO-No. 1090", engine: code, year: rainfall, calibrated: true, method_version: 3}
 - {id: SPEI12, name: 12-month standardised precipitation-evapotranspiration index, category: meteorological_drought, units: "1", required_variables: [pr, tasmax, tasmin], method: spei, reference: Vicente-Serrano and others 2010, engine: code, year: rainfall, calibrated: true, method_version: 3}

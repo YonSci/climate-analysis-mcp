@@ -89,7 +89,7 @@ formulas:
   SPI12: {definition: "Rainfall of January to December in standard units, by a gamma distribution fitted to the baseline.", formula: "Φ⁻¹(q + (1 − q) · G(P_12)), G = gamma distribution, q = share of totals of zero"}
   SPEI12: {definition: "Rainfall minus potential evapotranspiration (Hargreaves) of January to December in standard units, by a log-logistic distribution fitted to the baseline and limited to −3 to 3.", formula: "Φ⁻¹(F(P_12 − PET_12)), F = log-logistic distribution"}
   SPI: {definition: "Rainfall of the last 1 to 48 months in standard units, with a gamma distribution for each calendar month. Below 12 months, dry seasons have no value.", formula: "Φ⁻¹(q + (1 − q) · G_m(P_n))"}
-  SPEI: {definition: "Rainfall minus potential evapotranspiration (Hargreaves) of the last 1 to 48 months in standard units, with a log-logistic distribution for each calendar month.", formula: "Φ⁻¹(F_m(P_n − PET_n))"}
+  SPEI: {definition: "Rainfall minus potential evapotranspiration (Hargreaves, or Penman-Monteith on request) of the last 1 to 48 months in standard units, with a log-logistic distribution for each calendar month.", formula: "Φ⁻¹(F_m(P_n − PET_n))"}
   SSMI: {definition: "Soil moisture of the top metre in standard units, with a log-logistic distribution for each calendar month; also as a percentile.", formula: "Φ⁻¹(F_m(W_n))"}
   soil_moisture: {definition: Mean water of the top metre as a share of the volume., formula: 100 × mean(W)}
   humidity: {definition: Relative humidity from the monthly means of temperature and dew point., formula: "100 × es(Td) / es(T), es(T) = 6.108 · exp(17.27 T / (T + 237.3))"}

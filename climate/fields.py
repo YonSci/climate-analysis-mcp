@@ -385,6 +385,35 @@ def gauged_area(p, iso) -> dict:
     return out
 
 
+MEAN_DIFF = 10, 25                                                                 # percent: good up to the first, weak above the second
+SUPPORT = ("weakly supported", "partly supported", "better supported")
+
+
+def _overlap(one, two) -> np.ndarray:
+    """Cells in which the 95 % intervals of the two trends overlap. Cells of 1 degree repeat their values, so each series is tested once."""
+    y = one.year.values.astype(float)
+    v = np.concatenate([one.values, two.values]).reshape(2 * len(y), -1)
+    at = np.flatnonzero(np.isfinite(v).all(0))
+    u, back = np.unique(v[:, at].astype("float32"), axis=1, return_inverse=True)
+    out, good = np.zeros(v.shape[1], bool), np.zeros(u.shape[1], bool)
+    for k in range(0, u.shape[1], 2000):
+        a, b = (variability._hamed_rao(q[:, k:k + 2000].astype("float64"), y, level=0.95) for q in (u[:len(y)], u[len(y):]))
+        good[k:k + 2000] = (a[2] <= b[3]) & (b[2] <= a[3])
+    out[at] = good[np.ravel(back)]
+    return out.reshape(one.shape[1:])
+
+
+def reliability(ds, gauged, one, two, good) -> dict[str, np.ndarray]:
+    """How well other data support the rainfall of a cell: four questions, each 2 (good), 1 or 0 (weak), and the lowest of them. The limits of gauges and correlation are those of assess_data_confidence."""
+    from .knowledge import AGREES
+    early, late = (np.nan_to_num(x.sel(latitude=ds.latitude, longitude=ds.longitude).values) > 0.5 for x in gauged.values())
+    c, d = ds.correlation.values, np.abs(ds.difference_pct.values)
+    with np.errstate(invalid="ignore"):
+        q = {"gauges": np.where(late, 2, np.where(early, 1, 0)), "correlation": (c >= AGREES[0]).astype(int) + (c >= AGREES[1]), "mean": (d <= MEAN_DIFF[0]).astype(int) + (d <= MEAN_DIFF[1]), "trend": 1 + _overlap(one, two).astype(int)}
+    q["all"] = np.minimum.reduce(list(q.values()))
+    return {k: np.where(good, v, np.nan).astype("float32") for k, v in q.items()}
+
+
 def _corr(a, b):
     a, b = a - a.mean("year"), b - b.mean("year")
     d = np.sqrt((a ** 2).sum("year") * (b ** 2).sum("year"))
@@ -417,6 +446,9 @@ def compare_datasets(region="Africa", indicator="rainfall", season="annual", mon
         good = xr.DataArray(~arid & ~dry, dims=m1.dims)
         ds["difference_pct"] = (100 * (m1 - m2) / m2.where(m2 > 0)).where(good).assign_attrs(units="%", long_name=f"{n1} minus {n2}, mean {when}", period=when)
         ds["correlation"] = ds.correlation.where(good)
+        support = reliability(ds, p["gauged"], one, two, good.values & seen.values)
+        ds["reliability"] = (m1.dims, support["all"], {"units": "class", "long_name": "Support of the rainfall data by rain gauges and a second data set: " + ", ".join(f"{i} {t}" for i, t in enumerate(SUPPORT)), "period": when})
+        ds["gauge_support"] = (m1.dims, support["gauges"], {"units": "class", "long_name": f"Rain gauge in the cell of 1 degree: 2 in {list(p['gauged'])[-1]}, 1 only in 1981-1990, 0 in neither", "period": when})
     ds.attrs = {"variable": "dataset_difference", "baseline": when, "years": when, "second_source": p["second"], "datasets": f"{n1}; {n2}"}
     ds = _reasons(ds, seen.values, arid, dry)
     _, rid, label, _ = place
@@ -439,6 +471,11 @@ def compare_datasets(region="Africa", indicator="rainfall", season="annual", mon
            "area_compared_pct": cover, "grid_file": f, "map_variables": [v for v in ds.data_vars], "notes": {"independence": p["limit"], "reading": "Agreement shows that a result does not hang on one data set. It does not show that either is right."}}
     if g := gauged_area(p, iso):
         out["area_with_gauges_pct"] = g
+        ww = w.values * regions.region_weights(iso, one)[0].reshape(w.shape)
+        part = lambda q: r(100 * float(ww[q].sum() / ww[np.isfinite(support["all"])].sum()), 1)
+        if np.isfinite(support["all"]).any():
+            out["reliability"] = {"area_pct": {t: part(support["all"] == i) for i, t in enumerate(SUPPORT)}, "area_weak_pct_by_question": {k: part(support[k] == 0) for k in ("gauges", "correlation", "mean")} | {"trend intervals do not overlap": part(support["trend"] == 1)},
+                                  "how": f"Fixed rules, the weakest of four points decides. Gauges: good if the cell of 1 degree has one now, weak if it had none in 1981-1990 either. Correlation as in assess_data_confidence. Means: good within {MEAN_DIFF[0]} %, weak beyond {MEAN_DIFF[1]} %. Trends: partly supported at most if the 95 % intervals do not overlap. Map it with variable='reliability'."}
         out["notes"]["cells"] = "Both are compared on cells of 1 degree; in the file, 16 small cells share one value. area_with_gauges: cells with at least one gauge in half of the months."
     if progress:
         progress(3, 3)

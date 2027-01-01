@@ -36,7 +36,7 @@ TEXT = {        # subject: default title and question
 def subject_of(ind) -> str:
     """What the indicators are about, by the data they need."""
     wet = [k for k in ind if "pr" in variables(k)]
-    dry = [k for k in ind if set(variables(k)) - {"pr"} and k not in ("SPEI12", "WB", "AI", "PET", "return_levels", "HDM")]
+    dry = [k for k in ind if set(variables(k)) - {"pr"} and k not in ("SPEI12", "WB", "AI", "PET", "PETpm", "WBpm", "AIpm", "return_levels", "HDM")]
     return "both" if wet and dry else "temperature" if dry else "rainfall"
 
 

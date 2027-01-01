@@ -13,8 +13,8 @@ from datetime import date
 from .config import BASE_TAG
 from .drought import MONTHS, scale_of
 
-SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells", "season_onset": "rainy-season", "soil_moisture": "soil-moisture", "one_month": "month"}
-QUANTITY = {"mean_historical": "model-past-mean", "mean_future": "model-future-mean", "mean_recent": "recent-mean", "std": "standard-deviation", "cv": "coefficient-of-variation", "cv_change": "coefficient-of-variation-change", "change_pct": "change-percent",
+SUBJECT = {"tmax": "maximum-temperature", "tmin": "minimum-temperature", "tmean": "mean-temperature", "dry_spells": "dry-spells", "season_onset": "rainy-season", "usual_season": "usual-rainy-season", "soil_moisture": "soil-moisture", "one_month": "month"}
+QUANTITY = {"gauge_support": "rain-gauges", "second_onset": "second-season-start", "second_cessation": "second-season-end", "second_length": "second-season-length", "second_share": "second-season-share", "mean_historical": "model-past-mean", "mean_future": "model-future-mean", "mean_recent": "recent-mean", "std": "standard-deviation", "cv": "coefficient-of-variation", "cv_change": "coefficient-of-variation-change", "change_pct": "change-percent",
             "slope_per_decade": "trend-per-decade", "slope_pct_per_decade": "trend-percent-per-decade", "longest": "longest-spell", "longest_change": "longest-spell-change",
             "latest_percentile": "December-percentile", "longest_slope_per_decade": "longest-spell-trend-per-decade", "zone": "season-zones", "pct_months_le_1": "months-in-drought-percent", "pct_months_le_1_5": "months-in-severe-drought-percent",
             "pct_months_le_2": "months-in-extreme-drought-percent", "change_pct_months_le_1": "months-in-drought-change", "latest": "December"}
@@ -53,7 +53,7 @@ def map_name(stem: str, attrs: dict, region: str, variable: str, years, period: 
         what = [SUBJECT.get(attrs.get("variable"), ""), MONTHS[attrs["month"] - 1] if attrs.get("month") else "", f"{attrs['season']}-season" if attrs.get("variable") == "dry_spells" else "", QUANTITY.get(variable, variable), *extra, "mean" if years[0] != years[1] else ""]
         when = "-".join(str(y) for y in dict.fromkeys(years))
     elif scale_of(attrs.get("variable")):
-        what = [attrs["variable"], "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
+        what = [attrs["variable"], "Penman-Monteith" if attrs.get("evaporation") == "penman_monteith" else "", "monthly-mean" if variable == "mean" else QUANTITY.get(variable, variable)]
         when = attrs["season"][-4:] if variable.startswith("latest") else attrs["season"]
     else:
         v = attrs.get("variable")

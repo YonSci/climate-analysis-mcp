@@ -66,6 +66,7 @@ def test_server(env):
         assert v["trend_per_decade"] == pytest.approx(0.5, abs=0.1) and v["trend_p_value"] < 0.01 and v["area_significant_increase_pct"] > 90
         m = await call("make_map", path=v["grid_file"], variable="slope_per_decade", work="Heat in Lesotho"); assert Path(m["map"]).stat().st_size > 20000 and m["folder"].endswith("_Heat-in-Lesotho")
         assert (await call("check_data", dataset="era5_monthly", start_year=1981, end_year=2015))["passed"]
+        u = await job("analyze_onset", region="Lesotho", dates="usual"); assert u["period"] == "1981-2010" and "sowing" in u["caution"] and Path(u["grid_file"]).name.startswith("usual_seasons")
         n = await job("analyze_variability", variable="tmean", region="Lesotho")        # the same series 6 degC lower, from monthly means
         assert n["baseline_mean"] == pytest.approx(v["baseline_mean"] - 6, abs=0.02) and n["trend_per_decade"] == pytest.approx(v["trend_per_decade"], abs=0.005)
         assert "ERA5 monthly" in n["provenance"]["source"]; await call("make_map", path=n["grid_file"], variable="mean")
