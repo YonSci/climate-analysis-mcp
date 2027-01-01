@@ -173,7 +173,7 @@ def _run(job_id):
         progress = lambda n, total: beat(done=n, total=total)
         if j["kind"] == "download" and a["dataset"] == "cmip6":
             from . import cmip6
-            res = cmip6.download(a["model"], progress)
+            res = cmip6.download(a["model"], progress, a.get("route", "service"))
         elif j["kind"] == "download" and a["dataset"] == "gpcc":
             from . import gpcc
             res = gpcc.download(progress)

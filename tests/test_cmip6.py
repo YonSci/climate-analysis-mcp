@@ -93,3 +93,30 @@ def test_old_pieces_are_tidied_and_needed_ones_kept(service):
     old, half, needed = (d / n for n in ("pr_historical_1984_03_east.nc", "pr_ssp585_2042_03_east.99.part", "pr_ssp585_2042_04_east.nc"))
     for f in (old, half, needed): f.write_bytes(b"x")
     cmip6._tidy("MRI-ESM2-0"); assert not old.exists() and not half.exists() and needed.exists()
+
+
+def test_the_archive_gives_the_same_year_as_the_service(service, monkeypatch, tmp_path):
+    """A made-up archive of the whole world: a broken download goes on, a wrong checksum is refused, and the result equals the one of the service."""
+    import hashlib
+    cmip6.download("CMCC-ESM2"); f = cmip6.file("CMCC-ESM2", "ssp585", "pr", 2041)
+    with xr.open_dataarray(f) as d: first = d.load()
+    lat, lon = np.arange(-59.875, 90, .25), np.arange(.125, 360, .25); t = xr.date_range("2041-01-01", "2041-12-31", calendar="noleap", use_cftime=True) + pd.Timedelta("12h")
+    x = np.zeros((365, len(lat), len(lon)), "float32"); x += np.array([q.dayofyr for q in t], "float32")[:, None, None]; x += np.where(lon > 180, lon - 360, lon).astype("float32") / 100; x += lat.astype("float32")[:, None] / 1000; x /= 86400
+    i = int(np.argmin(np.abs(lat - LAT[0]))); x[:, i, np.isin(lon, (334.125, .125))] = np.nan
+    g = tmp_path / "world.nc"; xr.DataArray(x, dims=("time", "lat", "lon"), coords={"time": t, "lat": lat, "lon": lon}, name="pr").to_netcdf(g, encoding={"pr": {"zlib": True, "complevel": 1}}); del x
+    data = g.read_bytes(); key = cmip6.archive_key("CMCC-ESM2", "ssp585", "pr", 2041); asked = []; md5 = [hashlib.md5(data).hexdigest()]
+
+    def get(url, headers=None, **k):
+        r = requests.Response(); start = int((headers or {}).get("Range", "bytes=0-")[6:-1]); asked.append(start); r.status_code = 206 if start else 200; r._content_consumed = True
+        if url.endswith("md5.txt"): r._content = f"{md5[0]}  {key}\n".encode(); return r
+        assert url.endswith(key); r._content = data[start:]
+        if len(asked) == 2:
+            def broken(size): yield data[:1000]; raise requests.exceptions.ChunkedEncodingError("Connection broken")
+            r.iter_content = broken
+        return r
+    monkeypatch.setattr(cmip6.requests, "get", get); f.unlink(); cmip6.download("CMCC-ESM2", route="archive"); assert asked == [0, 0, 1000]
+    with xr.open_dataarray(f) as d: np.testing.assert_allclose(d.values, first.values, atol=2e-3); assert d.attrs == first.attrs
+    assert not list((cmip6.folder("CMCC-ESM2") / "pieces").iterdir()) and cmip6.same("CMCC-ESM2", "ssp585", "pr", 2041, g)["equal"]
+    f.unlink(); md5[0] = "0" * 32
+    with pytest.raises(RuntimeError, match="checksum"): cmip6.download("CMCC-ESM2", route="archive")
+    assert not f.exists()

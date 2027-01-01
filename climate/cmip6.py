@@ -1,13 +1,17 @@
 """Daily CMIP6 projections for Africa from NASA NEX-GDDP-CMIP6 v2.0 (0.25 degree, bias-adjusted), one model at a time.
 
     python -m climate.cmip6 MRI-ESM2-0
+    python -m climate.cmip6 MRI-ESM2-0 archive
 
 Rainfall, Tmax and Tmin of 1981-2010 (historical) and 2041-2070 (SSP5-8.5) are fetched in monthly pieces from the subset service of NASA,
 because longer pieces break off and can not be resumed. Finished pieces and years are skipped, so the same command continues a stopped download.
+The second command takes the same version from the public archive of NASA at Amazon instead. It has whole years of the whole world only (about 230 MB each);
+each file is checked against the published checksum, cut to Africa and deleted.
 The files have the grid and units of the other daily files. They are kept apart: a model is compared with its own past, never with observed years.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -28,6 +32,7 @@ from .download import check_disk
 
 log = logging.getLogger("climate.cmip6")
 SERVICE = "https://ds.nccs.nasa.gov/thredds/ncss/grid/AMES/NEX/GDDP-CMIP6"
+ARCHIVE = "https://nex-gddp-cmip6.s3.us-west-2.amazonaws.com"
 MODELS = {                                          # member, name of the grid in the file names, calendar
     "MRI-ESM2-0": ("r1i1p1f1", "gn", "standard"),
     "MPI-ESM1-2-HR": ("r1i1p1f1", "gn", "standard"),
@@ -152,6 +157,75 @@ def piece(model, scenario, name, year, month, side, stop: threading.Event) -> Pa
             stop.wait(pause)
 
 
+def archive_key(model, scenario, name, year) -> str:
+    member, mesh, _ = MODELS[model]
+    return f"NEX-GDDP-CMIP6/{model}/{scenario}/{member}/{name}/{name}_day_{model}_{scenario}_{member}_{mesh}_{year}_v2.0.nc"
+
+
+def checksums(model) -> dict[str, str]:
+    """The published MD5 sums of the archive for one model."""
+    with requests.get(f"{ARCHIVE}/index_v2.0_md5.txt", headers={"User-Agent": "python-client"}, timeout=(30, 180)) as r:
+        r.raise_for_status()
+        return {k: md5 for md5, k in (q.split(None, 1) for q in r.text.splitlines() if f"/{model}/" in q)}
+
+
+def world(model, scenario, name, year, md5: str, stop: threading.Event) -> Path:
+    """One year of the whole world from the archive, complete by its checksum. A broken download goes on where it stopped."""
+    f = folder(model) / "pieces" / f"{name}_{scenario}_{year}_world.nc"
+    if f.exists():
+        return f
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp, wrong = f.with_suffix(f".{os.getpid()}.part"), 0
+    for n in range(TRIES):
+        if stop.is_set():
+            raise RuntimeError("stopped")
+        try:
+            have = tmp.stat().st_size if tmp.exists() else 0
+            with requests.get(f"{ARCHIVE}/{archive_key(model, scenario, name, year)}", headers={"User-Agent": "python-client"} | ({"Range": f"bytes={have}-"} if have else {}), stream=True, timeout=(30, 120)) as r:
+                if r.status_code != 416:                                # 416: everything is here already
+                    r.raise_for_status()
+                    with open(tmp, "ab" if r.status_code == 206 else "wb") as out:
+                        for block in r.iter_content(1 << 20):
+                            out.write(block)
+                            if stop.is_set():
+                                raise RuntimeError("stopped")
+            with open(tmp, "rb") as q:
+                if hashlib.file_digest(q, "md5").hexdigest() != md5:
+                    _drop(tmp)
+                    raise Incomplete("the checksum differs from the published one")
+            replace(tmp, f)
+            return f
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            wrong += isinstance(e, Incomplete)
+            if stop.is_set() or code in (400, 401, 403, 404) or wrong >= 3 or n == TRIES - 1:
+                _drop(tmp)
+                raise RuntimeError(f"{name} {year}: {type(e).__name__} {e}"[:300]) from e
+            pause = PAUSES[min(n, len(PAUSES) - 1)]
+            log.info("%s %s: %s, next try in %s s", name, year, type(e).__name__, pause)
+            stop.wait(pause)
+
+
+def _africa(f: Path, model, name, year):
+    """Month by month, the two sides of Africa of a file of the whole world: first day, first column and values."""
+    lat, lon = grid()
+    with xr.open_dataset(f, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)) as d:
+        x = d[name]
+        if x.dims != ("time", "lat", "lon") or [t.strftime("%Y-%m-%d") for t in x.time.values] != days(model, year):
+            raise Incomplete("the days or dimensions are not those of the year")
+        t = pd.DatetimeIndex(days(model, year))
+        here = (x.lon.values + 180) % 360 - 180
+        top = int(np.argmin(np.abs(x.lat.values - lat[0])))
+        for first, n in (q[2:] for q in SIDES.values()):
+            left = int(np.argmin(np.abs(here - first)))
+            part = x.isel(lat=slice(top, top + len(lat)), lon=slice(left, left + n))
+            if part.shape[1:] != (len(lat), n) or not np.allclose(part.lat, lat, atol=1e-3) or not np.allclose(here[left:left + n], first + .25 * np.arange(n), atol=1e-3):
+                raise Incomplete("another grid")
+            for month in range(1, 13):
+                at = np.flatnonzero(t.month == month)
+                yield int(at[0]), int(np.argmin(np.abs(lon - first))), part.isel(time=slice(at[0], at[-1] + 1)).values
+
+
 def usable(model, scenario, name, year) -> bool:
     f = file(model, scenario, name, year)
     if not f.exists():
@@ -164,12 +238,14 @@ def usable(model, scenario, name, year) -> bool:
         return False
 
 
-def join(model, scenario, name, year, pieces: dict) -> dict:
-    """One yearly file from its 24 pieces, in the units and on the grid of the observed files. Gives what was found in it."""
+def join(model, scenario, name, year, pieces: dict | Path) -> dict:
+    """One yearly file from its 24 pieces or from a file of the whole world, in the units and on the grid of the observed files. Gives what was found in it."""
     lat, lon = grid()
     t = pd.DatetimeIndex(days(model, year))
     x = np.full((len(t), len(lat), len(lon)), np.nan, "float32")
-    for (month, side), f in pieces.items():
+    for i, j, p in _africa(pieces, model, name, year) if isinstance(pieces, Path) else ():
+        x[i:i + len(p), :, j:j + p.shape[2]] = p
+    for (month, side), f in pieces.items() if isinstance(pieces, dict) else ():
         p = _read(f, model, name, year, month, side)
         i = int(np.argmin(np.abs(lon - SIDES[side][2])))
         x[np.flatnonzero(t.month == month)[0]:][:p.sizes["time"], :, i:i + p.sizes["lon"]] = p.values
@@ -179,7 +255,7 @@ def join(model, scenario, name, year, pieces: dict) -> dict:
     else:
         x -= 273.15
     seen = np.isfinite(x)
-    if not (seen == seen[0]).all():
+    if not seen.any() or not (seen == seen[0]).all():
         raise Incomplete(f"{name} {year}: the months do not cover the same cells")
     found = {"cells": int(seen[0].sum()), "lowest": round(float(np.nanmin(x)), 3), "highest": round(float(np.nanmax(x)), 2), "mean": round(float(np.nanmean(x, dtype="float64")), 4)}
     if name == "pr":
@@ -196,7 +272,7 @@ def join(model, scenario, name, year, pieces: dict) -> dict:
     tmp = f.with_suffix(f".{os.getpid()}.part")
     da.to_netcdf(tmp, engine="netcdf4", encoding={name: {"zlib": True, "complevel": 4, "shuffle": True, "dtype": "float32", "_FillValue": np.float32(np.nan), "chunksizes": (min(92, len(t)), 74, 84)}})
     replace(tmp, f)
-    for q in pieces.values():
+    for q in pieces.values() if isinstance(pieces, dict) else [pieces]:
         _drop(q)
     return found
 
@@ -216,7 +292,23 @@ def wanted(model) -> list[tuple]:
     return [(s, v, y) for s, y in [("ssp585", a), *[(s, y) for s, (p, q) in PERIODS.items() for y in range(p, q + 1) if (s, y) != ("ssp585", a)]] for v in VARIABLES]
 
 
-def download(model: str, progress=None) -> dict:
+def same(model, scenario, name, year, other: Path) -> dict:
+    """Compares a finished year with the same year of a file of the whole world from the archive."""
+    with patient(xr.open_dataarray, file(model, scenario, name, year)) as d:
+        mine = d.values
+    far, cells = 0.0, 0
+    for i, j, p in _africa(other, model, name, year):
+        p = np.maximum(p * 86400, 0) if name == "pr" else p - 273.15
+        q = mine[i:i + len(p), :, j:j + p.shape[2]]
+        if (np.isfinite(p) != np.isfinite(q)).any():
+            return {"equal": False, "reason": "other cells have values"}
+        far, cells = max(far, float(np.nanmax(np.abs(p - q)))), cells + int(np.isfinite(p).sum())
+    return {"equal": far < 1e-3, "largest_difference": far, "values": cells}
+
+
+def download(model: str, progress=None, route: str = "service") -> dict:
+    if route not in ("service", "archive"):
+        raise ValueError("route must be 'service' (monthly pieces of Africa) or 'archive' (whole world from Amazon).")
     if model not in MODELS:
         raise ValueError(f"Unknown model {model!r}. Use one of {', '.join(MODELS)}.")
     units = wanted(model)
@@ -226,9 +318,15 @@ def download(model: str, progress=None) -> dict:
         progress(done, len(units))
     _tidy(model)
     pieces = [(m, s) for m in range(1, 13) for s in SIDES]
-    with ThreadPoolExecutor(AT_ONCE) as pool:
+    sums = checksums(model) if route == "archive" and todo else {}
+    if lost := [u for u in todo if route == "archive" and archive_key(model, *u) not in sums]:
+        raise RuntimeError(f"The archive has no checksum for {len(lost)} files, for example {archive_key(model, *lost[0])}.")
+    with ThreadPoolExecutor(2 if route == "archive" else AT_ONCE) as pool:
         sent = {}
-        send = lambda u: sent.setdefault(u, {q: pool.submit(piece, model, *u, *q, stop) for q in pieces})
+        if route == "archive":
+            send = lambda u: sent.setdefault(u, {"world": pool.submit(world, model, *u, sums[archive_key(model, *u)], stop)})
+        else:
+            send = lambda u: sent.setdefault(u, {q: pool.submit(piece, model, *u, *q, stop) for q in pieces})
         try:
             for i, u in enumerate(todo):
                 check_disk()
@@ -239,7 +337,8 @@ def download(model: str, progress=None) -> dict:
                     for n in range(6):
                         try:
                             _room(stop)
-                            found = join(model, *u, {q: f.result() for q, f in sent.pop(u).items()})
+                            parts = {q: f.result() for q, f in sent.pop(u).items()}
+                            found = join(model, *u, parts.get("world", parts))
                             break
                         except Exception as e:
                             if n == 5 or not _short_of_memory(e):
@@ -269,4 +368,4 @@ def download(model: str, progress=None) -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    print(json.dumps(download(sys.argv[1], lambda a, b: log.info("%s of %s", a, b)), indent=1))
+    print(json.dumps(download(sys.argv[1], lambda a, b: log.info("%s of %s", a, b), *sys.argv[2:3]), indent=1))
