@@ -29,7 +29,9 @@ BASIC = {"rainfall": ("pr", "mm"), "tmax": ("tasmax", "degC"), "tmin": ("tasmin"
 USUAL = ("rainfall", "tmax", "tmin", "Rx5day", "R20mm", "CDD", "R95pTOT", "TXx", "TXge35", "TR20", "WSDI")
 KNOWN = {                       # behaviour of single models that a reader must know
     "MRI-ESM2-0": "In this model the central Congo Basin (about 4°S-3°N, 18-28°E) becomes abruptly hotter and drier around 2033 under SSP5-8.5, in blocks of the coarse grid of the model. "
-                  "Alinaghi and others (2026, preprint, arXiv:2608.07325) report the abrupt drying in the same run and could not settle its cause. Do not take the change there as established unless other models show it."}
+                  "Alinaghi and others (2026, preprint, arXiv:2608.07325) report the abrupt drying in the same run and could not settle its cause. Do not take the change there as established unless other models show it.",
+    "MPI-ESM1-2-HR": "In this model days hardly warm in and around the Congo Basin and along the Guinea coast under SSP5-8.5, while nights do. North of the basin (about 3.5-6°N, 21-27°E) the hottest day of the year is about 3.5 °C cooler in 2041-2070 than in 1981-2010, "
+                     "and January and February are cooler by day although their rain hardly changes. The files of NASA hold these values; the cause was not found. Do not take the cooling there as established unless other models show it."}
 BLOCK = 37, 42                  # cells, half chunks of the files
 
 
