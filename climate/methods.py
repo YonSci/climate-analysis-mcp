@@ -8,17 +8,25 @@ from functools import cached_property
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
 WINDOW = 5                                          # days around a calendar day for percentiles (ETCCDI)
 
 
+def dates(time):
+    """The days as an index: the usual calendar, or the calendar without 29 February of some climate models."""
+    time = np.asarray(time)
+    return xr.CFTimeIndex(time) if time.dtype == object else pd.DatetimeIndex(time)
+
+
 class Block:
     """Daily values (time, cell) with the first day of every year. `start` is the first month of the year."""
     def __init__(self, d, start: int, cal):
-        self.d, self.t = d, pd.DatetimeIndex(d.time.values)
+        self.d, self.t = d, dates(d.time.values)
         self.cal, self._v, self._limits = cal, {}, {}
-        self.base = np.asarray((self.t >= cal[0]) & (self.t < pd.Timestamp(cal[1]) + pd.Timedelta(days=1)))
+        day = self.t.year * 10000 + self.t.month * 100 + self.t.day
+        self.base = np.asarray((day >= int(pd.Timestamp(cal[0]).strftime("%Y%m%d"))) & (day <= int(pd.Timestamp(cal[1]).strftime("%Y%m%d"))))
         self.first = self.starts(start)
 
     def starts(self, month: int) -> np.ndarray:
@@ -74,9 +82,10 @@ def daily_limits(v, t, base, percentile) -> np.ndarray:
     repeats one of the other years in place of the year left out and gives nearly the same). 29 February uses the limit of 28 February.
     """
     leap = (t.month == 2) & (t.day == 29)
-    day = t.dayofyear.values - 1 - (t.is_leap_year & (t.month > 2)) - leap          # 0-364
+    late = 0 if isinstance(t, xr.CFTimeIndex) else t.is_leap_year & (t.month > 2)
+    day = np.asarray(t.dayofyear) - 1 - late - leap                                 # 0-364
     rows = np.nonzero(base & ~leap)[0]
-    years = np.unique(t.year.values[rows])
+    years = np.unique(np.asarray(t.year)[rows])
     ny = len(years)
     if len(rows) != 365 * ny:
         raise ValueError("Percentiles need complete baseline years.")

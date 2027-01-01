@@ -49,15 +49,16 @@ def origin(year: int) -> tuple[str, int]:
 
 def load(model, names, sy, sx) -> tuple[xr.Dataset, dict]:
     """Daily values of one block, 1981-2010 and then 2041-2070, and for each temperature the removed days: (years, latitude, longitude)."""
-    time = pd.date_range(f"{PAST[0]}-01-01", f"{LAST}-12-31")
+    short = cmip6.MODELS[model][2] == "noleap"              # the calculation then runs in the 365-day calendar of the model; no day is invented
+    time = xr.date_range(f"{PAST[0]}-01-01", f"{LAST}-12-31", calendar="noleap", use_cftime=True) if short else pd.date_range(f"{PAST[0]}-01-01", f"{LAST}-12-31")
     out, removed, coords = {}, {}, {}
     for n in names:
         v, k, gone = None, 0, []
         for y in range(PAST[0], LAST + 1):
             with open_data(cmip6.file(model, *_at(origin(y), n)), True) as f:
                 x = f.isel(latitude=sy, longitude=sx).load()
-            if len(x) != 365 + pd.Timestamp(f"{y}-01-01").is_leap_year:
-                raise ValueError(f"{model} has no 29 February. Its calendar is not supported yet.")
+            if len(x) != 365 + (not short and pd.Timestamp(f"{y}-01-01").is_leap_year):
+                raise ValueError(f"{model}, {n} {origin(y)[1]}: {len(x)} days do not fit the calendar of the model.")
             coords = coords or {"latitude": x.latitude, "longitude": x.longitude}
             v = np.empty((len(time), *x.shape[1:]), "float32") if v is None else v
             v[k:k + len(x)] = x.values
@@ -170,6 +171,8 @@ def result(k, x, model, removed, region="Africa", land=None) -> xr.Dataset:
                 "input_variables": ", ".join(needs(k)), "input_years": f"{a} and {b}", "settings": json.dumps({"baseline": a, "highest_temperature": HIGHEST, "method": METHOD}),
                 "tool": f"Africa climate tools {analysis.__version__}", "created": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "years_with_values": f"at least {FEW:.0%} of the years of each period", **analysis.code_version()}
+    if cmip6.MODELS[model][2] == "noleap":
+        ds.attrs["calendar"] = "365 days in every year: the model has no 29 February"
     if model in KNOWN:
         ds.attrs["model_note"] = KNOWN[model]
     if text:
@@ -190,8 +193,6 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
     which = list(dict.fromkeys(indicators or USUAL))
     if bad := [k for k in which if k not in BASIC and (k not in indices.INDICES or not set(needs(k)) <= set(cmip6.VARIABLES))]:
         raise ValueError(f"{', '.join(bad)} can not be calculated from rainfall, Tmax and Tmin of a model.")
-    if cmip6.MODELS[model][2] == "noleap":
-        raise ValueError(f"{model} has no 29 February. Its calendar is not supported yet.")
     names = sorted({n for k in which for n in needs(k)})
     if gone := missing(model, names):
         raise ValueError(f"{len(gone)} daily files of {model} are missing ({', '.join(gone[:4])}{' ...' if len(gone) > 4 else ''}). Download them first.")

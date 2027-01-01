@@ -103,7 +103,6 @@ def test_too_many_years_without_value_leave_the_cell_blank():
 
 def test_requests_that_can_not_work_are_refused(data):
     with pytest.raises(ValueError, match="Unknown model"): P.compute_projection("GFDL")
-    with pytest.raises(ValueError, match="29 February"): P.compute_projection("CMCC-ESM2")
     with pytest.raises(ValueError, match="can not be calculated"): P.compute_projection(MODEL, ["HIx"])
     f = cmip6.file(MODEL, "ssp585", "pr", 2060); g = f.with_suffix(".away"); f.rename(g)
     try:
@@ -118,3 +117,57 @@ def test_cells_without_a_result_say_why():
     r = P.result("TXx", x.where(xr.DataArray(land, dims=("latitude", "longitude"))), MODEL, gone, land=land)
     assert r.exclusion.values[0, 1] == analysis.OTHER and r.exclusion.values[1, 2] == analysis.NO_DATA and "more than 6 of 30 years" in maps.extra(r, r.change, "change")["why"]
     assert maps.extra(r, r.change, "change")["lev"][-1] == 3
+
+
+SHORT = "CMCC-ESM2"
+
+
+@pytest.fixture(scope="module")
+def short(tmp_path_factory):
+    """The same kind of files from a model without 29 February."""
+    d = tmp_path_factory.mktemp("noleap")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(config, "DATA", d)
+        for n in cmip6.VARIABLES:
+            for s, (a, b) in cmip6.PERIODS.items():
+                for y in range(a, b + 1):
+                    x = daily(n, s, y); x = x[~((x.time.dt.month == 2) & (x.time.dt.day == 29)).values]
+                    f = cmip6.file(SHORT, s, n, y); f.parent.mkdir(parents=True, exist_ok=True); x.to_netcdf(f)
+        yield P.load(SHORT, ["pr", "tasmax", "tasmin"], slice(None), slice(None))
+
+
+def test_a_model_without_29_february_keeps_its_own_calendar(short):
+    d, gone = short; assert d.sizes["time"] == 365 * 62 and d.time.dt.calendar == "noleap"
+    indices.check_days(d.time.values)
+    with pytest.raises(ValueError, match="missing, repeated"): indices.check_days(np.delete(d.time.values, 500))
+    which = ["rainfall", "tmax", "TXx", "TXge35", "TR20", "R20mm", "Rx5day", "R95pTOT", "CDD", "WSDI"]; r = P.block(d, which, gone)
+    cut = lambda n, y: (lambda x: x[~((x.time.dt.month == 2) & (x.time.dt.day == 29)).values].values[:, 1, 1].astype("float64"))(daily(n, "historical" if y < 2011 else "ssp585", y))
+    wet = np.concatenate([cut("pr", y) for y in range(1981, 2011)]); p95 = np.quantile(wet[wet >= 1], .95)
+    for y in (1984, 2044, 2070):                                    # two of them are leap years in the usual calendar
+        p, x, m = (cut(n, y) for n in ("pr", "tasmax", "tasmin")); at = lambda k: float(r[k].sel(year=y)[1, 1]); before = cut("pr", y - 1)
+        assert len(p) == 365 and at("rainfall") == pytest.approx(p.mean() * 365.25, rel=1e-5) and at("tmax") == pytest.approx(x.mean(), rel=1e-5)
+        assert at("TXx") == pytest.approx(x.max(), rel=1e-5) and at("TXge35") == (x >= 35).sum() and at("TR20") == (m > 20).sum() and at("R20mm") == (p >= 20).sum()
+        assert at("Rx5day") == pytest.approx(np.convolve(np.r_[before[-4:], p], np.ones(5), "valid").max(), rel=1e-5) and at("R95pTOT") == pytest.approx(100 * p[p > p95].sum() / p[p >= 1].sum(), rel=1e-4)
+        run = longest = 0
+        for i, dry in enumerate(np.r_[before, p] < 1): run = run + 1 if dry else 0; longest = max(longest, run if i >= 365 else 0)
+        assert at("CDD") == longest
+    assert all(r[k].year.values.tolist() == [*range(1981, 2011), *range(2041, 2071)] for k in which)
+
+
+def test_warm_spells_without_29_february_follow_the_definition(short):
+    d, gone = short; x = d.tasmax.values[:, 1, 1].astype("float64"); base = x[:365 * 30]; lim = np.empty(365)
+    for k in range(365):                                            # 90th percentile of five days around each calendar day
+        i = np.arange(30)[:, None] * 365 + k + np.arange(-2, 3); q = np.sort(base[i[(i >= 0) & (i < len(base))]]); n = len(q); h = (n + 1 / 3) * .9 + 1 / 3; j = int(h); lim[k] = q[j - 1] + (h - j) * (q[j] - q[j - 1])
+    hot = x > np.tile(lim, 62); got = P.block(d, ["WSDI"], gone)["WSDI"]
+    for y in (1990, 2044, 2060):
+        a = ((y if y < 2011 else y - P.SHIFT) - 1981) * 365; n = run = 0
+        for h in np.r_[hot[a:a + 365], False]:
+            if h: run += 1
+            else: n += run if run >= 6 else 0; run = 0
+        assert float(got.sel(year=y)[1, 1]) == n, y
+
+
+def test_methods_of_the_registry_work_in_the_365_day_calendar(short):
+    from climate import methods
+    d, _ = short; b = methods.Block(d, 1, ("1981-01-01", "2010-12-31")); assert int(b.base.sum()) == 365 * 30 and len(b.first) == 62 and (b.days == 365).all()
+    assert b.limit("tasmax", 90).shape == (365 * 62, 6)
