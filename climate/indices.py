@@ -9,6 +9,7 @@ import os
 import warnings
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from contextlib import nullcontext
+from multiprocessing import get_context
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,8 @@ import xarray as xr
 
 from . import methods, registry
 from .config import BASELINE, UNITS
+
+SPAWN = get_context("spawn")            # fresh workers, as on Windows: copying a process that has threads can lock up on Linux
 
 _ALL = registry.annual()
 INDICES = {k: (i.category, i.name, i.units) for k, i in _ALL.items()}
@@ -266,7 +269,7 @@ def compute_grid(d: xr.Dataset, valid: xr.DataArray | None = None, workers: int 
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(v, "1")       # inherited by the workers
     # Submit a few tasks at a time so that the whole grid is never queued in memory.
-    with (nullcontext(executor) if executor else ProcessPoolExecutor(workers)) as ex:
+    with (nullcontext(executor) if executor else ProcessPoolExecutor(workers, mp_context=SPAWN)) as ex:
         todo, pending, n = zip(chunks, tasks()), {}, 0
         while True:
             while len(pending) < 2 * workers and (item := next(todo, None)) is not None:

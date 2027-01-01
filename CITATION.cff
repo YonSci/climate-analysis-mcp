@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it, and cite the climate data by their own sources (see README, Data and terms).
+title: "Climate Analysis MCP: climate intelligence and scientific evidence for Africa"
+type: software
+authors:
+  - family-names: Mersha
+    given-names: Yonas
+    alias: YonSci
+    website: https://github.com/YonSci
+version: "1.15"
+license: MIT
+repository-code: https://github.com/YonSci/climate-analysis-mcp
+url: https://github.com/YonSci/climate-analysis-mcp
+keywords: [climate, Africa, drought, rainfall, temperature, Model Context Protocol, CHIRPS, ERA5]

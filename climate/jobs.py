@@ -140,7 +140,7 @@ FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_time
 def about_baseline(end_year=None) -> dict:
     """What a reader of a result must know about a baseline other than the usual one."""
     from . import analysis
-    end = end_year or analysis.last_year(["pr"])
+    end = end_year or analysis.latest_year() or BASE[1]
     out, n = {"baseline": f"{BASE[0]}-{BASE[1]}"}, end - BASE[1]
     if n < 10:
         out["baseline_note"] = ("No year follows this baseline, so there is no change since the baseline." if n < 1 else
@@ -174,6 +174,9 @@ def _run(job_id):
         if j["kind"] == "download" and a["dataset"] == "cmip6":
             from . import cmip6
             res = cmip6.download(a["model"], progress)
+        elif j["kind"] == "download" and a["dataset"] == "gpcc":
+            from . import gpcc
+            res = gpcc.download(progress)
         elif j["kind"] == "compute_projection":
             from . import projections
             res = projections.compute_projection(progress=progress, **a)

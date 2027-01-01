@@ -108,9 +108,9 @@ def test_server(env):
 
 
 def test_yearly_matches_daily_definition(env, monkeypatch):
-    from climate import analysis, config, variability
+    from climate import analysis, config, quality, variability
     d = Path(env["CLIMATE_MCP_DATA"])
-    monkeypatch.setattr(analysis, "DATA", d); monkeypatch.setattr(config, "DATA", d)
+    monkeypatch.setattr(analysis, "DATA", d); monkeypatch.setattr(config, "DATA", d); monkeypatch.setattr(quality, "DATA", d)
     daily = xr.concat([xr.open_dataarray(d / f"africa/pr/pr_{y}.nc").load() for y in range(1981, 1986)], "time").astype("float64")
     for season, start in (("annual", 1), ("annual", 7), ("MAM", 1), ("DJF", 1)):
         a = analysis.yearly("pr", season, 1981, 1985, start); b = variability.period_values(daily, season, season_start=start)

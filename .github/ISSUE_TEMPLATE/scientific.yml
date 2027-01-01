@@ -1,0 +1,12 @@
+name: A result looks wrong
+description: A number, map or statement that does not agree with what you know or measured
+labels: [scientific]
+body:
+  - type: textarea
+    attributes: {label: The result, description: "Region, years, season, indicator, and the value or map"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What you expected and from where, description: Station, publication or other data set with its period}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Record of origin, description: "The fields signature, tool and input_sha256 of the result file, if you can"}

@@ -13,7 +13,7 @@ from climate.config import DATA
 PLACES = {"Niamey": (13.5, 2.5), "Addis Ababa": (9.5, 38.5), "Nairobi": (-1.5, 36.5), "Lusaka": (-15.5, 28.5), "Pretoria": (-25.5, 28.5), "Accra": (6.5, -.5), "Tunis": (36.5, 9.5), "Kisangani": (.5, 25.5)}
 lat, lon = (xr.DataArray([p[i] for p in PLACES.values()], dims="place") for i in (0, 1))
 g = xr.open_dataset(DATA / "raw/compare/gpcc_africa.nc"); name = next(v for v in g.data_vars if v in ("precip", "p"))
-g = g[name].rename({k: v for k, v in (("lat", "latitude"), ("lon", "longitude")) if k in g[name].dims}).sel(time=slice("1981", None)); last = int(g.time.dt.year[-1])
+g = g[name].rename({k: v for k, v in (("lat", "latitude"), ("lon", "longitude")) if k in g[name].dims}).sel(time=slice("1981", None)); last = int(g.time.dt.year[-1]) - (int(g.time.dt.month[-1]) < 12); g = g.sel(time=slice(None, str(last)))          # whole years
 gpcc = g.sel(latitude=lat, longitude=lon, method="nearest").transpose("time", "place").to_pandas(); gpcc.index = pd.date_range("1981-01-01", periods=len(gpcc), freq="MS")
 parts = []
 for y in range(1981, last + 1):                                     # straight from the daily files: 16 cells of 0.25 degree make one of GPCC

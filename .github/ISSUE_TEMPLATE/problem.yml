@@ -1,0 +1,14 @@
+name: Something does not work
+description: An error, a job that stops, a wrong or missing file
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What did you ask, description: The request to the assistant or the command}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: What happened, description: The message, and the log of the job if there is one. Remove keys and private paths.}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Output of python -m climate.doctor, render: text}
+  - type: input
+    attributes: {label: Version and system, placeholder: "1.15, Windows 11"}

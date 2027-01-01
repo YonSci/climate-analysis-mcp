@@ -119,6 +119,7 @@ def compare_regions(region_list, indicators=None, season="annual", start_year=19
     """See the tool of the same name in server.py."""
     ask = plan(region_list, indicators, season, start_year, end_year)
     places, ind, end_year, base = ask["places"], ask["indicators"], ask["end_year"], ask["baseline"]
+    analysis.checked(sorted({v for k in ind for v in ([BASIC[k][0]] if k in BASIC else indices.required_variables([k]))}), start_year, end_year)
     spans = [f"{base[0]}-{base[1]}", *([f"{base[1] + 1}-{end_year}"] if end_year > base[1] else [])]
     rows, monthly, series, charts = [], [], {}, []
     steps, done = len(ind) + 1, 0

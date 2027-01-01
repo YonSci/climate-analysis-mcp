@@ -26,14 +26,14 @@ Observations, reanalysis, forecasts and projections on one grid.
 
 | Part | State | What there is |
 |---|---|---|
-| Observations | built | Daily rainfall of CHIRPS v3 (satellite and rain gauges) from 1981 |
+| Observations | built | Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981 |
 | Reanalysis | built | AgERA5 daily temperature and humidity; ERA5 monthly temperature, humidity and soil moisture |
 | Projections | partly | NASA NEX-GDDP-CMIP6, one model at a time, SSP5-8.5; run from the command line, without a tool for the assistant |
 | Forecasts | missing | No seasonal or weather forecast is read |
 
 **Tools:** `list_available`, `download_data`, `get_dataset_metadata`
 
-**Files:** `climate/download.py`, `climate/cmip6.py`, `climate/boundaries.py`
+**Files:** `climate/download.py`, `climate/gpcc.py`, `climate/cmip6.py`, `climate/boundaries.py`
 
 ## 02 Data quality and scientific validation
 
@@ -43,7 +43,7 @@ Integrity, uncertainty and comparison of data sets.
 |---|---|---|
 | Integrity | built | Missing days, gaps, units, impossible values and grid changes; calculations refuse data that did not pass |
 | Uncertainty | built | Confidence limits, corrected significance, and a graded confidence with its reasons |
-| Cross-dataset comparison | partly | Rainfall with GPCC, whose file is prepared by hand, and mean temperature with a second product; no weather stations |
+| Cross-dataset comparison | partly | Rainfall with the rain gauges of GPCC, and mean temperature with a second product; no weather stations and no independent satellite product |
 
 **Tools:** `check_data`, `compare_datasets`, `assess_data_confidence`
 

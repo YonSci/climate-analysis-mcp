@@ -26,7 +26,12 @@ def test_every_file_belongs_to_one_module():
 
 def test_documentation_follows_the_modules():
     docs = ROOT.parent
-    assert (docs / "docs/architecture.md").read_text(encoding="utf-8") == modules.page(), "Run: python -m climate.modules"
+    for name, text in modules.PAGES.items():
+        assert (docs / "docs" / name).read_text(encoding="utf-8") == text(), "Run: python -m climate.modules"
+    front = (docs / "README.md").read_text(encoding="utf-8"); from climate import __version__, registry, regions; from climate.report.request import TEMPLATES
+    counts = re.search(r"^\| (\d+) \| (\d+) \| (\d+) \| (\d+) \|", front, re.M).groups(); assert [int(q) for q in counts] == [sum(len(m["tools"]) for m in M), len(registry.all_indicators()), len(TEMPLATES), len(regions.countries())]
+    assert f"version-{__version__}-" in front and f"## {__version__} " in (docs / "CHANGELOG.md").read_text(encoding="utf-8") and f'version: "{__version__}"' in (docs / "CITATION.cff").read_text(encoding="utf-8")
+    for link in re.findall(r"\]\((?!http|#)([^)#]+)", front): assert (docs / link).exists(), link
     text = (docs / "README.md").read_text(encoding="utf-8"); text = text[text.index("## The thirty-five tools"):text.index("## Quality and checks")]
     parts = re.split(r"^### ", text, flags=re.M)[1:]
     assert [p.split("\n")[0] for p in parts] == [f"{m['id']} {m['name']}" for m in M]

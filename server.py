@@ -33,7 +33,8 @@ mcp = MCPServer("Africa Climate", instructions=(
 def start(kind: str, baseline, args: dict) -> dict:
     """Start a job. A baseline other than the usual one goes with it, and the result files carry its years in their names."""
     years = baseline_years(baseline)
-    if years[1] > (last := analysis.last_year(["pr"])):
+    last = analysis.latest_year()                           # of any variable: a temperature request needs no rainfall
+    if last and years[1] > last:
         raise ValueError(f"The baseline {years[0]}-{years[1]} ends after the last complete year on disk, {last}.")
     return jobs.start(kind, args | ({"baseline": list(years)} if years != BASE else {}))
 
@@ -68,9 +69,10 @@ def list_indicators(category: str | None = None) -> dict:
 
 
 @tool
-def download_data(dataset: Dataset, start_year: int = 1981, end_year: int | None = None) -> dict:
+def download_data(dataset: Dataset | Literal["gpcc"], start_year: int = 1981, end_year: int | None = None) -> dict:
     """Start or resume a background download for all of Africa: 'chirps' (daily rainfall), 'agera5' (daily Tmax and Tmin), 'era5_monthly' (monthly mean temperature),
     'era5_moisture' (monthly dew point and soil moisture) or 'agera5_humidity' (daily vapour pressure, several hours for the full record).
+    'gpcc' is the monthly rain-gauge analysis of Deutscher Wetterdienst for compare_datasets (1 degree, from 1981 to its newest month, about 180 MB; the years asked for do not matter).
     Years already on disk are skipped. The default end is last year (complete years; its data appear in the course of January, final ERA5 about three months after the month). The full record takes hours; era5_monthly is one small request.
     With the present year as end_year, its finished months are downloaded too. They can be checked, but analyses use complete years only."""
     last = last_full_year()
@@ -80,6 +82,8 @@ def download_data(dataset: Dataset, start_year: int = 1981, end_year: int | None
     if not 1981 <= start_year <= end_year:
         raise ValueError(f"Years must satisfy 1981 <= start_year <= end_year <= {last + 1}.")
     DATA.mkdir(parents=True, exist_ok=True)
+    if dataset == "gpcc":
+        return jobs.start("download", {"dataset": "gpcc"})
     return jobs.start("download", dict(dataset=dataset, start_year=start_year, end_year=end_year))
 
 

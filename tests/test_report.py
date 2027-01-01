@@ -103,8 +103,9 @@ def test_chosen_files_are_never_replaced(tmp_path, monkeypatch):
     from climate.report import evidence
     for m in (evidence, analysis): monkeypatch.setattr(m, "OUTPUTS", tmp_path)
     monkeypatch.setattr(analysis, "index_signature", lambda k, iso, *a: "sig" if iso == ["KEN"] or len(iso) > 1 else "")
+    whole = {"boundaries_sha256": analysis.boundaries_sha256(), **dict.fromkeys(analysis.REQUIRED, "x")}            # without these a stored result does not count as current
     for rid in ("africa", "ken"):
-        f = analysis.index_file("CDD", rid, 1981, 2025, 1, None); f.parent.mkdir(parents=True); xr.Dataset(attrs={"signature": "sig", "settings": "{}"}).to_netcdf(f)
+        f = analysis.index_file("CDD", rid, 1981, 2025, 1, None); f.parent.mkdir(parents=True); xr.Dataset(attrs={"signature": "sig", "settings": "{}", **whole}).to_netcdf(f)
     def pick(mode, files):
         ev = SimpleNamespace(files={}); x = evidence.Files({"mode": mode, "files": files, "region_id": "ken", "region": "ken", "trend_period": [1981, 2025]}, ev); return x.index("CDD").parent.name, [q["used_as"] for q in ev.files.values()]
     assert pick("existing", ["indices/ken/CDD_1981_2025.nc"]) == ("ken", [evidence.CHOSEN]) and pick("analyze", [])[0] == "africa"

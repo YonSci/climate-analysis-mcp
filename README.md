@@ -1,18 +1,38 @@
 # Climate Analysis MCP
 
-**Climate Intelligence and Scientific Evidence MCP Server for Africa.** Ask climate questions in plain language, and get calculated answers, maps and reports.
+**Climate intelligence and scientific evidence for Africa, through your AI assistant.**
 
-Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude thirty-five tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+[![Tests](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml)
+[![Version](https://img.shields.io/badge/version-1.15-1b5e8c)](CHANGELOG.md)
+[![Python](https://img.shields.io/badge/python-3.13-1b5e8c)](requirements.txt)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-3f8f8a)](LICENSE)
+[![Checks](https://img.shields.io/badge/checks-documented-3f8f8a)](docs/validation.md)
+
+An open-source server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It connects an assistant such as Claude to climate data, tested methods, maps and reports for all of Africa. You ask in plain language; the program calculates on your own computer and returns numbers, maps and documents with their sources.
+
+| 35 | 58 | 11 | 55 | 0.25° | 1981 to now |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| tools | indicators in the registry | report templates | countries and territories | grid, about 28 km | climate record |
 
 > *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
 > *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
 > *"Make a rainfall and drought report for Kenya as PDF and Word."*
 
-| Trend in annual rainfall, 1981-2025 | Longest dry spell in the main rainy season, 2011-2025 |
-|---|---|
-| ![Map of Africa: trend in annual rainfall per decade, 1981-2025](docs/images/annual-rainfall-trend_1981-2025.webp) | ![Map of Africa: longest dry spell in the main rainy season, mean 2011-2025](docs/images/longest-dry-spell-rainy-season_2011-2025.webp) |
+**Start here:** [Install](#install) · [First questions](#first-questions) · [Example report (PDF)](docs/examples/2026-12-30_Rainfall-and-drought-in-Kenya_interpreted.pdf) · [User guide](USER_GUIDE.md) · [Indicators](docs/indicators.md)
 
-*Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
+## Gallery
+
+Every map was made by the program itself, from the full record.
+
+| Rainfall trend, 1981-2025 | Mean temperature trend, 1981-2025 |
+|---|---|
+| ![Map of Africa: trend in annual rainfall per decade](docs/images/annual-rainfall-trend_1981-2025.webp) | ![Map of Africa: trend in mean temperature per decade](docs/images/mean-temperature-trend_1981-2025.webp) |
+| **Change in drought months, 2011-2025** | **Longest dry spell in the rainy season, 2011-2025** |
+| ![Map of Africa: change in the share of months with SPEI-12 of -1 or lower](docs/images/change-in-drought-months_2011-2025.webp) | ![Map of Africa: longest dry spell in the main rainy season](docs/images/longest-dry-spell-rainy-season_2011-2025.webp) |
+| **Usual start of the rainy season** | **How well gauges support the rainfall data** |
+| ![Map of Africa: month in which the main rainy season usually starts](docs/images/usual-start-of-the-rainy-season_1981-2010.webp) | ![Map of Africa: support of annual rainfall by rain gauges and a second data set](docs/images/support-of-the-rainfall-data_1981-2025.webp) |
+
+*Read the maps of rainfall and drought together with the last one: where the support is weak, as in the Congo Basin, the size of a change is not established (see [Limits](#limits)).*
 
 **Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The thirty-five tools](#the-thirty-five-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
@@ -135,6 +155,7 @@ On Linux or macOS use `python3.13 -m venv .venv`, `.venv/bin/python` and `requir
     .venv\Scripts\python -m climate.download chirps 1981 2025         # rainfall, 1.7 GB, no account; took about 6 hours here
     .venv\Scripts\python -m climate.download agera5 1981 2025         # maximum and minimum temperature, 4.8 GB
     .venv\Scripts\python -m climate.download era5_monthly 1981 2025   # mean temperature, one small request
+    .venv\Scripts\python -m climate.gpcc                              # rain gauges for comparison, 180 MB, no account
 
 Rainfall is enough for rainfall trends, SPI, dry spells, heavy rain and reports. Temperature needs a free account of the [Copernicus Climate Data Store](https://cds.climate.copernicus.eu): accept the licence of each dataset there and put your own key in `.cdsapirc` in your home folder. Never put a key in this folder. PDF reports need Edge or Chrome.
 
@@ -264,13 +285,14 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 - **Start and end of the rainy season** follow one rain-based rule for all of Africa, not the rule of a crop or a national service.
 - **The reasoning in an AI-assisted section is not verified by the program.** Its numbers and wording are checked, its conclusions are not. Read [how it works](docs/interpretation.md) before you use one.
 - **A hazard is not a risk.** The program calculates climate hazards only. Exposure and vulnerability must come from you, with their sources, and a relative ranking is neither a probability nor a loss.
-- **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
+- **Its tools describe the past.** They make no forecasts and do not explain causes. Projections of single CMIP6 models can be calculated from the command line; one model is not a range of futures.
 
 ## Data and terms
 
 | Data | Source | Terms |
 |---|---|---|
 | Rainfall | [CHIRPS v3](https://chc.ucsb.edu/data/chirps), Climate Hazards Center, UC Santa Barbara | See the CHIRPS page; name the source |
+| Rain gauges, for comparison | [GPCC monthly analysis 2025](https://opendata.dwd.de/climate_environment/GPCC/html/), Deutscher Wetterdienst | See the GPCC page; name the source |
 | Temperature | AgERA5 and ERA5, Copernicus Climate Change Service | Accept the licence in the Climate Data Store; name the source |
 | Boundaries | UN Geodata simplified, UN Geospatial | No commercial use, not to be passed on; name the source and keep the disclaimer on every map |
 | Lakes | Natural Earth | Public domain |
@@ -285,6 +307,9 @@ The boundaries and names shown and the designations used on the maps do not impl
 - [The AI-assisted section](docs/interpretation.md): how it works, its rules, and what the checks can not find, with an [example](docs/examples/2026-12-30_Rainfall-and-drought-in-Kenya_interpreted.pdf)
 - [Methods](docs/methods.md): definitions, choices and their reasons
 - [Checks against other data](docs/validation.md)
+- [Architecture](docs/architecture.md): the seven modules, and what is missing in each
+- [Changes](CHANGELOG.md), [roadmap](ROADMAP.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
+- [How to cite](CITATION.cff): also cite the data you used
 - [Report a problem](https://github.com/YonSci/climate-analysis-mcp/issues): say what you asked, what happened, and what `python -m climate.doctor` shows
 
 **Licence:** the program is under the [MIT licence](LICENSE). The data, boundaries and font keep their own terms.

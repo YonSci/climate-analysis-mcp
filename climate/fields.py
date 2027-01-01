@@ -17,7 +17,6 @@ from .config import ARID_MM, BASE, BASE_TAG, BASELINE, DATA, MONTHLY, MONTH_NAME
 BASIC, r = compare.BASIC, analysis.r
 SUBJECTS = ("year_anomaly", "free_trend", "dataset_difference", "compound")        # map styles in maps.extra
 NORMAL, LEAST_TREND, SHORT_TREND = 30, 10, 30                                      # years
-GPCC = "raw/compare/gpcc_africa.nc"                                                # made by tests/compare_gpcc.py
 AGREE = {"rainfall": ("CHIRPS v3.0", "GPCC v2025"), "tmean": ("ERA5", "AgERA5 (mean of Tmax and Tmin)")}
 
 
@@ -283,6 +282,7 @@ def extract_timeseries(region_list, indicators=None, frequency="monthly", start_
     """Daily or monthly means of regions or places as one CSV file."""
     ask = plan_series(region_list, indicators, frequency, start_year, end_year)
     places, ind, (a, b) = ask["places"], ask["indicators"], ask["years"]
+    analysis.checked([DAILY[k] if frequency == "daily" else BASIC[k][0] for k in ind], a, b)
     cols, notes, step, total = {}, {}, 0, len(ind) * (b - a + 1)
     near = lambda x: compare._cut(x, *(p[3] for p in places))
     for k in ind:
@@ -328,7 +328,7 @@ def extract_timeseries(region_list, indicators=None, frequency="monthly", start_
 # ------------------------------------------------------------------ two data sets
 
 def gpcc_file():
-    return DATA / GPCC
+    return DATA / "raw" / "compare" / "gpcc_africa.nc"                              # made by gpcc.download
 
 
 def pair(k, season, iso=None) -> dict:
@@ -345,12 +345,12 @@ def pair(k, season, iso=None) -> dict:
         raise ValueError(f"There are two data sets for rainfall and tmean only, not for {k}.")
     f = gpcc_file()
     if not f.exists():
-        raise ValueError(f"The gauge data are not on this computer. Download GPCC Analysis Monthly v2025 (1 degree) from Deutscher Wetterdienst and run tests/compare_gpcc.py, which makes {f}.")
+        raise ValueError(f"The gauge data are not on this computer. Run download_data with dataset='gpcc' (about 180 MB, some minutes).")
     with open_data(f) as g:
         g = g.load()
     t = pd.date_range("1981-01-01", periods=g.sizes["time"], freq="MS")
     g = g.rename(lat="latitude", lon="longitude").assign_coords(time=t) if "lat" in g.dims else g
-    end = min(int(t[-1].year), analysis.last_year(["pr"]))
+    end = min(int(t[-1].year) - (t[-1].month < 12), analysis.last_year(["pr"]))             # whole years only
     one = analysis.yearly("pr", season, 1981, end)
     if one.sizes["latitude"] % 4 or one.sizes["longitude"] % 4:
         raise ValueError("The comparison with GPCC needs the full Africa grid.")
@@ -505,6 +505,7 @@ def analyze_compound_events(region="Africa", event="hot_dry", scale=3, end_year=
     """Months that are hot and dry (or hot and wet) at the same place: how often, how that changed, and what each part contributes."""
     ask = plan_compound(region, event, scale, end_year)
     place, end = ask["place"], ask["end_year"]
+    analysis.checked(["pr", "tasmax"], 1981, end)
     _, rid, label, iso = place
     stack = lambda v: xr.concat([(lambda m: m.rename(month="time").assign_coords(time=pd.to_datetime([f"{y}-{n:02d}-01" for n in m.month.values])))(compare._cut(analysis._monthly(v, y), iso)) for y in range(1981, end + 1)], "time").astype("float32")
     rain, heat = stack("pr"), stack("tasmax")

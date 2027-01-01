@@ -65,6 +65,11 @@ def part_years(name: str) -> dict[int, str]:
     return out
 
 
+def latest_year() -> int | None:
+    """Last complete year of any variable on disk."""
+    return max((max(y) for names in DATASETS.values() for n in names if (y := years_on_disk(n))), default=None)
+
+
 def last_year(names) -> int:
     """Last year on disk for all these variables: the end year when none is given."""
     have = {n: years_on_disk(n) for n in names}
@@ -247,17 +252,19 @@ def boundaries_sha256() -> str:
     return _boundaries_sha(tuple(quality.stamp(BOUNDARIES / "countries.geojson")))
 
 
-def provenance(names, start, end, sig=None, **settings) -> dict:
-    """Where a result came from, written into every result file."""
+def provenance(names, start, end, sig=None, also=(), **settings) -> dict:
+    """Where a result came from, written into every result file. also: further input files, such as the finished months of the present year."""
     from importlib.metadata import version
     day = lambda s: datetime.fromtimestamp(s, timezone.utc).strftime("%Y-%m-%d")
     names = sorted(names)
-    made = [year_file(n, y).stat().st_mtime for n in names for y in range(start, end + 1)]
+    made = [f.stat().st_mtime for f in (*(year_file(n, y) for n in names for y in range(start, end + 1)), *also)]
+    if also:
+        settings["further_files"] = {f.name: quality.file_sha256(f) for f in also}
     return {"source": "; ".join(dict.fromkeys(SOURCES[n] for n in names)), "input_variables": ", ".join(names), "input_years": f"{start}-{end}",
             "input_files_written": f"{day(min(made))} to {day(max(made))}", "settings": json.dumps({"baseline": "-".join(b[:4] for b in BASELINE), **settings}),
             "signature": sig or signature(names, start, end, **settings), "tool": f"Africa climate tools {__version__}",
             "libraries": ", ".join(f"{p} {version(p)}" for p in ("xclim", "xarray", "numpy", "scipy", "pymannkendall", "pandas", "netCDF4", "geopandas", "shapely")),
-            "input_sha256": hashlib.sha256("\n".join(f"{k} {v}" for k, v in sorted(quality.checksums(names, range(start, end + 1)).items())).encode()).hexdigest(),
+            "input_sha256": hashlib.sha256("\n".join(f"{k} {v}" for k, v in sorted((quality.checksums(names, range(start, end + 1)) | settings.get("further_files", {})).items())).encode()).hexdigest(),
             "boundaries_sha256": boundaries_sha256(), "quality_checks": json.dumps({n: quality.VERSION[n] for n in names}), **code_version(),
             "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
@@ -269,10 +276,13 @@ def _origin(path) -> dict:
     return out | {"file_sha256": quality.file_sha256(path)}
 
 
+REQUIRED = ("code_sha256", "input_sha256", "quality_checks")          # a result without these comes from version 1.10 or older, whose trend test was corrected later
+
+
 def _is_current(path, sig) -> bool:
     try:
         with open_data(path) as f:
-            return f.attrs.get("signature") == sig and f.attrs.get("boundaries_sha256", boundaries_sha256()) == boundaries_sha256()
+            return f.attrs.get("signature") == sig and f.attrs.get("boundaries_sha256") == boundaries_sha256() and all(k in f.attrs for k in REQUIRED)
     except Exception:
         return False
 
@@ -328,7 +338,7 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
         total, done, out, covered = int(m.sum()), 0, {}, {}
         for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ.setdefault(v, "1")
-        ex = ProcessPoolExecutor(workers) if workers > 1 and total > 400 else None
+        ex = ProcessPoolExecutor(workers, mp_context=indices.SPAWN) if workers > 1 and total > 400 else None
         try:
             for a, b in blocks:
                 part = _load(names, start_year, end_year, slice(sy.start + a.start, sy.start + a.stop),
@@ -398,8 +408,22 @@ def compute_index(which, region="Africa", start_year=1981, end_year=None, rainfa
 
 # ------------------------------------------------------------------ variability
 
+def checked(names, start: int, end: int):
+    """The one gate to the data: the years are on disk and passed the checks of quality.py. Results of the checks are stored, so a file is read once until it changes."""
+    need(names, start, end)
+    quality.require(names, start, end)
+
+
+@lru_cache(4096)
+def _passed(names, year, stamps) -> bool:
+    quality.require(names, year, year)
+    return True
+
+
 def _monthly(name: str, year: int) -> xr.DataArray:
-    """Monthly rainfall and evapotranspiration totals, or monthly means x days, for one year (cached; small)."""
+    """Monthly rainfall and evapotranspiration totals, or monthly means x days, for one year (cached; small). Refuses a year that did not pass the checks."""
+    used = tuple(inputs(name))
+    _passed(used, year, (str(DATA), *(tuple(quality.stamp(year_file(n, year))) for n in used)))
     stamp = tuple(q for n in inputs(name) for q in quality.stamp(year_file(n, year)))
     return _monthly_file(name, year, DATA / "africa" / "monthly_sum" / f"{name}_{year}.nc", stamp).copy()
 
@@ -447,7 +471,7 @@ def _monthly_file(name, year, f, stamp) -> xr.DataArray:
 
 def yearly(name, season, start, end, season_start=1, cut=lambda x: x) -> xr.DataArray:
     """Same definitions as variability.period_values, from cached monthly sums of the yearly files. cut: takes the needed part of the grid."""
-    need(inputs(name), start, end)
+    checked(inputs(name), start, end)
     x = xr.concat([cut(_monthly(name, y)).assign_coords(year=y) for y in range(start, end + 1)], "year")
     if season == "annual":
         months = [(season_start + i - 1) % 12 + 1 for i in range(12)]
@@ -870,7 +894,10 @@ def analyze_month(month=None, region="Africa", progress=None) -> dict:
         else:
             tnote = f"ERA5 temperature ends in {last}."
     ds = with_reasons(ds, inside, DRY_SEASON=dry & inside)
-    whole = provenance(names, base[0], y - 1, analysis="one month", month=month, region=rid)
+    from .config import current_file
+    target = {n: year_file(n, y) if y in years_on_disk(n) else current_file(n, y) for n in names}            # the month itself belongs to the inputs
+    whole = provenance(names, base[0], y - 1, also=list(target.values()), analysis="one month", month=month, region=rid)
+    whole["target_month_files"] = json.dumps({n: {"file": f.name, "sha256": quality.file_sha256(f), "year": "complete" if y in years_on_disk(n) else f"months to {last_month(n)}"} for n, f in target.items()})
     whole["input_years"] = f"{base[0]}-{y}"
     if y not in years_on_disk("pr"):
         whole["preliminary"] = "The year is not complete."
@@ -1040,7 +1067,7 @@ def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None
         g = np.full((len(years), ok.size), np.nan, "float32")
         g[:, at] = v
         grid_[k] = (("year", *dims), g.reshape(len(years), *shape))
-    yearly_path = save(xr.Dataset(grid_, coords={"year": years, **{k: clim[k] for k in dims}}).assign_attrs(region=label, season=season, days="onset and cessation are days after 1 January of the year of the last fixed month", **info), folder / f"onset_{season}_{start_year}_{end_year}_yearly.nc")
+    yearly_path = save(xr.Dataset(grid_, coords={"year": years, **{k: clim[k] for k in dims}}).assign_attrs(region=label, season=season, days="onset and cessation are days after 1 January of the year of the last fixed month", **info), folder / f"onset_{season}_{start_year}_{end_year}{BASE_TAG}_yearly.nc")
     w, rows = regions.region_weights(iso, clim).reshape(shape), {}
     for i, zone_ in enumerate(rainy_season.ZONES):
         q = ok & (zone == i)

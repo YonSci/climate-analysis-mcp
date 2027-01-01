@@ -1,6 +1,6 @@
 """The seven modules of the project, from modules.yaml: which tools and files belong to each, and what is built.
 
-    python -m climate.modules        writes docs/architecture.md
+    python -m climate.modules        writes docs/architecture.md and docs/indicators.md
 """
 from __future__ import annotations
 
@@ -35,7 +35,24 @@ def page() -> str:
     return "\n".join(out + ["Used by all modules: " + ", ".join(f"`climate/{f}.py`" for f in d["shared"]) + " and `server.py`, which only passes requests on.", ""])
 
 
+def indicators() -> str:
+    """The catalogue of indicators, from indicators.yaml."""
+    from .registry import all_indicators
+    known, cell = all_indicators(), lambda t: str(t).replace("|", "\\|").replace("\n", " ").strip()
+    known = list(known.values()) if isinstance(known, dict) else list(known)
+    out = ["# Indicators", "", f"The {len(known)} entries of the registry, with their unit, the data they need and the source of the definition. The tool `get_indicator_definition` gives the formula and the limits of each.", "",
+           "*This page is written by `python -m climate.modules` from `climate/indicators.yaml`.*", ""]
+    for c in dict.fromkeys(i.category for i in known):
+        out += [f"## {c.replace('_', ' ').capitalize()}", "", "| Id | Name | Unit | Data | Reference |", "|---|---|---|---|---|",
+                *(f"| `{i.id}` | {cell(i.name)} | {cell(i.units)} | {', '.join(i.required_variables)} | {cell(i.reference)} |" for i in known if i.category == c), ""]
+    return "\n".join(out + ["Data: `pr` rainfall, `tasmax` and `tasmin` daily maximum and minimum temperature, `tas` mean temperature, `tdew` dew point, `vp` vapour pressure, `swvl` soil moisture.", ""])
+
+
+PAGES = {"architecture.md": page, "indicators.md": indicators}
+
+
 if __name__ == "__main__":
-    f = ROOT.parent / "docs" / "architecture.md"
-    f.write_text(page(), encoding="utf-8", newline="\n")
-    print(f)
+    for name, text in PAGES.items():
+        f = ROOT.parent / "docs" / name
+        f.write_text(text(), encoding="utf-8", newline="\n")
+        print(f)
