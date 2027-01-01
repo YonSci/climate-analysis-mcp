@@ -189,10 +189,14 @@ def world(model, scenario, name, year, md5: str, stop: threading.Event) -> Path:
                             out.write(block)
                             if stop.is_set():
                                 raise RuntimeError("stopped")
+                    size = int(r.headers.get("Content-Length", 0)) + (have if r.status_code == 206 else 0)
+                    if tmp.stat().st_size < size:                       # the library does not report a connection that ends early
+                        raise requests.exceptions.ConnectionError("the connection ended early")
             with open(tmp, "rb") as q:
-                if hashlib.file_digest(q, "md5").hexdigest() != md5:
-                    _drop(tmp)
-                    raise Incomplete("the checksum differs from the published one")
+                right = hashlib.file_digest(q, "md5").hexdigest() == md5
+            if not right:                                               # only now: Windows does not delete an open file
+                _drop(tmp)
+                raise Incomplete("the checksum differs from the published one")
             replace(tmp, f)
             return f
         except Exception as e:
@@ -323,10 +327,15 @@ def download(model: str, progress=None, route: str = "service") -> dict:
         raise RuntimeError(f"The archive has no checksum for {len(lost)} files, for example {archive_key(model, *lost[0])}.")
     with ThreadPoolExecutor(2 if route == "archive" else AT_ONCE) as pool:
         sent = {}
-        if route == "archive":
-            send = lambda u: sent.setdefault(u, {"world": pool.submit(world, model, *u, sums[archive_key(model, *u)], stop)})
-        else:
-            send = lambda u: sent.setdefault(u, {q: pool.submit(piece, model, *u, *q, stop) for q in pieces})
+
+        def send(u):
+            if u in sent:                                               # two threads must never write the same file
+                return
+            if route == "archive":
+                sent[u] = {"world": pool.submit(world, model, *u, sums[archive_key(model, *u)], stop)}
+            else:
+                sent[u] = {q: pool.submit(piece, model, *u, *q, stop) for q in pieces}
+
         try:
             for i, u in enumerate(todo):
                 check_disk()

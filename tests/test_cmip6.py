@@ -95,6 +95,12 @@ def test_old_pieces_are_tidied_and_needed_ones_kept(service):
     cmip6._tidy("MRI-ESM2-0"); assert not old.exists() and not half.exists() and needed.exists()
 
 
+def test_every_piece_is_ordered_once(service, monkeypatch):
+    """The next year is ordered early. It was once ordered a second time when its turn came, and two threads wrote one file."""
+    real, asked = cmip6.piece, []
+    monkeypatch.setattr(cmip6, "piece", lambda *a: asked.append(a[:-1]) or real(*a)); cmip6.download("MRI-ESM2-0"); assert len(asked) == len(set(asked)) == 2 * 24
+
+
 def test_the_archive_gives_the_same_year_as_the_service(service, monkeypatch, tmp_path):
     """A made-up archive of the whole world: a broken download goes on, a wrong checksum is refused, and the result equals the one of the service."""
     import hashlib
@@ -109,14 +115,15 @@ def test_the_archive_gives_the_same_year_as_the_service(service, monkeypatch, tm
     def get(url, headers=None, **k):
         r = requests.Response(); start = int((headers or {}).get("Range", "bytes=0-")[6:-1]); asked.append(start); r.status_code = 206 if start else 200; r._content_consumed = True
         if url.endswith("md5.txt"): r._content = f"{md5[0]}  {key}\n".encode(); return r
-        assert url.endswith(key); r._content = data[start:]
+        assert url.endswith(key); r._content = data[start:]; r.headers["Content-Length"] = str(len(data) - start)
+        if len(asked) == 3: r._content = data[start:5000]                                             # ends early without an error
         if len(asked) == 2:
             def broken(size): yield data[:1000]; raise requests.exceptions.ChunkedEncodingError("Connection broken")
             r.iter_content = broken
         return r
-    monkeypatch.setattr(cmip6.requests, "get", get); f.unlink(); cmip6.download("CMCC-ESM2", route="archive"); assert asked == [0, 0, 1000]
+    monkeypatch.setattr(cmip6.requests, "get", get); f.unlink(); cmip6.download("CMCC-ESM2", route="archive"); assert asked == [0, 0, 1000, 5000]
     with xr.open_dataarray(f) as d: np.testing.assert_allclose(d.values, first.values, atol=2e-3); assert d.attrs == first.attrs
     assert not list((cmip6.folder("CMCC-ESM2") / "pieces").iterdir()) and cmip6.same("CMCC-ESM2", "ssp585", "pr", 2041, g)["equal"]
     f.unlink(); md5[0] = "0" * 32
     with pytest.raises(RuntimeError, match="checksum"): cmip6.download("CMCC-ESM2", route="archive")
-    assert not f.exists()
+    assert not f.exists() and asked[-3:] == [0, 0, 0] and not list((cmip6.folder("CMCC-ESM2") / "pieces").iterdir())        # a wrong file is deleted and fetched whole again
