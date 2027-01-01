@@ -77,7 +77,8 @@ Say **what**, **where**, **which season** and **which years**. Starting with "Us
 | `HWN`, `HWF`, `HWD`, `HWI` | Heatwaves (3 hot days or more): number, days, longest, intensity |
 | `TR20`, `SU25`, `DTR` | Nights above 20 °C, days above 25 °C, difference between day and night |
 | `PET`, `WB`, `AI`, `GDD`, `HDM` | Potential evapotranspiration, rainfall minus it, their ratio, growing degree days, hot and dry months |
-| `HIx`, `HIge41`, `WBx`, `HHD` | Humid heat. These need the extra download `agera5_humidity` |
+| `HIx`, `HIge41`, `WBx`, `HHD` | Humid heat for people. These need the extra download `agera5_humidity` |
+| `THI72`, `THI78`, `THI79`, `THI81`, `THI82`, `THI84`, `THI85`, `THI89`, `THIx`, `THI79L`, `THI79I` | Heat stress of farm animals by species. Same extra download |
 
 Ask "list the indicators" for all of them, with definitions.
 
@@ -229,7 +230,7 @@ The program records these names but can not check who typed them.
 
 **An interpretation written by Claude.** The text of a report is written by fixed rules. If you want a section that connects the results, ask for it: "Add an interpretation to report 2026-12-29_Kenya-drought-briefing." You get a new report with the section "Synthesis (AI-assisted)"; the first one stays as it is. The program inserts and checks the numbers in this section. It does not check the reasoning, so have an expert read it. To approve such a report, that person adds `--ai-section-read` to the review command above. More in [docs/interpretation.md](docs/interpretation.md).
 
-There are eleven kinds of report: climatology, trend, rainfall variability, temperature, drought, agricultural, hydroclimate, extremes, country profile, risk evidence and monthly bulletin. For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
+There are seventeen kinds of report: climatology, trend, climate change assessment, rainfall variability, temperature, drought (with several timescales), agricultural, livestock, hydroclimate, extremes, country profile, risk evidence, monthly bulletin, climate normals, recent conditions, comparison of two periods, and one event. The last four only describe; they test no trend, and say so. Examples: "Report the recent conditions of Kenya, 2021-2025 against 1991-2020." "Compare 2016-2025 with 1991-2010 for Ethiopia." "Make an event report for Kenya, 20 April to 10 May 2024." For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
 ## 10. The thirty-five tools
 

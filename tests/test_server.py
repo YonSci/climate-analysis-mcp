@@ -57,7 +57,8 @@ def test_server(env):
                                                                  "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation", "add_area", "compare_regions", "compare_periods", "list_risk_domains", "assess_risk",
                                                                  "get_indicator_definition", "get_dataset_metadata", "assess_data_confidence", "query_results", "compute_climatology", "compute_anomaly", "compute_trend",
                                                                  "extract_timeseries", "compare_datasets", "analyze_compound_events"}
-        a = await call("list_available"); assert {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
+        k = await call("list_indicators"); assert k["categories"]["livestock_heat"]["THI79"] and not any("CDD" in q for q in k["not_ready"].values())
+        a = await call("list_available"); assert "CDD" in a["indices"]["persistence"] and {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
         assert a["datasets"]["chirps"]["pr"] == ["1981-2015"]
         assert (await call("check_data", dataset="chirps", start_year=1981, end_year=2015))["passed"]
         c = await call("check_data", dataset="agera5", start_year=2014, end_year=2016)

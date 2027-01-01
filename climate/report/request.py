@@ -15,9 +15,11 @@ from ..config import BASE, DATA, OUTPUTS, SEASONS
 
 INDEX_KEYS = tuple(k for k in indices.INDICES if k != "CDDcal" and not registry.get(k).gaps)       # an index with empty years gives no area mean
 VARIABILITY = ("rainfall", "tmax", "tmin", "tmean")
-INDICATORS = ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean", "dry_spells", "onset", "return_levels", *INDEX_KEYS)
+INDICATORS = ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean", "dry_spells", "onset", "return_levels", "drought_scales", *INDEX_KEYS)
 LEVELS_OF = ("Rx1day", "TXx")                       # the indices behind "return_levels"
 TEMPLATES = yaml.safe_load(Path(__file__).with_name("templates.yaml").read_text(encoding="utf-8"))
+FORMS = {k: t["form"] for k, t in TEMPLATES.items() if "form" in t}          # templates that describe a period and test nothing (descriptive.py)
+SCALES = (("SPI", 1), ("SPI", 3), ("SPI", 6), ("SPI", 12), ("SPI", 24), ("SPEI", 3), ("SPEI", 12))          # of "drought_scales"
 ALIASES = {"totalrainfall": "rainfall", "rain": "rainfall", "precipitation": "rainfall", "cv": "rainfall_cv", "rainfallvariability": "rainfall_cv",
            "wetdayrainfall": "PRCPTOT", "longestdryspell": "CDD", "maximumfivedayrainfall": "Rx5day", "drought": "SPI12", "spi": "SPI12", "verywetdays": "R95p",
            "rainyseasondryspells": "dry_spells"}
@@ -36,7 +38,7 @@ TEXT = {        # subject: default title and question
 def subject_of(ind) -> str:
     """What the indicators are about, by the data they need."""
     wet = [k for k in ind if "pr" in variables(k)]
-    dry = [k for k in ind if set(variables(k)) - {"pr"} and k not in ("SPEI12", "WB", "AI", "PET", "PETpm", "WBpm", "AIpm", "return_levels", "HDM")]
+    dry = [k for k in ind if set(variables(k)) - {"pr"} and k not in ("SPEI12", "WB", "AI", "PET", "PETpm", "WBpm", "AIpm", "return_levels", "HDM", "drought_scales")]
     return "both" if wet and dry else "temperature" if dry else "rainfall"
 
 
@@ -61,6 +63,9 @@ class ReportRequest(BaseModel):
     subject: Literal["rainfall", "temperature", "both"] | None = None        # which standard indicators, when none are named
     template: Literal[tuple(TEMPLATES)] | None = None                       # a domain template: indicators, seasons, title and question
     month: str | None = Field(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")      # bulletin only: the month, default the last on disk
+    period: tuple[int, int] | None = None               # recent_conditions and period_comparison: first and last year of the period described
+    reference: tuple[int, int] | None = None            # period_comparison only: first and last year of the period it is compared with
+    dates: tuple[str, str] | None = None                # event only: first and last day, YYYY-MM-DD
     exposure: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]+$")         # risk_evidence only: name of a file data/exposure/NAME.csv
     audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy"
     profile: Literal["brief", "assessment", "technical"] = "assessment"
@@ -104,6 +109,8 @@ def variables(ind: str) -> list[str]:
         return [analysis.VARIABLES[ind]]
     if ind == "return_levels":
         return sorted(indices.required_variables(LEVELS_OF))
+    if ind == "drought_scales":
+        return ["pr", "tasmax", "tasmin"]
     return ["pr"] if ind in ("rainfall_cv", "dry_spells", "onset", "month") else sorted(indices.required_variables([ind]))
 
 
@@ -174,8 +181,82 @@ def _scope(files) -> dict:
     return {"region": place, "start": start, "end": end, "indicators": list(dict.fromkeys(ind)), "seasons": sorted(set(sea), key=["annual", *SEASONS].index)}
 
 
+def _years(q, what, first, last, least=1) -> list[int]:
+    a, b = q
+    if not first <= a <= b <= last:
+        raise ValueError(f"{what} {a}-{b} is not inside the complete years on disk, {first}-{last}.")
+    if b - a + 1 < least:
+        raise ValueError(f"{what} {a}-{b} is too short; it needs at least {least} years.")
+    return [a, b]
+
+
+def _described(req: ReportRequest) -> dict:
+    """Reports that describe a period: normals, recent conditions, two free periods, one event. No trend is tested, so the limits for trends do not apply."""
+    from .. import event
+    t, form = TEMPLATES[req.template], FORMS[req.template]
+    if req.mode != "analyze" or req.results:
+        raise ValueError(f"The template {req.template} calculates its own results; leave out mode and results.")
+    if not req.region:
+        raise ValueError("Give a region: 'Africa', a country, a country group or 'bbox:south,west,north,east'.")
+    if req.subject:
+        raise ValueError("Give a template or a subject, not both.")
+    use = {"normals": "baseline", "recent": "period and baseline", "periods": "period and reference", "event": "dates"}[form]
+    for name, forms in (("comparison", ()), ("trend_period", ()), ("month", ()), ("exposure", ()), ("period", ("recent", "periods")), ("reference", ("periods",)), ("dates", ("event",))):
+        if getattr(req, name) is not None and form not in forms:
+            raise ValueError(f"{name} does not belong to the template {req.template}, which uses {use}.")
+    if form == "event" and (req.indicators or req.seasons):
+        raise ValueError("The event report has fixed content; leave out indicators and seasons.")
+    if not req.formats:
+        raise ValueError("Give at least one format: pdf, html or docx.")
+    allowed = ("rainfall", "tmean", "tmax", "tmin") if form == "normals" else tuple(k for k in INDICATORS if k not in ("rainfall_cv", "dry_spells", "onset", "return_levels", "drought_scales"))
+    ind = list(dict.fromkeys(indicator(k) for k in (req.indicators or (t.get("brief") if req.profile == "brief" else None) or t["indicators"])))
+    if wrong := [k for k in ind if k not in allowed]:
+        raise ValueError(f"{', '.join(wrong)}: not possible in the template {req.template}. Use some of: {', '.join(allowed)}.")
+    sea = sorted({"annual", *(season(q) for q in (req.seasons or t.get("seasons") or ["annual"]))}, key=["annual", *SEASONS].index)
+    if req.baseline and tuple(req.baseline) != BASE:
+        raise ValueError(f"baseline {req.baseline[0]}-{req.baseline[1]} is not supported here; the results use {BASE[0]}-{BASE[1]}. The baseline is set when the process starts: use the option baseline of generate_report or of the command line.")
+    rid, label, iso = regions.resolve(req.region)
+    if regions.is_point(rid):
+        raise ValueError("A report needs an area, not a single place. compare_regions makes the profile of a place.")
+    days, first, ref = None, min(1981, BASE[0]), list(BASE)
+    if form == "normals":
+        now, end, title = list(BASE), BASE[1], f"{t['title']} {BASE[0]}–{BASE[1]}"
+    elif form == "event":
+        if not req.dates:
+            raise ValueError("The event report needs dates: the first and the last day, for example ['2024-04-20', '2024-05-10'].")
+        a, b = event.dates(req.dates)
+        if a.year < BASE[0]:
+            raise ValueError(f"The event must begin in {BASE[0]} or later, the first year of the baseline.")
+        days, now, end, title = [str(a), str(b)], [a.year, b.year], max(b.year, BASE[1]), f"{t['title']} {event.label(a, b)}"
+    else:
+        end = last_year(sorted({v for k in ind for v in variables(k)}), req.allow_partial)
+        if form == "recent":
+            now = _years(req.period or (max(end - 4, BASE[1] + 1), end), "The period", first, end)
+            if now[0] <= BASE[1]:
+                raise ValueError(f"Recent conditions are years after the baseline {BASE[0]}-{BASE[1]}. For other periods use the template period_comparison.")
+            if now[1] - now[0] + 1 > 9:
+                raise ValueError("Recent conditions are 1 to 9 years. For longer periods use the template climate_change or period_comparison.")
+        else:
+            if not (req.period and req.reference):
+                raise ValueError("The period comparison needs period and reference, two years each, for example period [2016, 2025] and reference [1991, 2010].")
+            now, ref = _years(req.period, "The period", first, end), _years(req.reference, "The reference", first, end, 5)
+            if now == ref:
+                raise ValueError("period and reference are the same years.")
+        years = lambda q: f"{q[0]}–{q[1]}" if q[0] != q[1] else str(q[0])
+        title = f"{t['title']} {years(now)}" + (f" and {years(ref)}" if form == "periods" else "")
+    return {"region": req.region, "region_id": rid, "subject": subject_of(ind), "region_name": label, "iso3": iso, "mode": "analyze", "files": [], "baseline": ref, "comparison": now, "trend_period": [first if form != "normals" else BASE[0], end],
+            "check_trend_start": req.check_trend_start, "seasons": sea, "indicators": ind, "audience": req.audience, "profile": req.profile, "formats": list(dict.fromkeys(req.formats)), "language": req.language, "allow_partial": req.allow_partial,
+            "map_style": req.map_style, "include_annex": req.include_annex and req.profile != "brief", "min_coverage_pct": req.min_coverage_pct, "template": req.template, "form": form, "dates": days, "kicker": t["kicker"], "month": None, "exposure": None,
+            "title": (req.title or "").strip() or f"{title}: {'Africa' if rid == 'africa' else label}", "question": (req.question or "").strip() or t["question"]}
+
+
 def resolve(req: ReportRequest) -> dict:
     """The request with every default filled in. Conflicting or impossible options are refused with the reason."""
+    if req.template in FORMS:
+        return _described(req)
+    for name, kind in (("period", "recent_conditions and period_comparison"), ("reference", "period_comparison"), ("dates", "event")):
+        if getattr(req, name) is not None:
+            raise ValueError(f"{name} belongs to the template {kind}.")
     if req.mode == "existing":
         if not req.results:
             raise ValueError("mode 'existing' needs results: result files or job ids. Use mode 'analyze' to calculate them.")
@@ -215,7 +296,7 @@ def resolve(req: ReportRequest) -> dict:
             raise ValueError(f"{name} {given[0]}-{given[1]} is not supported here; the results use {want[0]}-{want[1]}. "
                              + ("The baseline is set when the process starts: use the option baseline of generate_report or of the command line." if name == "baseline" else "Comparison and trend must end in the same year and follow the baseline."))
     if end - BASE[1] < 10:
-        raise ValueError(f"The comparison period after the baseline needs at least 10 years; after {BASE[1]} there are {max(end - BASE[1], 0)}. A report can use a baseline that ends in {end - 10} or earlier. For other periods use compare_periods.")
+        raise ValueError(f"The comparison period after the baseline needs at least 10 years; after {BASE[1]} there are {max(end - BASE[1], 0)}. A report can use a baseline that ends in {end - 10} or earlier. For shorter or other periods use the template recent_conditions or period_comparison, which describe and do not test.")
     if BASE[0] >= req.check_trend_start:
         raise ValueError(f"A report needs a baseline that begins before {req.check_trend_start}, because it repeats the trends from that year.")
     if not start < req.check_trend_start <= end - 15:

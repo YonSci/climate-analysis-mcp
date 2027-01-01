@@ -10,7 +10,7 @@
 
 An open-source server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It connects an assistant such as Claude to climate data, tested methods, maps and reports for all of Africa. You ask in plain language; the program calculates on your own computer and returns numbers, maps and documents with their sources.
 
-| 35 | 58 | 11 | 55 | 0.25° | 1981 to now |
+| 35 | 69 | 17 | 55 | 0.25° | 1981 to now |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 | tools | indicators in the registry | report templates | countries and territories | grid, about 28 km | climate record |
 
@@ -47,12 +47,13 @@ Every map was made by the program itself, from the full record.
 | **Rainy season** | Start, end and length in every place, false starts, seasons without a start, and their trends |
 | **Dry spells** | Longest dry spell of the year (CDD), and dry spells of 7, 10 and 15 days inside the main and second rainy season of each region |
 | **Heat and cold** | Hottest and coldest days and nights, warm and cold days and nights by percentile, heatwaves (number, days, length, intensity), tropical nights; heat index and wet-bulb temperature with an extra download |
+| **Livestock** | Days of moderate, high and extreme heat stress for cattle, goats, sheep, pigs and poultry, each with its own limit of the temperature-humidity index; longest run and intensity |
 | **Farming and water** | Potential evapotranspiration, water balance, aridity, growing degree days, hot and dry months; soil moisture and humidity with an extra download |
 | **One month** | Rainfall and temperature of the latest or any month compared with normal |
 | **Maps** | PNG and PDF maps, and a print style with caption and alt text, for Africa, a country, a group, a box or your own area; up to six maps on one sheet with one colour key |
 | **Comparison** | Up to 20 countries, areas or places in one request: tables, yearly values and a chart of the year by month for each |
 | **GIS files** | GeoTIFF (cloud optimized), web map tiles and STAC metadata |
-| **Reports** | Eleven kinds, such as climatology, drought, farming, extremes, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
+| **Reports** | Seventeen kinds, such as climate change assessment, normals, recent conditions, one event, drought over several timescales, farming, livestock, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
 
 **Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), any box of latitude and longitude, your own outline such as a river basin (GeoJSON, KML or Shapefile), or one place by its coordinates. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
 
@@ -261,7 +262,7 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 | Tool | Purpose |
 |---|---|
 | `analyze_month` | One month compared with normal |
-| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for six domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
+| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for seven domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
 | `job_status`, `cancel_job` | Follow or stop a background job |
 
 ## Quality and checks

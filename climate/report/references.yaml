@@ -14,3 +14,5 @@ mckee: {text: "McKee, T. B., Doesken, N. J., & Kleist, J. (1993). The relationsh
 sivakumar: {text: "Sivakumar, M. V. K. (1988). Predicting rainy season potential from the onset of rains in Southern Sahelian and Sudanian climatic zones of West Africa. Agricultural and Forest Meteorology, 42(4), 295–305.", doi: 10.1016/0168-1923(88)90039-1}
 hosking: {text: "Hosking, J. R. M., & Wallis, J. R. (1997). Regional Frequency Analysis: An Approach Based on L-Moments. Cambridge University Press.", doi: 10.1017/CBO9780511529443}
 wmo: {text: "World Meteorological Organization (2012). Standardized Precipitation Index User Guide (M. Svoboda, M. Hayes & D. Wood). WMO-No. 1090, Geneva. (No DOI.)", doi: null}
+thom: {text: "Thom, E. C. (1959). The discomfort index. Weatherwise, 12(2), 57–61.", doi: 10.1080/00431672.1959.9926960}
+thornton: {text: "Thornton, P., Nelson, G., Mayberry, D., Herrero, M. (2021). Increases in extreme heat stress in domesticated livestock species during the twenty-first century. Global Change Biology, 27(22), 5762–5772.", doi: 10.1111/gcb.15825}

@@ -16,7 +16,7 @@ from .. import analysis, captions, indices, onset, quality, rainy_season, region
 from ..drought import MONTHS
 from ..config import ARID_MM, BASE_TAG, OUTPUTS, RES, SEASON_MM, SEASONS, grid, open_data
 from . import stats
-from .request import EXPOSURE, LEVELS_OF, VARIABILITY, exposure_file, variables
+from .request import EXPOSURE, LEVELS_OF, SCALES, VARIABILITY, exposure_file, variables
 
 SEASON_NAME = {"annual": "annual", "MAM": "March–May", "JJAS": "June–September", "OND": "October–December", "DJF": "December–February", "FMAM": "February–May", "ONDJ": "October–January"}
 NAME = {"rainfall": "Rainfall", "rainfall_cv": "Year-to-year variability of rainfall", "tmax": "Mean daily maximum temperature", "tmin": "Mean daily minimum temperature",
@@ -42,11 +42,12 @@ DEFINITION = {
     "TXx": "Highest daily maximum temperature of the year.", "TXge35": "Number of days with a maximum temperature of 35 °C or more.",
     "WSDI": "Days in spells of at least six days in a row above the 90th percentile of the reference period."}
 NEW = {k: i for k, i in registry.from_registry().items() if not i.gaps}            # their wording comes from the registry
-NAME |= {k: i.name.split(" (")[0] for k, i in NEW.items()} | {"Rx1day": "Wettest day of the year", "TNn": "Coldest night of the year", "TNx": "Warmest night of the year", "TXn": "Coldest day of the year", "month": "Rainfall and temperature of the month", "onset": "Onset and end of the main rainy season", "return_levels": "Return levels of extremes"}
-SHORT |= {k: f"{NAME[k]} ({k})" for k in NEW} | {k: NAME[k] for k in ("onset", "return_levels", "month")}
+NAME |= {k: i.name.split(" (")[0] for k, i in NEW.items()} | {"Rx1day": "Wettest day of the year", "TNn": "Coldest night of the year", "TNx": "Warmest night of the year", "TXn": "Coldest day of the year", "month": "Rainfall and temperature of the month", "onset": "Onset and end of the main rainy season", "return_levels": "Return levels of extremes", "drought_scales": "Drought over several timescales"}
+SHORT |= {k: f"{NAME[k]} ({k})" for k in NEW} | {k: NAME[k] for k in ("onset", "return_levels", "month", "drought_scales")}
 DEFINITION |= {k: i.definition for k, i in NEW.items()} | {
     "month": "Rainfall total and mean temperature of one month, compared with the mean of the same month in the reference period.",
     "onset": f"Onset: first wet day from which {onset.START_DAYS} days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row follow within {onset.LOOK} days. End: a soil store of at most {onset.STORE:.0f} mm that loses {onset.LOSS:.0f} mm a day is empty. The thresholds are the same everywhere.",
+    "drought_scales": "Share of months with an index of −1 or lower, for SPI (rainfall) and SPEI (rainfall minus evapotranspiration, Hargreaves formula) over different numbers of months. Months whose totals are a dry season have no value.",
     "return_levels": "Value reached or passed on average once in the given number of years. Generalised extreme value distribution, fitted in every cell by L-moments to the yearly extremes; 90 % limits from a parametric bootstrap."}
 UNIT = {"rainfall": "mm", "tmax": "degC", "tmin": "degC", "tmean": "degC", "dry_spells": "days", **{k: v[2] for k, v in indices.INDICES.items()}}
 
@@ -235,11 +236,12 @@ class Files:
         path = OUTPUTS / "variability" / rid / f"{var}_{season}_{self.start}_{self.end}{BASE_TAG}_hamed_rao.nc"
         return self._find([(path, sig)], lambda: analysis.analyze(var, self.s["region"], season, self.start, self.end)["grid_file"], f"{var}, {season}")
 
-    def drought(self):
-        a = self.s["comparison"][0]
-        opts = [(OUTPUTS / "drought" / rid / f"SPI12_monthly_{a}_{self.end}{BASE_TAG}.nc", analysis.signature(["pr"], self.start, self.end, analysis="drought", drought_years=f"{a}-{self.end}", region=rid))
+    def drought(self, index="SPI", scale=12):
+        a, names = self.s["comparison"][0], analysis.drought_inputs(index, "hargreaves")
+        more = ({} if scale == 12 else {"scale": scale}) | ({} if index == "SPI" else {"index": index})
+        opts = [(OUTPUTS / "drought" / rid / f"{index}{scale}_monthly_{a}_{self.end}{BASE_TAG}.nc", analysis.signature(names, self.start, self.end, analysis="drought", drought_years=f"{a}-{self.end}", region=rid, **more))
                 for rid, _ in self._regions()]
-        return self._find(opts, lambda: analysis.analyze_drought(self.s["region"], a, self.end)["grid_file"], "monthly SPI-12 drought")
+        return self._find(opts, lambda: analysis.analyze_drought(self.s["region"], a, self.end, scale=scale, index=index)["grid_file"], f"monthly {index}-{scale} drought")
 
     def dry_spells(self):
         opts = [(OUTPUTS / "rainy_season" / rid / f"dry_spells_main_{self.start}_{self.end}{BASE_TAG}.nc",
@@ -284,6 +286,9 @@ class Builder:
         return self.p.flat(y)
 
     def build(self) -> Evidence:
+        if self.s.get("form"):
+            from . import descriptive
+            return descriptive.build(self)
         ind = self.s["indicators"]
         for k in ind:
             try:
@@ -311,6 +316,8 @@ class Builder:
                 self.guard(k, lambda: self.index(k))
         if "SPI12" in ind:
             self.guard("SPI12", self.drought)
+        if "drought_scales" in ind:
+            self.guard("drought_scales", self.drought_scales)
         if "dry_spells" in ind:
             self.guard("dry_spells", self.dry_spells)
         if "onset" in ind:
@@ -533,6 +540,34 @@ class Builder:
             ev.add(f"{at}.longest", q["longest_event"]["mean"], "months", "mean", statistic="longest drought event of each cell, area mean", period=new, **n, **m)
             ev.add(f"{at}.worst", q["max_severity"]["mean"], "SPI months", "mean", statistic="largest sum of SPI-12 below zero in one event, area mean", period=new, **n, **m)
             ev.add(f"{at}.recovery", q["recovery"]["mean"], "months", "mean", statistic="time from the lowest SPI-12 to the end of an event, mean over cells with an ended event", period=new, **n, **{**m, "denominator": "cells with an ended event"})
+
+    def drought_scales(self):
+        """Share of months in drought for short and long timescales. Short ones are dry spells of weeks to a season, long ones shortages of water."""
+        ev, p = self.ev, self.p
+        new, old, both = f"{self.new[0]}–{self.end}", f"{self.base[0]}–{self.base[1]}", f"{self.new[0]}–{self.end} minus {self.base[0]}–{self.base[1]}"
+        self.scales = []
+        for index, n in SCALES:
+            self.progress(f"drought, {index}-{n}")
+            path = self.files.drought(index, n)
+            self.maps[f"{index}{n}_drought"] = path
+            with open_data(path) as f:
+                g = {k: p.flat(f[k]) for k in ("pct_months_le_1", "pct_months_le_1_5", "pct_months_le_2", "change_pct_months_le_1", "longest_event")}
+            dry = self.annual_reference() < ARID_MM
+            for place in p.main:
+                i = p.i(place)
+                w, total = p.W[i], p.area[i]
+                open_to = total - float(w[dry].sum())
+                q = {k: stats.area_mean(x, w, open_to, self.s["min_coverage_pct"]) if open_to > 0.005 * total else {"mean": np.nan, "coverage_pct": 0.0, "valid_area": 0.0} for k, x in g.items()}
+                c = q["pct_months_le_1"]
+                m = dict(indicator="drought_scales", place=place, place_name=p.names[place], season=f"{index}-{n}", source=rel(path), coverage_pct=round(100 * c["valid_area"] / total, 2), eligible_coverage_pct=round(min(c["coverage_pct"], 100), 2),
+                         denominator="months with a value, area with at least 100 mm of rain a year")
+                at = f"scales.{index}{n}.{place}"
+                ev.add(f"{at}.ref", c["mean"] - q["change_pct_months_le_1"]["mean"], "%", "share", statistic=f"share of months with {index}-{n} of −1 or lower", period=old, **m)
+                for tag, k, lim in (("recent", "pct_months_le_1", "−1"), ("severe", "pct_months_le_1_5", "−1.5"), ("extreme", "pct_months_le_2", "−2")):
+                    ev.add(f"{at}.{tag}", q[k]["mean"], "%", "share", statistic=f"share of months with {index}-{n} of {lim} or lower", period=new, **m)
+                ev.add(f"{at}.change", q["change_pct_months_le_1"]["mean"], "percentage points", "change", True, statistic=f"change of the share of months with {index}-{n} of −1 or lower", period=both, **m)
+                ev.add(f"{at}.longest", q["longest_event"]["mean"], "months", "mean", statistic=f"longest {index}-{n} drought event of each cell, area mean", period=new, **{**m, "denominator": "area with at least 100 mm of rain a year"})
+            self.scales.append((index, n))
 
     def dry_spells(self):
         self.progress("dry spells of the rainy season")

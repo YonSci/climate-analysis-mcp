@@ -142,15 +142,17 @@ def extra(ds, da, variable) -> dict | None:
         if what == "share":
             return x | dict(title=f"Share of the yearly rain in the {which}", sub=rule, lev=[30, 40, 50, 60, 70, 80, 90], ramp=BLUE, key="Share (% of annual rainfall)")
         return x | dict(title="One or two rainy seasons", sub="Yearly against half-yearly wave of the mean year", lev=[1.5], ramp=["#e0a030", "#1b5e8c"], key="Rainy seasons", labels=["One", "Two"])
-    if subject == "one_month":
+    if subject in ("one_month", "event"):
+        days = subject == "event"
         x = dict(why=None, split=False, sig=None, up="", down="", dates=False, month=True)
         name, lev, ramp, key, up, down = {
             "total": ("Rainfall", [1, 10, 25, 50, 100, 150, 200, 300, 400], BLUE, "Rainfall (mm)", "", ""), "normal": ("Normal rainfall", [1, 10, 25, 50, 100, 150, 200, 300, 400], BLUE, "Rainfall (mm)", "", ""),
             "anomaly": ("Rainfall minus normal", [-100, -50, -25, -10, 10, 25, 50, 100], WET, "Difference (mm)", "Wetter", "Drier"), "percent_of_normal": ("Rainfall in percent of normal", [25, 50, 75, 90, 110, 125, 150, 200], WET, "Percent of normal", "Wetter", "Drier"),
             "spi_1": ("Rainfall anomaly of 1 month", SPI_CLASS, WET, "SPI-1 (standard units)", "Wetter", "Drier"), "spi_3": ("Rainfall anomaly of 3 months", SPI_CLASS, WET, "SPI-3 (standard units)", "Wetter", "Drier"),
-            "temperature": ("Mean temperature", TEMP["tmean"], ORANGE, "Temperature (°C)", "", ""), "temperature_anomaly": ("Temperature minus normal", [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], HOT, "Difference (°C)", "Warmer", "Cooler")}[variable]
+            "temperature": ("Mean temperature", TEMP["tmean"], ORANGE, "Temperature (°C)", "", ""), "wettest_day": ("Wettest day", [5, 10, 20, 30, 40, 50, 75, 100, 150], BLUE, "Rainfall (mm/day)", "", ""), "hottest_day": ("Hottest day", [20, 25, 28, 30, 32, 35, 38, 40, 45], ORANGE, "Temperature (°C)", "", ""),
+            "temperature_anomaly": ("Maximum temperature minus normal" if days else "Temperature minus normal", [-2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2], HOT, "Difference (°C)", "Warmer", "Cooler")}[variable]
         dry = "a dry month or season there" if variable in ("percent_of_normal", "spi_1", "spi_3") else None
-        return x | dict(title=f"{name}, {period}", sub=f"Relative to {BASE}" if variable not in ("total", "temperature") else "Total of the month" if variable == "total" else "Mean of all hours", lev=lev, ramp=ramp, key=key, up=up, down=down, why=dry, source=ERA5 if "temperature" in variable else CHIRPS)
+        return x | dict(title=f"{name}, {period}", sub="Highest daily value" if variable in ("wettest_day", "hottest_day") else f"Mean of the same days, {ds.attrs['baseline']}" if days and variable == "normal" else f"Same days of {ds.attrs['baseline']}" if days and variable != "total" else f"Relative to {BASE}" if variable not in ("total", "temperature") else "Total of the days" if days else "Total of the month" if variable == "total" else "Mean of all hours", lev=lev, ramp=ramp, key=key, up=up, down=down, why=dry, source=AGERA5 if days and ("temperature" in variable or variable == "hottest_day") else ERA5 if "temperature" in variable else CHIRPS)
     if subject == "return_levels":
         k = ds.attrs["index"]
         name = INDEX[k][0]
@@ -302,7 +304,7 @@ def _style(ds, da, variable, years):
     if x := extra(ds, da, variable):
         when = f"{str(da.attrs.get('period', '')).replace('_vs_', ' compared with ')}"
         source = (CHIRPS + (SPLIT if x["split"] else "")) if "pr" in ds.attrs.get("input_variables", "pr") else AGERA5
-        return f"{region}: {x['title']}", x["sub"] if subject in ("return_levels", "one_month") else f"{x['sub']}, {when}", x["lev"], x["ramp"], x["why"], x.get("source", source)
+        return f"{region}: {x['title']}", x["sub"] if subject in ("return_levels", "one_month", "event") else f"{x['sub']}, {when}", x["lev"], x["ramp"], x["why"], x.get("source", source)
     if variable in INDEX and "month" not in ds.attrs:
         name, sub, lev, ramp, why = INDEX[variable]
         y0, y1 = years

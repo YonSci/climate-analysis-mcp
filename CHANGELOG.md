@@ -9,7 +9,10 @@ Newest first. Dates are those of the commits. Results of older versions stay rea
 - FAO-56 Penman-Monteith evapotranspiration: `PETpm`, `WBpm`, `AIpm`, and SPEI with `pet="penman_monteith"`.
 - Rain-gauge data of GPCC as a download (`download_data`, `dataset="gpcc"`), from 1981 to the newest month, each file checked against its checksum.
 - Map of how well gauges and GPCC support the rainfall data (`compare_datasets`).
+- Heat stress of livestock: temperature-humidity index with limits for cattle, goats, sheep, pigs and poultry, 11 indicators, a report `livestock` and a risk domain.
+- Reports that describe a period and test nothing: `climate_normals`, `recent_conditions`, `period_comparison` and `event`; a report `climate_change`; and drought over several timescales in the drought report.
 - Projections of one CMIP6 model at a time, from the command line.
+- A second way to the CMIP6 files, for days when the NASA server does not answer: `python -m climate.cmip6 MODEL archive` takes the same version from the public Amazon archive and checks each file against its published checksum.
 - The seven modules of the project in `climate/modules.yaml`, and generated pages for the [architecture](docs/architecture.md) and the [indicators](docs/indicators.md).
 
 **Corrected**
@@ -20,6 +23,7 @@ Newest first. Dates are those of the commits. Results of older versions stay rea
 - The record of origin of a monthly bulletin holds the files of the month itself.
 - Yearly files of the rainy season carry the baseline in their name. Two baselines could overwrite each other, and a report with another baseline did not find them.
 - A standard map drawn after a report in the same process had another frame.
+- The answers of `list_available` and `list_indicators` had grown long. Names of indices are now only in `list_indicators`, and what lacks data is listed once under `not_ready`.
 - Worker processes start the same way on Linux as on Windows.
 
 ## 1.14 (31 December 2026)

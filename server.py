@@ -57,15 +57,19 @@ def tool(fn):
 
 @tool
 def list_available() -> dict:
-    """List the years on disk, the indices, seasons, country groups and existing result files, and the seven modules of the server with their tools and what is not built yet."""
-    return analysis.available() | {"modules": modules.overview(), "report_indicators": list(INDICATORS), "reports": reports.list_reports()[:10]}
+    """List the years on disk, the ids of the indices (names: list_indicators), seasons, country groups and existing result files, and the seven modules of the server with their tools and what is not built yet."""
+    found = analysis.available(); short = {k: {"tools": m["tools"], "not_or_partly_built": list(m["not_or_partly_built"])} for k, m in modules.overview().items()}; kinds = {}
+    for k in found["indices"]:
+        kinds.setdefault(registry.get(k).category, []).append(k)
+    return found | {"indices": kinds, "modules": short, "report_indicators": list(INDICATORS), "reports": reports.list_reports()[:10]}
 
 
 @tool
 def list_indicators(category: str | None = None) -> dict:
-    """List all climate indicators of the registry: id, name, unit, the tool that gives it, and whether it can be calculated with the data on disk.
+    """List all climate indicators of the registry: id, name, unit, the tool that gives it (compute_index where none is named), and under not_ready those that cannot be calculated with the data on disk.
     With a category (e.g. rainfall_extremes) also the variables, method, parameters, policy for missing data, reference, definition and method version."""
-    return {"baseline": registry.BASE, "categories": registry.catalogue(category)}
+    found = registry.catalogue(category)
+    return {"baseline": registry.BASE} | ({"categories": found} if category else found)
 
 
 @tool
@@ -101,7 +105,8 @@ def compute_index(indices: list[Index], region: str = "Africa", start_year: int 
 
     Common ones: SPI12, SPEI12 (drought), PRCPTOT, Rx1day, Rx5day, R95p, R99p, R10mm, R20mm, SDII (rainfall), CDD (longest dry spell, continuing across 31 December), CWD, DSF, WSF (spells),
     TXx, TNn, TX90p, TN90p, WSDI, CSDI, HWN, HWF, HWD, HWI (heat and cold; HW = heatwaves), DTR, GDD, PET, WB, AI (water balance), HDM (hot and dry months). list_indicators explains all of them.
-    CDDcal is CDD split at the year end, as in the district notebooks. HIx, HIge41, WBx and HHD (humid heat) need the dataset agera5_humidity.
+    CDDcal is CDD split at the year end, as in the district notebooks. HIx, HIge41, WBx and HHD (humid heat for people) need the dataset agera5_humidity.
+    So do the THI indices of heat stress of livestock: THI72 (moderate, cattle and sheep), THI78 (high, sheep), THI79 (high, dairy cattle, goats, pigs), THI81 (poultry), THI82 (beef cattle), THI84, THI85, THI89 (extreme), THIx, THI79L (longest run), THI79I (mean excess). Never use the indices for people for animals. The limits are general ones for a species; native breeds stand more, and in humid places the days are probably too many, because the daily mean is estimated from Tmax and Tmin.
     rainfall_year_start: 1 for calendar years; use 7 for southern Africa, where one rainy season spans two calendar years.
     wet_months: count dry spells in these months only, e.g. [11, 12, 1, 2, 3] for Zambia.
     baseline: reference years of percentiles, SPI and SPEI, and of the baseline mean; default [1981, 2010], at least 30 years, for example [1991, 2020]. Only when the user asks for it.
@@ -356,19 +361,23 @@ def generate_report(region: str | None = None, title: str | None = None, questio
                     results: list[str] | None = None, baseline: list[int] | None = None, comparison: list[int] | None = None, trend_period: list[int] | None = None,
                     seasons: list[str] | None = None, indicators: list[str] | None = None, subject: Literal["rainfall", "temperature", "both"] | None = None, audience: Literal["technical_and_policy", "technical", "policy"] = "technical_and_policy",
                     profile: Literal["brief", "assessment", "technical"] = "assessment", formats: list[Literal["pdf", "html", "docx"]] = ["pdf", "html", "docx"],
-                    template: Literal[tuple(TEMPLATES)] | None = None, month: str | None = None, exposure: str | None = None, language: Literal["en"] = "en", allow_partial: bool = True, map_style: Literal["publication"] = "publication", include_annex: bool = True) -> dict:
+                    template: Literal[tuple(TEMPLATES)] | None = None, month: str | None = None, period: list[int] | None = None, reference: list[int] | None = None, dates: list[str] | None = None, exposure: str | None = None, language: Literal["en"] = "en", allow_partial: bool = True, map_style: Literal["publication"] = "publication", include_annex: bool = True) -> dict:
     """Start a climate report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and checks. Allow about 5 minutes.
     Everything is in one folder, outputs/reports/DATE_TITLE/, and the files carry the same name. Give a short title that names the work and the area, and tell the user the folder.
 
     mode 'analyze': give a region ('Africa', a country, a group or a box); missing results are calculated. mode 'existing': give results (files from list_available, or ids of finished jobs) and no region, seasons or indicators.
     indicators: see report_indicators in list_available, e.g. rainfall, rainfall_cv, PRCPTOT, CDD, Rx5day, R95p, SPI12, dry_spells. Without indicators, subject chooses the standard ones: rainfall (default), temperature or both. profile: brief (short), assessment (default) or technical (more indices).
     template: a domain report that sets indicators, seasons, title and question: climatology, trend, rainfall_variability, temperature, drought, agricultural, hydroclimate, extremes, country_profile (one country),
-    risk_evidence (hazards; exposure = name of a CSV file in data/exposure/ with place, indicator, value, unit, year, source) or bulletin (one month, month = 'YYYY-MM', default the last on disk).
+    risk_evidence (hazards; exposure = name of a CSV file in data/exposure/ with place, indicator, value, unit, year, source) or bulletin (one month, month = 'YYYY-MM', default the last on disk);
+    livestock (heat stress of farm animals by species) or climate_change (tested changes of rainfall, temperature and extremes over the whole record).
+    Four templates only describe and test nothing. Choose them when the user asks about short or special periods, and never call their differences climate change:
+    climate_normals (means of the baseline), recent_conditions (1 to 9 years after the baseline, period = [2021, 2025], e.g. with baseline [1991, 2020]),
+    period_comparison (any two periods: period and reference) and event (dates = ['2024-04-20', '2024-05-10'], 1 to 366 days).
     A state 'blocked' means that no report was made; the folder keeps the reasons. baseline: default [1981, 2010]; another one needs 30 years, must begin before 1985 and leave 10 later years, for example [1984, 2013]. comparison is always the years after the baseline and trend_period all years from its first. All text and numbers are written by rules from stored results. Use the findings of the finished job as they are:
     do not add numbers, causes or impacts, and say that no person has reviewed the report yet. A section that connects the results, written by you and labelled as AI-assisted, can be added with
     get_report_evidence and add_interpretation, only if the user asks for it."""
     given = {k: v for k, v in dict(region=region, title=title, question=question, mode=mode, results=results, baseline=baseline, comparison=comparison, trend_period=trend_period, seasons=seasons,
-                                   indicators=indicators, subject=subject, template=template, month=month, exposure=exposure, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
+                                   indicators=indicators, subject=subject, template=template, month=month, period=period, reference=reference, dates=dates, exposure=exposure, audience=audience, profile=profile, formats=formats, language=language, allow_partial=allow_partial, map_style=map_style, include_annex=include_annex).items() if v is not None}
     given.pop("baseline", None)
     more = {} if baseline_years(baseline) == BASE else {"baseline": list(baseline_years(baseline))}
     other_baseline.call(baseline, "climate.report.request", "check", given | more)              # wrong options are answered at once

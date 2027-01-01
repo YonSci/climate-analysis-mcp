@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        part: ["tests/test_climate.py tests/test_quality.py tests/test_publication.py tests/test_indicators.py", tests/test_report.py, tests/test_server.py, tests/test_products.py, tests/test_interpretation.py, "tests/test_areas.py tests/test_risk.py tests/test_periods.py", "tests/test_tools.py tests/test_required.py tests/test_cmip6.py tests/test_projections.py tests/test_phase2.py tests/test_modules.py tests/test_review.py"]
+        part: ["tests/test_climate.py tests/test_quality.py tests/test_publication.py tests/test_indicators.py", tests/test_report.py, "tests/test_described.py tests/test_livestock.py", tests/test_server.py, tests/test_products.py, tests/test_interpretation.py, "tests/test_areas.py tests/test_risk.py tests/test_periods.py", "tests/test_tools.py tests/test_required.py tests/test_cmip6.py tests/test_projections.py tests/test_phase2.py tests/test_modules.py tests/test_review.py"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

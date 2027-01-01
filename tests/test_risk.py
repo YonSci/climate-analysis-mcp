@@ -47,7 +47,7 @@ def test_scores_follow_the_past_of_the_place():
 
 
 def test_the_registry_is_complete():
-    assert risk.domains() == ["agriculture", "water", "floods", "health", "food_security", "infrastructure"]
+    assert risk.domains() == ["agriculture", "water", "floods", "health", "food_security", "infrastructure", "livestock"]
     for k, d in risk.catalogue()["domains"].items():
         assert d["hazards"] and d["exposure"] and d["vulnerability"] and d["also_needed"], k
         assert all(q["higher_means"] in ("more", "less") for q in d["vulnerability"]) and all("unit" in q for q in d["exposure"] + d["vulnerability"])

@@ -130,7 +130,8 @@ def test_gis_files_hold_the_same_numbers(out):
 def test_every_template_resolves(template, profile, monkeypatch):
     from climate import analysis
     monkeypatch.setattr(analysis, "years_on_disk", lambda n: list(range(1981, 2026))); monkeypatch.setattr(analysis, "last_month", lambda n: "2025-12", raising=False)
-    s = resolve(ReportRequest(region="Kenya", template=template, profile=profile)); assert s["template"] == template and s["indicators"] and s["title"].endswith("Kenya") and s["question"].endswith("?")
+    more = {"period_comparison": dict(period=(2011, 2025), reference=(1981, 1995)), "event": dict(dates=("2024-04-20", "2024-05-10"))}.get(template, {})
+    s = resolve(ReportRequest(region="Kenya", template=template, profile=profile, **more)); assert s["template"] == template and s["indicators"] and s["title"].endswith("Kenya") and s["question"].endswith("?")
 
 
 @pytest.mark.parametrize("kw, word", [(dict(region="sadc", template="country_profile"), "one country"), (dict(region="Kenya", template="gossip"), "gossip"), (dict(region="Kenya", template="bulletin", month="2025-13"), "month"),

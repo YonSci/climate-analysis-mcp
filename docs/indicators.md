@@ -1,6 +1,6 @@
 # Indicators
 
-The 58 entries of the registry, with their unit, the data they need and the source of the definition. The tool `get_indicator_definition` gives the formula and the limits of each.
+The 69 entries of the registry, with their unit, the data they need and the source of the definition. The tool `get_indicator_definition` gives the formula and the limits of each.
 
 *This page is written by `python -m climate.modules` from `climate/indicators.yaml`.*
 
@@ -118,6 +118,22 @@ The 58 entries of the registry, with their unit, the data they need and the sour
 | `HIge41` | Days with a heat index of 41 degC or more | days | tasmax, vp | Rothfusz 1990; level 'danger' of the US National Weather Service |
 | `WBx` | Annual maximum of the daily wet-bulb temperature | degC | tasmax, vp | Stull 2011 |
 | `UTCI` | Universal thermal climate index | degC | utci | Bröde and others 2012 |
+
+## Livestock heat
+
+| Id | Name | Unit | Data | Reference |
+|---|---|---|---|---|
+| `THIx` | Highest daily temperature-humidity index of the year | 1 | tasmax, tasmin, vp | Thom 1959, as used by Thornton and others 2021 |
+| `THI72` | Days of moderate heat stress for cattle and sheep (THI of 72 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI78` | Days of high heat stress for sheep (THI of 78 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI79` | Days of high heat stress for dairy cattle, goats and pigs (THI of 79 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI81` | Days of high heat stress for poultry (THI of 81 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI82` | Days of high heat stress for beef cattle (THI of 82 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI84` | Days of extreme heat stress for pigs (THI of 84 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI85` | Days of extreme heat stress for poultry (THI of 85 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI89` | Days of extreme heat stress for dairy cattle and goats (THI of 89 or more) | days | tasmax, tasmin, vp | Thornton and others 2021, table 1 |
+| `THI79L` | Longest run of days with high heat stress for dairy cattle, goats and pigs (THI of 79 or more) | days | tasmax, tasmin, vp | limit of Thornton and others 2021, table 1; run length defined for this project |
+| `THI79I` | Mean excess of the temperature-humidity index above 79 on days of high heat stress | 1 | tasmax, tasmin, vp | limit of Thornton and others 2021, table 1; mean excess defined for this project |
 
 ## Compound
 

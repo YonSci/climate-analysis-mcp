@@ -15,10 +15,10 @@ from pathlib import Path
 
 from .. import __version__, captions, names
 from ..config import OUTPUTS, replace
-from . import check, clearance, facts, figures, interpret as interpret_, render, stats
+from . import check, clearance, descriptive, facts, figures, interpret as interpret_, render, stats
 from .evidence import ADDED, Builder
 from .request import ReportRequest, resolve
-from .story import Story
+from .story import Story, event_label
 
 SCHEMA = "1.1"
 FOLDER = OUTPUTS / "reports"
@@ -61,11 +61,22 @@ def _layout(b: dict):
 
 def _until(scope) -> str:
     """The last day of the data: the end of the last year, or of the month of a bulletin."""
+    if scope.get("dates") and int(scope["dates"][1][:4]) >= scope["trend_period"][1]:
+        from .. import event
+        d = event.last_day("pr")
+        return f"{d.day} {d:%B %Y}"
     if not scope.get("month"):
         return f"31 December {scope['trend_period'][1]}"
     import pandas as pd
     p = pd.Period(scope["month"])
     return f"{p.days_in_month} {p.strftime('%B %Y')}"
+
+
+def _when(scope) -> str:
+    """The years or days a report is about."""
+    if scope.get("dates"):
+        return event_label(scope)
+    return descriptive.span(scope["comparison"] if scope.get("form") else scope["trend_period"])
 
 
 def _month_name(month: str) -> str:
@@ -74,7 +85,7 @@ def _month_name(month: str) -> str:
 
 
 def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
-    span = lambda a: f"{a[0]}–{a[1]}"
+    span = descriptive.span
     src = "; ".join(dict.fromkeys(captions.SOURCES[v["source"]]["name"] for v in b.inventory.values()))
     blocks = []
     for q in story.blocks:
@@ -85,10 +96,10 @@ def _record(scope, story: Story, b: Builder, state: str, made: str) -> dict:
             _layout(q)
         blocks.append(q)
     r = {"schema_version": SCHEMA, "kicker": scope.get("kicker") or "Climate assessment" if scope["profile"] != "brief" else "Climate brief", "title": scope["title"],
-         "subtitle": f"{scope['region_name']}, {_month_name(scope['month']) if scope.get('month') else span(scope['trend_period'])}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
-         "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], *([["Month", _month_name(scope["month"])]] if scope.get("month") else [["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])]]),
+         "subtitle": f"{scope['region_name']}, {_month_name(scope['month']) if scope.get('month') else _when(scope)}", "status": state, "status_text": STATUS[state][0], "status_short": STATUS[state][1],
+         "facts": [["Area", scope["region_name"]], ["Reference period", span(scope["baseline"])], *([["Month", _month_name(scope["month"])]] if scope.get("month") else [] if scope.get("form") == "normals" else [["Event", _when(scope)]] if scope.get("form") == "event" else [["Period described", span(scope["comparison"])]] if scope.get("form") else [["Recent period", span(scope["comparison"])], ["Trend period", span(scope["trend_period"])]]),
                    ["Data", src], ["Data until", _until(scope)], ["Prepared", made], ["Prepared by", f"Africa climate tools {__version__} (automated)"]],
-         "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language", "template", "month")},
+         "study": {k: scope[k] for k in ("question", "region_id", "region_name", "baseline", "comparison", "trend_period", "seasons", "indicators", "audience", "profile", "language", "template", "month")} | {k: scope.get(k) for k in ("form", "dates")},
          "footer": f"Africa climate tools {__version__}, {made}.", "blocks": blocks}
     r["contents"] = [{"id": q["id"], "level": q["level"], "text": q["text"]} for q in blocks if q["type"] == "heading"]
     return r

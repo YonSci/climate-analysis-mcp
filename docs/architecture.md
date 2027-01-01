@@ -62,7 +62,7 @@ Climatology, variability, extremes and trends.
 
 **Tools:** `list_indicators`, `get_indicator_definition`, `compute_index`, `analyze_variability`, `compute_climatology`, `compute_anomaly`, `compute_trend`, `compare_periods`, `extract_timeseries`, `analyze_return_levels`, `analyze_compound_events`
 
-**Files:** `climate/analysis.py`, `climate/indices.py`, `climate/methods.py`, `climate/registry.py`, `climate/variability.py`, `climate/returns.py`, `climate/fields.py`, `climate/periods.py`, `climate/projections.py`, `climate/other_baseline.py`
+**Files:** `climate/analysis.py`, `climate/indices.py`, `climate/methods.py`, `climate/registry.py`, `climate/variability.py`, `climate/returns.py`, `climate/fields.py`, `climate/periods.py`, `climate/event.py`, `climate/projections.py`, `climate/other_baseline.py`
 
 ## 04 Drought and agroclimate intelligence
 
@@ -73,10 +73,11 @@ SPI, SPEI, onset, cessation and agricultural conditions.
 | SPI and SPEI | built | 1 to 48 months, events and area in drought; SPEI with two evapotranspiration formulas; also soil moisture |
 | Onset and cessation | built | In every year, and the usual season of the average year |
 | Agricultural conditions | partly | Dry spells, water balance, aridity, growing degree days and heat; no crop calendars, crop water need or yields |
+| Heat stress of livestock | partly | Temperature-humidity index with limits for six kinds of animals: days, longest run and intensity; no breeds, camels, shade, wind or sun |
 
 **Tools:** `analyze_drought`, `analyze_rainy_season`, `analyze_onset`
 
-**Files:** `climate/drought.py`, `climate/evaporation.py`, `climate/rainy_season.py`, `climate/onset.py`, `climate/usual.py`
+**Files:** `climate/drought.py`, `climate/evaporation.py`, `climate/rainy_season.py`, `climate/onset.py`, `climate/usual.py`, `climate/livestock.py`
 
 ## 05 Spatial intelligence and cartography
 
@@ -100,6 +101,7 @@ Statistics, narratives, PDF, HTML, Word and audit.
 | Part | State | What there is |
 |---|---|---|
 | Statistics | built | Every number of a report is one record with its source file |
+| Kinds of report | built | Seventeen: assessments with tested trends, and reports that only describe (normals, recent conditions, two free periods, one event) |
 | Narratives | built | Text by fixed rules; an AI-assisted section only on request, checked and labelled; English only |
 | PDF, HTML and Word | built | Three editions from one record |
 | Audit | built | Text, tables and editions are compared with the stored results before a report is made |
@@ -115,7 +117,7 @@ Bulletins, monitoring workflows and external systems.
 | Part | State | What there is |
 |---|---|---|
 | Bulletins | built | One month compared with normal, as a report; its calculation is the template bulletin of module 06 |
-| Decision support | partly | Hazard, exposure and vulnerability kept apart for six domains; exposure and vulnerability must come from the user |
+| Decision support | partly | Hazard, exposure and vulnerability kept apart for seven domains; exposure and vulnerability must come from the user |
 | Monitoring workflows | partly | Background jobs, started by a person; no schedule, no alerts |
 | External systems | missing | Files can be exported (GIS, CSV, Word), but no other platform is connected |
 

@@ -227,7 +227,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
     if x := maps.extra(ds, da, variable):
         p.period = x.get("year") or typeset(str(da.attrs.get("period", ""))).replace("_vs_", " minus ")
         p.title, p.key, p.up, p.down, p.significance = typeset(x["title"]), x["key"], x["up"], x["down"], x["sig"]
-        p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month") else f"{p.period} · {typeset(x['sub'])}"
+        p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month", "event") else f"{p.period} · {typeset(x['sub'])}"
         p.excluded = {maps.ARID: arid}.get(x["why"], x["why"] or "")
         p.untested = x.get("untested", "a season without a date") if x["sig"] else ""
         if x["dates"]:

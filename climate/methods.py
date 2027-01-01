@@ -69,6 +69,12 @@ class Block:
         day = np.asarray(self.t.dayofyear)[:, None]
         return evaporation.penman_monteith(self.v("tasmax"), self.v("tasmin"), self.v("vp"), day, lat, evaporation.elevation(lat, lon)).astype("float32")
 
+    @cached_property
+    def thi(self) -> np.ndarray:
+        """Temperature-humidity index of farm animals for every day."""
+        from . import livestock
+        return livestock.daily(self.v("tasmax"), self.v("tasmin"), self.v("vp"))
+
     def limit(self, name, percentile) -> np.ndarray:
         """The percentile of the calendar day for every day of the record (time, cell)."""
         if (name, percentile) not in self._limits:
@@ -255,6 +261,18 @@ def humid_heat(b: Block, measure: str, how: str, threshold: float | None = None)
     return b.most(x) if how == "max" else b.total(x >= threshold)
 
 
+def livestock_heat(b: Block, how: str, threshold: float | None = None):
+    """The temperature-humidity index of farm animals (livestock.py): highest value, days, longest run or mean excess."""
+    x = b.thi
+    if how == "max":
+        return b.most(x)
+    on = x >= threshold
+    if how == "longest":
+        return np.minimum(b.most(run_so_far(on)), 365)
+    n = b.total(on)
+    return n if how == "count" else b.total(np.where(on, x - threshold, 0)) / np.where(n > 0, n, np.nan)
+
+
 def hot_dry_months(b: Block, hot: float, dry: float):
     """Months in the hottest and in the driest part of the same calendar months of the baseline."""
     from .drought import MAX_ZERO, least_mm
@@ -278,4 +296,4 @@ def hot_dry_months(b: Block, hot: float, dry: float):
 
 
 METHODS = {f.__name__: f for f in (maximum_n_day_total, count_days, percentile_total, longest_spell, spell_count, annual_extreme, percentile_days, percentile_spell_days, heatwave,
-                                   diurnal_range, growing_degree_days, water_balance, humid_heat, hot_dry_months)}
+                                   diurnal_range, growing_degree_days, water_balance, humid_heat, livestock_heat, hot_dry_months)}

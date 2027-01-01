@@ -5,6 +5,8 @@
     python -m climate.report check REPORT_ID
     python -m climate.report make --region Kenya --template drought
     python -m climate.report make --region Kenya --template bulletin --month 2026-11
+    python -m climate.report make --region Kenya --template recent_conditions --baseline 1991 2020 --period 2021 2025
+    python -m climate.report make --region Kenya --template event --dates 2024-04-20 2024-05-10
     python -m climate.report review REPORT_ID --reviewer "Name" --role "Climatologist" --decision approve --note "What was reviewed"
     python -m climate.report review REPORT_ID ... --ai-section-read     (for a report with the section "Synthesis (AI-assisted)")
     python -m climate.report authorise REPORT_ID --by "Name" --role "Head of unit"
@@ -28,6 +30,9 @@ def main():
     from .request import TEMPLATES
     m.add_argument("--template", choices=list(TEMPLATES))
     m.add_argument("--month", help="bulletin: YYYY-MM")
+    m.add_argument("--period", nargs=2, type=int, metavar=("FIRST", "LAST"), help="recent_conditions, period_comparison: the years described")
+    m.add_argument("--reference", nargs=2, type=int, metavar=("FIRST", "LAST"), help="period_comparison: the years to compare with")
+    m.add_argument("--dates", nargs=2, metavar=("FIRST", "LAST"), help="event: first and last day, YYYY-MM-DD")
     m.add_argument("--exposure", help="risk_evidence: name of data/exposure/NAME.csv")
     m.add_argument("--profile", choices=["brief", "assessment", "technical"])
     m.add_argument("--indicators", nargs="+")
@@ -55,7 +60,7 @@ def main():
     try:
         if a.what == "make":
             req = json.loads(Path(a.request).read_text(encoding="utf-8")) if a.request else {}
-            req |= {k: v for k in ("baseline", "region", "title", "profile", "template", "month", "exposure", "indicators", "subject", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
+            req |= {k: v for k in ("baseline", "region", "title", "profile", "template", "month", "period", "reference", "dates", "exposure", "indicators", "subject", "seasons", "formats", "results") if (v := getattr(a, k)) is not None}
             if a.results:
                 req["mode"] = "existing"
             if baseline_years(req.get("baseline")) != BASE:          # the baseline belongs to the process

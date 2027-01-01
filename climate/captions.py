@@ -86,6 +86,8 @@ def _method(ds, variable, p) -> list[str]:
                 "These are dates of the average year, not of a single year and not sowing dates. The method finds a season everywhere, also where it rains all year.", "At the border between one and two seasons, dates can jump."]
     elif subject == "one_month":
         out += [f"Normal is the mean of the same month in {BASE}. Places where the month is usually dry have no percentage and no SPI.", "The map describes one month and is not a forecast."]
+    elif subject == "event":
+        out += [f"Normal is the mean of the same days in {st.typeset(ds.attrs["baseline"])}. Places that are usually dry at this time have no percentage.", "The map describes the days of one event. It gives no cause and no damage.", SPLIT]
     elif subject == "return_levels":
         k = ds.attrs["index"]
         out += [f"A generalised extreme value distribution was fitted by L-moments to the yearly values of {k} in every cell.", "A level with a return period of 50 years is reached or passed with a chance of 2 % in any one year; it is not a forecast.",

@@ -79,7 +79,7 @@ def label(r) -> str:
     what, own = r.id.rsplit(".", 1)[1], r.id.split(".")[0]
     form = WORDS["labels"].get("trend" if own == "gauges" and r.kind == "trend" else what)
     seasonal, rest = r.season in SEASON_NAME and r.indicator in ("rainfall", "rainfall_cv", "tmax", "tmin", "tmean"), []
-    if form and r.indicator in NAME and own not in ("drought", "SPI12_area", "place", "month", "cycle"):
+    if form and r.indicator in NAME and own not in ("drought", "SPI12_area", "place", "month", "cycle", "period", "normal", "event", "scales"):
         name = NAME[r.indicator]
         name = name if name[:2].isupper() else name[0].lower() + name[1:]
         if seasonal:

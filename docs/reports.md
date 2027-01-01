@@ -27,11 +27,12 @@ Example of a request (tool arguments and `request.json` are the same; only `regi
 |---|---|
 | `mode` | `analyze` reuses current results and calculates missing ones. `existing` takes `results` (files below `outputs/`, or ids of finished jobs), calculates nothing, and refuses results made from other input files or settings. A chosen file is never replaced by another one. Other stored results that are also needed (for example the yearly SPI-12 next to the monthly one) are named as additional in the answer, in the report and in `manifest.json` |
 | `template` | A kind of report, see below. It sets indicators, seasons, title and question |
+| `period`, `reference`, `dates` | For the describing reports, see below |
 | `month` | For the bulletin: `YYYY-MM`; default the last month on disk |
 | `exposure` | For `risk_evidence`: name of a table in `data/exposure/`, see below |
 | `region` | `Africa`, a country, a country group, `bbox:south,west,north,east` or `area:NAME` for the outline in `data/areas/NAME.geojson` |
 | `baseline` | Reference period, default 1981-2010. Another one needs at least 30 years, must begin before 1985 (trends are repeated from 1985) and leave 10 later years, for example `[1984, 2013]` |
-| `comparison`, `trend_period` | Always the years after the baseline, and all years from its first; other years are refused, not changed. For free periods use `compare_periods` |
+| `comparison`, `trend_period` | Always the years after the baseline, and all years from its first; other years are refused, not changed. For other years use the template `recent_conditions` or `period_comparison`, or the tool `compare_periods` |
 | `seasons`, `indicators` | See `list_available`; the defaults depend on `profile` and `subject` |
 | `subject` | `rainfall` (default), `temperature` or `both`: the standard indicators when none are named. Title, question and last year follow the indicators |
 | `profile` | `brief` (short, no annex), `assessment` or `technical` (more indices) |
@@ -55,6 +56,23 @@ Example of a request (tool arguments and `request.json` are the same; only `regi
 | `country_profile` | Overview of one country |
 | `risk_evidence` | Hazards next to your own table of exposure and vulnerability. No risk score is calculated |
 | `bulletin` | One month compared with normal, 1 to 2 pages |
+| `livestock` | Days of heat stress of cattle, goats, sheep, pigs and poultry, with trends; rainfall and drought next to it |
+| `climate_change` | Tested changes of rainfall, temperature and extremes over the whole record |
+
+Four kinds describe a period and test nothing, so the limits for trends (10 later years, a baseline that begins before 1985) do not apply. Each of them says what it can not show.
+
+| `template` | Needs | Content |
+|---|---|---|
+| `climate_normals` | nothing; `baseline` for other years, at least 30 | Means by month, season and region, with the range of single years |
+| `recent_conditions` | `period`, 1 to 9 years after the baseline; default the last five | Differences from the baseline, each year on its own, and how often the baseline had a run of as many years with a lower mean |
+| `period_comparison` | `period` and `reference` (at least 5 years), any years on disk | The same for two periods of your choice. Short or overlapping periods are named as a limit |
+| `event` | `dates`: first and last day, at most 366 days | Rainfall, dry days and temperature of these days against the same days of the other years, with ranks. Normal leaves out the year of the event |
+
+    .venv\Scripts\python -m climate.report make --region Kenya --template recent_conditions --baseline 1991 2020 --period 2021 2025
+    .venv\Scripts\python -m climate.report make --region Kenya --template period_comparison --period 2016 2025 --reference 1991 2010
+    .venv\Scripts\python -m climate.report make --region Kenya --template event --dates 2024-04-20 2024-05-10
+
+The `drought` report compares SPI over 1, 3, 6, 12 and 24 months and SPEI over 3 and 12 months (`drought_scales`).
 
 They are defined in `climate/report/templates.yaml`. `profile` sets the depth: `brief` has only summary, findings, main figures, recommendations and conclusions; `assessment` has all sections; `technical` adds more tables.
 

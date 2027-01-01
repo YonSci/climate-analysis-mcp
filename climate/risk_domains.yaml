@@ -39,3 +39,9 @@ infrastructure:
   exposure: [{indicator: Length of roads, unit: km}, {indicator: Value of assets, unit: million USD}]
   vulnerability: [{indicator: Share of unpaved roads, unit: "%", higher_means: more}]
   also_needed: Design thresholds and station records of short, intense rain. CHIRPS daily amounts are too smooth for design values.
+livestock:
+  name: Livestock
+  hazards: {heat stress of animals: {THI79: high}, drought: {SPI12: low}}
+  exposure: [{indicator: Cattle, unit: head}, {indicator: Sheep and goats, unit: head}]
+  vulnerability: [{indicator: Share of temperate or crossbred animals, unit: "%", higher_means: more}, {indicator: Share of herds with a reliable water point, unit: "%", higher_means: less}]
+  also_needed: Breeds, shade, housing, pasture and disease. The limit of the heat index (79) is that of dairy cattle, goats and pigs; beef cattle and native breeds stand more.

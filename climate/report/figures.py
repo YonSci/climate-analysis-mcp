@@ -5,6 +5,7 @@ Maps use the class limits, masks and tests of the result files. Charts are drawn
 from __future__ import annotations
 
 import io
+import re
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -306,6 +307,8 @@ def series_figure(b, stem, places, kind):
         s = ev.series[f"{stem}.{q}"]
         x, v = np.array(s["years"]), np.array(s["values"], float)
         ax.axvspan(b.base[0] - 0.5, b.base[1] + 0.5, color=BAND, lw=0, zorder=0)
+        if b.s.get("form"):
+            ax.axvspan(b.new[0] - 0.5, b.new[1] + 0.5, color="#dcd6c6", lw=0, zorder=0)
         ax.grid(axis="y", color="#dfe1e3", lw=0.4)
         ax.set_axisbelow(True)
         if kind == "series":
@@ -389,13 +392,14 @@ def forest_figure(b, stems):
 
 LABEL = {"mean": "Mean, {base}", "mean_recent": "Mean, {new}", "change_pct": "Relative change", "slope_per_decade": "Trend, {trend}", "cv": "Variability, {base}", "cv_change": "Change in variability",
          "pct_months_le_1": "Months in drought, {new}", "change_pct_months_le_1": "Change in months in drought", "longest_change": "Change in the longest dry spell", "longest_slope_per_decade": "Trend in the longest dry spell",
-         "Rx5day": "Wettest five days", "CDD": "Longest dry spell", "onset": "Mean start, {new}", "length_change": "Change in the length", "percent_of_normal": "Percent of normal", "spi_3": "Three months (SPI-3)"}
+         "Rx5day": "Wettest five days", "CDD": "Longest dry spell", "onset": "Mean start, {new}", "length_change": "Change in the length", "percent_of_normal": "Percent of normal", "spi_3": "Three months (SPI-3)", "total": "Rainfall", "anomaly": "Rainfall minus normal", "temperature_anomaly": "Maximum temperature minus normal",
+         "THI72": "Moderate: cattle and sheep", "THI79": "High: dairy cattle, goats, pigs", "THI84": "Extreme: pigs", "THI79L": "Longest run of high stress"}
 
 
 FOLDER = "figures-and-maps"
 FILE = {"means": "mean-rainfall", "trend": "rainfall-trends", "series": "rainfall-by-year", "seasons": "seasonal-rainfall-trends", "cv": "rainfall-variability", "tmax": "maximum-temperature",
         "tmin": "minimum-temperature", "tmean": "mean-temperature", "extremes": "wettest-days-and-dry-spells", "forest": "trends-by-region", "spells": "rainy-season-dry-spells",
-        "drought": "drought", "area": "area-in-drought", "cycle": "rainfall-by-month", "onset": "rainy-season", "levels": "return-levels", "heat": "heat", "water": "water-balance", "month": "month"}
+        "drought": "drought", "area": "area-in-drought", "cycle": "rainfall-by-month", "onset": "rainy-season", "levels": "return-levels", "heat": "heat", "water": "water-balance", "month": "month", "farm": "livestock-heat-stress", "scales": "drought-by-timescale", "means_p": "difference", "years_p": "rainfall-by-year", "index_p": "indices", "normal_p": "normals", "event_f": "event"}
 
 
 def draw(block, b, folder: Path, prefix: str = "") -> dict | None:
@@ -409,7 +413,8 @@ def draw(block, b, folder: Path, prefix: str = "") -> dict | None:
         for k, (key, variable, years) in enumerate(d["panels"]):
             L = panel(b.maps[key], variable, years, b.s["iso3"])
             season = key.split(".")[1] if "." in key else "annual"
-            L.letter, L.label = "ABCD"[k], SEASON_NAME[season] if season != "annual" else LABEL[variable].format(**names) if variable in LABEL else L.product.title
+            scale = re.match(r"(SPE?I)(\d+)_drought$", key)
+            L.letter, L.label = "ABCD"[k], f"{scale[1]}-{scale[2]}" if scale else SEASON_NAME[season] if season != "annual" else LABEL[variable].format(**names) if variable in LABEL else L.product.title
             ps.append(L)
         fig = map_figure(ps, b.s["iso3"], d.get("shared", False))
     elif d["kind"] in ("series", "area"):
