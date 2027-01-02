@@ -171,7 +171,7 @@ def fingerprints() -> dict:
     rules = json.dumps({k: [i.method, i.parameters, i.required_variables] for k in sorted(registry.from_registry()) for i in [registry.get(k)]}, sort_keys=True, default=str)
     everything = {**{k: v for k, v in sorted(indices.VERSION.items())}, **A.METHODS}
     parts = {"indices": ([indices, indices.methods], rules, dict(sorted(indices.VERSION.items()))), "reading and adding up of the input": ([A._load, A._monthly, A._monthly_sums, A.yearly], "", everything)}
-    for k, q in {"variability": [variability, A.analyze], "drought": [drought, A.analyze_drought], "dry spells in the rainy season": [rainy_season, A.analyze_rainy_season], "onset and cessation": [onset, A.analyze_onset], "return levels": [returns, A.analyze_return_levels], "vegetation": [vegetation]}.items():
+    for k, q in {"variability": [variability, A.analyze], "drought": [drought, A.analyze_drought], "dry spells in the rainy season": [rainy_season, A.analyze_rainy_season], "onset and cessation": [onset, A.analyze_onset], "return levels": [returns, A.analyze_return_levels], "vegetation": [getattr(vegetation, q) for q in ("_bits", "_coarse", "read_half", "read_zip", "growing_months", "condition", "by_season", "_mean", "_poor", "_trend", "analyze")]}.items():
         parts[k] = q, "", vegetation.METHOD if k == "vegetation" else A.METHODS.get(k, 1)
     return {k: {"version": v, "code": hashlib.sha256(("\n".join(map(text, q)) + more).encode()).hexdigest()[:16]} for k, (q, more, v) in parts.items()}
 
