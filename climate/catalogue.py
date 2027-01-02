@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -30,7 +31,7 @@ LAYERS = {
     "basins": {"url": BUCKET + "geonetwork/aquamaps/hydrobasins_africa.zip", "mb": 4,
                "source": "FAO, Hydrological basins in Africa (from HydroSHEDS and Hydro1K), CC BY 4.0", "page": "https://data.apps.fao.org/catalog/dataset/e54e2014-d23b-402b-8e73-c827628d17f4"},
     "provinces": {"url": BUCKET + "boundaries/GAUL_2024_L1.zip", "mb": 324,
-                  "source": "FAO 2024, Global Administrative Unit Layers (GAUL), level 1, CC BY 4.0", "page": "https://data.apps.fao.org/catalog/iso/34f97afc-6218-459a-971d-5af1162d318a"}}
+                  "source": "FAO. 2024. Global Administrative Unit Layers (GAUL), level 1. https://data.apps.fao.org/?lang=en. Licence: CC-BY-4.0. Cut to the UN boundaries", "page": "https://data.apps.fao.org/catalog/iso/34f97afc-6218-459a-971d-5af1162d318a"}}
 SPELLING = {"Madasgacar": "Madagascar"}                  # in the source
 DETAIL = 0.002                                           # degrees, about 200 m: outlines are simplified to this, far below the size of a cell
 TRIES, SMALL = 30, 4                                     # SMALL: cells; the values of smaller areas are those of their surroundings
@@ -47,7 +48,8 @@ def file(layer: str) -> Path:
 def _fetch(url: str, to: Path, progress=None):
     """A large file, which goes on where it stopped."""
     import requests
-    for n in range(TRIES):
+    n, before, why = 0, -1, "it stayed incomplete"
+    while n < TRIES:
         try:
             have = to.stat().st_size if to.exists() else 0
             with requests.get(url, headers={"User-Agent": "python-client"} | ({"Range": f"bytes={have}-"} if have else {}), stream=True, timeout=(30, 120)) as r:
@@ -57,20 +59,24 @@ def _fetch(url: str, to: Path, progress=None):
                 more = r.status_code == 206
                 size = int(r.headers.get("Content-Length", 0)) + (have if more else 0)
                 with open(to, "ab" if more else "wb") as out:
-                    for block in r.iter_content(1 << 20):
+                    for block in r.iter_content(1 << 16):
                         out.write(block)
                         if progress and size:
                             progress(out.tell(), size)
             if to.stat().st_size >= size:
                 return
         except requests.RequestException as e:
-            if getattr(e.response, "status_code", 500) in (403, 404) or n == TRIES - 1:
-                raise RuntimeError(f"{url.rsplit('/', 1)[1]} could not be fetched from FAO ({type(e).__name__}). Start again later; it goes on where it stopped.") from e
+            why = type(e).__name__
+            if getattr(e.response, "status_code", 500) in (403, 404):
+                break
+        now = to.stat().st_size if to.exists() else 0
+        n, before = (1 if now > before else n + 1), max(now, before)          # a slow line that still moves is not given up
         time.sleep(min(60, 5 * 2 ** n))
-    raise RuntimeError(f"{url.rsplit('/', 1)[1]} is not complete. Start again; it goes on where it stopped.")
+    raise RuntimeError(f"{to.name} could not be fetched from {url.split('/')[2]} ({why}). Start again later; it goes on where it stopped.")
 
 
-def _shapefile(z: Path) -> str:
+def _shapefile(z: Path, to: str) -> str:
+    """Unpacked, because jumping about inside a packed file takes many minutes."""
     import zipfile
     if not zipfile.is_zipfile(z):
         z.unlink(missing_ok=True)
@@ -79,7 +85,9 @@ def _shapefile(z: Path) -> str:
         inside = [n for n in q.namelist() if n.lower().endswith((".shp", ".gpkg"))]
     if len(inside) != 1:
         raise RuntimeError(f"{z.name} holds {len(inside)} layers instead of one; the provider may have changed it. Nothing was written.")
-    return f"/vsizip/{z.as_posix()}/{inside[0]}"
+    with zipfile.ZipFile(z) as q:
+        q.extractall(to)
+    return str(Path(to) / inside[0])
 
 
 def _solid(g: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -130,7 +138,9 @@ def download(layers=None, progress=None) -> dict:
         if not file(k).exists():
             z = folder() / f"{k}.part.zip"
             _fetch(LAYERS[k]["url"], z, (lambda a, b: progress(round(100 * (i + .9 * a / b)), 100 * len(layers))) if progress else None)
-            g = basins(_shapefile(z)) if k == "basins" else provinces(_shapefile(z), countries())
+            with tempfile.TemporaryDirectory(dir=folder(), ignore_cleanup_errors=True) as d:
+                layer = _shapefile(z, d)
+                g = basins(layer) if k == "basins" else provinces(layer, countries())
             g["geometry"] = g.geometry.simplify(DETAIL).make_valid()
             g = g[g.geom_type.isin(["Polygon", "MultiPolygon", "GeometryCollection"])].reset_index(drop=True)
             tmp = folder() / f"{k}.{os.getpid()}.gpkg"

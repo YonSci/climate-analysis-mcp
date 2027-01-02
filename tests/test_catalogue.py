@@ -58,6 +58,34 @@ def test_lists_say_how_large_an_area_is(made):
     assert len(json.dumps(r)) < 3000
 
 
+def test_a_broken_download_goes_on_where_it_stopped(tmp_path, monkeypatch):
+    import requests
+    whole, asked = bytes(range(256)) * 20, []
+
+    class Answer:                                                # each connection brings 500 bytes and breaks; the third brings none
+        def __init__(self, url, headers, **k):
+            self.a = int(headers.get("Range", "bytes=0-")[6:-1]); asked.append(self.a); self.status_code = 206 if self.a else 200; self.headers = {"Content-Length": len(whole) - self.a}
+        def __enter__(self): return self
+        def __exit__(self, *e): pass
+        def raise_for_status(self): pass
+        def iter_content(self, n):
+            if len(asked) != 3: yield whole[self.a:self.a + 500]
+            if self.a + 500 < len(whole): raise requests.ConnectionError("gone")
+    monkeypatch.setattr(requests, "get", Answer); monkeypatch.setattr(catalogue.time, "sleep", lambda s: None); monkeypatch.setattr(catalogue, "TRIES", 3)
+    catalogue._fetch("https://example.org/a.zip", tmp_path / "a"); assert (tmp_path / "a").read_bytes() == whole and asked[:4] == [0, 500, 1000, 1000] and len(asked) > 3 * catalogue.TRIES
+    monkeypatch.setattr(Answer, "iter_content", lambda self, n: iter(())); (tmp_path / "b").write_bytes(b"12")
+    with pytest.raises(RuntimeError, match="b could not be fetched from example.org .it stayed incomplete"): catalogue._fetch("https://example.org/b.zip", tmp_path / "b")
+
+
+def test_the_packed_layer_becomes_the_catalogue(made, monkeypatch):
+    import shutil
+    catalogue.file("basins").unlink(); catalogue._layer.cache_clear()
+    (made / "z").mkdir(); [shutil.copy(f, made / "z") for f in made.glob("b.*")]; packed = shutil.make_archive(str(made / "packed"), "zip", made / "z")
+    monkeypatch.setattr(catalogue, "_fetch", lambda url, to, progress=None: shutil.copy(packed, to))
+    r = catalogue.download(["basins"]); assert r["areas"] == {"basins": 4} and {f.name for f in catalogue.folder().iterdir()} == {"basins.gpkg", "provinces.gpkg"}
+    assert regions.resolve("basin:senqu")[1] == "Senqu (Orange basin)"
+
+
 def test_another_layout_of_the_source_is_refused(made):
     gpd.GeoDataFrame({"iso": ["LSO"]}, geometry=[box(27, -30, 28, -29)], crs=4326).to_file(made / "q.shp")
     with pytest.raises(RuntimeError, match="other columns"): catalogue.provinces(made / "q.shp", regions.countries())

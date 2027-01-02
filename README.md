@@ -312,7 +312,7 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 | Temperature | AgERA5 and ERA5, Copernicus Climate Change Service | Accept the licence in the Climate Data Store; name the source |
 | Vegetation | [PKU GIMMS NDVI V1.2](https://doi.org/10.5281/zenodo.8253971), Li and others 2023 | CC BY 4.0 |
 | River basins | [Hydrological basins in Africa](https://data.apps.fao.org/catalog/dataset/e54e2014-d23b-402b-8e73-c827628d17f4), FAO | CC BY 4.0 |
-| Provinces | [GAUL 2024](https://data.apps.fao.org/catalog/iso/34f97afc-6218-459a-971d-5af1162d318a), level 1, FAO; cut to the countries of the UN boundaries | CC BY 4.0 |
+| Provinces | [GAUL 2024](https://data.apps.fao.org/catalog/iso/34f97afc-6218-459a-971d-5af1162d318a), level 1, FAO; cut to the countries of the UN boundaries | CC BY 4.0. Cite: FAO. 2024. Global Administrative Unit Layers (GAUL). [Accessed on DD Month YYYY]. https://data.apps.fao.org/?lang=en. Licence: CC-BY-4.0 |
 | Boundaries | UN Geodata simplified, UN Geospatial | No commercial use, not to be passed on; name the source and keep the disclaimer on every map |
 | Lakes | Natural Earth | Public domain |
 | Font | Source Sans 3 | SIL Open Font License, in `climate/fonts/` |
