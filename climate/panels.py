@@ -84,7 +84,7 @@ def make_panels(path: str | None = None, variable: str | None = None, periods: l
     fig = figures.map_figure(ps, iso, True, scale)
     source = list(dict.fromkeys(captions.source_line(L.ds) for L in ps))
     used = maps.scale_used(maps._style(ps[0].ds, ps[0].da, ps[0].variable, ps[0].years)[2], first.breaks)
-    foot = ["Source: " + "; ".join(source) + "."] + ["The classes were chosen for this sheet; do not compare its colours with other maps."] * (used == "adaptive") + [f"Boundaries: UN Geospatial. {DISCLAIMER}"]
+    foot = ["Source: " + "; ".join(source) + "."] + ["The classes were chosen for this sheet; do not compare its colours with other maps."] * (used == "adaptive") + [f"Boundaries: UN Geospatial.{regions.credit(here)} {DISCLAIMER}"]
     figures.frame(fig, head, foot)
     folder = Path(folder) if folder else OUTPUTS / "maps" / naming.work_folder(work, label)
     folder.mkdir(parents=True, exist_ok=True)

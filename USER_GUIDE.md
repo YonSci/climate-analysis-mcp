@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-thirty-five-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-thirty-seven-tools)
 
 ## 1. Start using it
 
@@ -90,7 +90,9 @@ Ask "list the indicators" for all of them, with definitions.
 - A group: "ECOWAS", "SADC", "IGAD", "EAC", "Sahel", "East Africa", "West Africa", "Southern Africa" and others. `list_available` shows them all.
 - A box in degrees, in the order south, west, north, east: `bbox:12,-15,17,35`.
 
-- Your own area, such as a river basin. Ask: *"Using the climate tools, add the area in D:\maps\tana.kml and call it Upper Tana."* Then use `area:Upper_Tana` like a country. GeoJSON, KML, KMZ, GeoPackage and Shapefile (`.shp`, or a `.zip` with its `.shx`, `.dbf` and `.prj`) work.
+- A river basin: `basin:Niger`, or a part of one such as `basin:Nile/Blue Nile 1`. Ask: *"... list the sub-basins of the Zambezi."*
+- A province (first administrative level): `province:Kenya/Turkana`. Ask: *"... list the provinces of Ethiopia."* A province or basin of a few grid cells shows the climate of its surroundings. Both need one download: *"... download the areas."*
+- Your own area. Ask: *"Using the climate tools, add the area in D:\maps\tana.kml and call it Upper Tana."* Then use `area:Upper_Tana` like a country. GeoJSON, KML, KMZ, GeoPackage and Shapefile (`.shp`, or a `.zip` with its `.shx`, `.dbf` and `.prj`) work.
 - Many areas from one file: *"... add one area for each value of the column BASIN in D:\maps\basins.zip."*
 - One place: `point:-1.29,36.82` (latitude first, then longitude). Its values are those of its grid cell, about 28 km wide, not of a station. A place gets tables and a chart, but no map and no report.
 - Several at once: *"... compare rainfall and heat in Kenya, Uganda, area:Upper_Tana and point:-1.29,36.82."* The tables and charts are in `outputs/profiles/`.
@@ -232,7 +234,7 @@ The program records these names but can not check who typed them.
 
 There are seventeen kinds of report: climatology, trend, climate change assessment, rainfall variability, temperature, drought (with several timescales), agricultural, livestock, hydroclimate, extremes, country profile, risk evidence, monthly bulletin, climate normals, recent conditions, comparison of two periods, and one event. The last four only describe; they test no trend, and say so. Examples: "Report the recent conditions of Kenya, 2021-2025 against 1991-2020." "Compare 2016-2025 with 1991-2010 for Ethiopia." "Make an event report for Kenya, 20 April to 10 May 2024." For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The thirty-five tools
+## 10. The thirty-seven tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -250,6 +252,8 @@ Claude chooses these for you. The names help if you want to be exact.
 | `assess_data_confidence` | How far the data can be trusted for your region |
 | `get_indicator_definition`, `get_dataset_metadata` | What an indicator or a data set is |
 | `query_results` | Find earlier results |
+| `list_areas` | Names of river basins and provinces |
+| `analyze_vegetation` | Greenness of the vegetation 1982-2022, its trend and condition |
 | `add_area` | Read an own outline from a file |
 | `list_indicators` | All indicators, their definitions, and which can be calculated now |
 | `compute_index` | Yearly indices |

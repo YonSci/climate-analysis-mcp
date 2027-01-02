@@ -111,6 +111,21 @@ Run from this folder, in PowerShell:
 - **Map of support** (`compare_datasets` for rainfall, variables `reliability` and `gauge_support`). Four points, and the weakest decides: gauges in the 1 degree cell (good: in at least half of the months of the last ten years; partial: in 1981-1990 only), correlation of yearly values (limits of `assess_data_confidence`), difference of the means (good within 10 %, weak beyond 25 %) and trends (partial at most if their 95 % intervals do not overlap). The limits are choices of this program, not a measured accuracy. CHIRPS and GPCC share gauges, so agreement is not independent proof, and no national station records were used. Annual rainfall 1981-2025: 62.0 % of the compared area is weakly, 32.9 % partly and 5.1 % better supported. The gauge data come from `download_data(dataset="gpcc")`: GPCC Precipitation Analysis Monthly, version 2025, in cells of 1 degree. Cells of 1 degree are used because only about a fifth of them still has a gauge; the finer files of GPCC would mostly hold interpolated values.
 - **`assess_data_confidence`** applies fixed rules, chosen for this program and not taken from a standard. It asks whether the files passed the checks, whether the product measures the quantity well, how much land has gauges (good from 50 %, weak below 20 %), how well a second data set agrees (correlation good from 0.8, weak below 0.6), and whether the region has at least 10 grid cells. One weak point gives "low", otherwise "medium". It never says "high", because nothing was compared with weather stations.
 
+## Vegetation (NDVI)
+
+- **Data.** PKU GIMMS NDVI V1.2, the version joined with MODIS, 1982-2022, half-monthly, 1/12 degree. Nine cells make one of 0.25 degree if at least five have a value; the two halves make a month. Values that were interpolated, cloudy, snowy or estimated are kept, and their share is a map of its own (`filled`).
+- **Growing season of a cell.** The months in which its mean NDVI of 1982-2010 has passed half of the way from the least green to the greenest month (after White and others 1997). Where the two differ by less than 0.1, every month counts. The year of a cell begins after its least green month, so no season is cut at New Year; a season that crosses it has the number of its January.
+- **Vegetation Condition Index** (Kogan 1995). 100 × (NDVI − lowest) / (highest − lowest), with the lowest and highest value of the same calendar month in 1982-2022. Below 35 is called poor. Because 2011-2022 is part of the range, greening alone makes poor months rarer.
+- **Trend.** Sen's slope and Mann-Kendall test with Hamed-Rao correction and false discovery rate, as for rainfall, on the yearly means of the growing season.
+- **Left out.** Land with a mean NDVI below 0.1, and cells with a missing month.
+- **What it is not.** Greenness is not the weight or quality of forage and does not tell grass from trees or crops. Dense forest saturates the signal. Greening also comes from more carbon dioxide, irrigation and land use. The change of satellites was corrected by the makers of the data; small steps may remain.
+
+## River basins and provinces
+
+- **Basins.** FAO, Hydrological basins in Africa: 25 large basins and 594 sub-basins with a name. One spelling mistake of the source is corrected.
+- **Provinces.** FAO GAUL 2024, level 1. Every province is cut to its country in the UN boundaries, so borders on maps stay those of the United Nations. Where the two differ, a narrow strip of a country can belong to no province.
+- Outlines are simplified to about 200 m. Regional means weight each cell by the part of its area inside the outline, as for countries.
+
 ## Projected change from CMIP6 models
 
 `python -m climate.cmip6 MODEL` fetches daily rainfall, Tmax and Tmin of NASA NEX-GDDP-CMIP6 v2.0; `python -m climate.projections MODEL` calculates yearly indices for 2041-2070 (SSP5-8.5) and for 1981-2010 of the same model, and the difference. A model is never compared with observed years. Thresholds from the baseline (R95pTOT, WSDI) come from the model's own 1981-2010.

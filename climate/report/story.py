@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from .. import __version__, analysis, captions, livestock, onset, registry
+from .. import __version__, analysis, captions, livestock, onset, regions, registry
 from ..drought import MONTHS
 from ..config import ARID_MM, DISCLAIMER, RES, SEASON_MM
 from . import descriptive, stats
@@ -438,7 +438,7 @@ class Story:
 
     def credit(self, only=None):
         names = [captions.SOURCES[k] for k in dict.fromkeys(v["source"] for n, v in self.b.inventory.items() if only is None or n in only)]
-        return {"data": "Data: " + "; ".join(f"{n['name']} (doi:{n['doi']})" for n in names) + ".", "map": f"Boundaries: UN Geospatial. Lakes: Natural Earth. Projection: Africa Albers Equal Area Conic. {DISCLAIMER}"}
+        return {"data": "Data: " + "; ".join(f"{n['name']} (doi:{n['doi']})" for n in names) + ".", "map": f"Boundaries: UN Geospatial. Lakes: Natural Earth.{regions.credit(self.s['region_id'])} Projection: Africa Albers Equal Area Conic. {DISCLAIMER}"}
 
     def limitation(self):
         w = self.w

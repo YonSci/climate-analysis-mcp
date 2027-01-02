@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "climate-analysis-mcp"
+dynamic = ["version"]
+description = "MCP server for climate intelligence across Africa: rainfall, temperature, drought, heat and livestock stress, maps and reproducible reports"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "climate/fonts/LICENSE-SourceSans3.md"]
+requires-python = ">=3.13,<3.14"
+keywords = ["climate", "Africa", "drought", "rainfall", "temperature", "MCP", "CHIRPS", "ERA5"]
+classifiers = ["Programming Language :: Python :: 3.13", "Topic :: Scientific/Engineering :: Atmospheric Science", "Intended Audience :: Science/Research"]
+# The tested versions, as in requirements.txt (a test compares the two lists). Install into an environment of its own.
+dependencies = [
+    "mcp[cli]==2.4.1",
+    "xarray==2026.7.0",
+    "xclim==0.61.1",
+    "numpy==2.3.2",
+    "pandas==2.2.3",
+    "scipy==1.17.1",
+    "dask==2026.3.0",
+    "netCDF4==1.7.4",
+    "h5netcdf==1.8.1",
+    "h5py==3.16.0",
+    "bottleneck==1.6.0",
+    "rasterio==1.5.0",
+    "rioxarray==0.22.0",
+    "geopandas==1.1.3",
+    "shapely==2.0.6",
+    "pyproj==3.7.2",
+    "regionmask==0.13.0",
+    "cartopy==0.25.0",
+    "matplotlib==3.10.9",
+    "cdsapi==0.7.7",
+    "requests==2.32.3",
+    "pyyaml==6.0.3",
+    "psutil==7.2.2",
+    "pymannkendall==1.4.3",
+    "jinja2==3.1.6",
+    "python-docx==1.2.0",
+    "pypdf==7.4.2",
+    "pypdfium2==5.16.1",
+    "lxml==6.2.1",
+]
+
+[project.urls]
+Documentation = "https://yonsci.github.io/climate-analysis-mcp/"
+Source = "https://github.com/YonSci/climate-analysis-mcp"
+Changes = "https://github.com/YonSci/climate-analysis-mcp/blob/main/CHANGELOG.md"
+
+[project.scripts]
+climate-analysis-mcp = "climate_analysis_server:main"
+
+[tool.hatch.version]
+path = "climate/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["climate", "server.py", "requirements.txt", "data/country_groups.yaml", "data/boundaries/lakes.geojson", "README.md", "LICENSE"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["climate"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"server.py" = "climate_analysis_server.py"
+"requirements.txt" = "climate/shipped/requirements.txt"
+"data/country_groups.yaml" = "climate/shipped/country_groups.yaml"
+"data/boundaries/lakes.geojson" = "climate/shipped/boundaries/lakes.geojson"

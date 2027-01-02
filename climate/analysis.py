@@ -28,9 +28,9 @@ def inputs(name: str) -> list[str]:
 
 
 # Why a cell has no value. Stored in every result file as the coordinate `exclusion`.
-ANALYSED, NO_DATA, ARID, DRY_SEASON, FEW_WET_DAYS, NO_RAINS, OTHER, SOIL_BREAKS = range(8)
+ANALYSED, NO_DATA, ARID, DRY_SEASON, FEW_WET_DAYS, NO_RAINS, OTHER, SOIL_BREAKS, BARE_LAND = range(9)
 REASONS = ("analysed", "no complete input data or outside the region", f"mean annual rainfall below {ARID_MM:.0f} mm", f"mean rainfall of the season below {SEASON_MM:.0f} mm",
-           "too few wet days in the baseline", "the fixed months are not a rainy season", "the definition gives no value here", f"ERA5 soil moisture has breaks where the annual rainfall is below {SOIL_MM:.0f} mm")
+           "too few wet days in the baseline", "the fixed months are not a rainy season", "the definition gives no value here", f"ERA5 soil moisture has breaks where the annual rainfall is below {SOIL_MM:.0f} mm", "bare or nearly bare land (mean NDVI below 0.1)")
 
 
 def with_reasons(ds, covered, **why):
@@ -127,7 +127,7 @@ def available() -> dict:
         "spi_months": list(drought.SCALES), "seasons": ["annual", *SEASONS],
         "baseline": f"{BASELINE[0][:4]}-{BASELINE[1][:4]}",
         "default_end_year": {d: last_year(v) if all(years_on_disk(n) for n in v) else None for d, v in DATASETS.items()},
-        "regions": "Africa, any country name or ISO3 code, a group id, a box (bbox:south,west,north,east) an own area (area:NAME, made with add_area) or a place (point:latitude,longitude)", "own_areas": regions._area_names(),
+        "regions": "Africa, any country name or ISO3 code, a group id, a box (bbox:south,west,north,east), a river basin or province (basin:NAME, province:COUNTRY/NAME, see list_areas), an own area (area:NAME, made with add_area) or a place (point:latitude,longitude)", "own_areas": regions._area_names(),
         "groups": {g["id"]: f"{g['name']} ({g['countries']})" for g in regions.group_list()},
         "results": sorted(str(f.relative_to(OUTPUTS)) for f in OUTPUTS.rglob("*.nc"))[-40:],
         "output_folder": str(OUTPUTS),

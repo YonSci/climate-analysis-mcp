@@ -12,13 +12,13 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from .config import BOUNDARIES, DATA, MIN_FREE_GB, OUTPUTS, PROJECT
+from .config import BOUNDARIES, DATA, MIN_FREE_GB, OUTPUTS, PROJECT, SHIPPED
 
 
 def packages() -> list[str]:
     """Packages that are missing or have another version than requirements.txt asks for."""
     out = []
-    for line in (PROJECT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+    for line in (SHIPPED if SHIPPED.is_dir() else PROJECT).joinpath("requirements.txt").read_text(encoding="utf-8").splitlines():
         m = re.match(r"([A-Za-z0-9_.-]+)(?:\[.*?\])?==(\S+)", line)
         if m:
             try:
@@ -38,8 +38,11 @@ def shared_packages() -> bool:
 
 def server_tools() -> int:
     import asyncio
-    sys.path.insert(0, str(PROJECT))
-    import server
+    if SHIPPED.is_dir():
+        import climate_analysis_server as server
+    else:
+        sys.path.insert(0, str(PROJECT))
+        import server
     return len(asyncio.run(server.mcp.list_tools()))
 
 

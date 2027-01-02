@@ -133,7 +133,7 @@ def status(job_id: str | None = None) -> dict:
     return out | {k: j[k] for k in ("result", "error") if k in j}
 
 
-CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "usual_seasons", "compare_regions", "assess_risk")
+CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "usual_seasons", "compare_regions", "assess_risk", "analyze_vegetation")
 FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_timeseries", "compare_datasets", "analyze_compound_events")          # in fields.py
 
 
@@ -177,6 +177,12 @@ def _run(job_id):
         elif j["kind"] == "download" and a["dataset"] == "gpcc":
             from . import gpcc
             res = gpcc.download(progress)
+        elif j["kind"] == "download" and a["dataset"] in ("areas", "ndvi"):
+            from . import catalogue, vegetation
+            res = (catalogue if a["dataset"] == "areas" else vegetation).download(progress=progress)
+        elif j["kind"] == "analyze_vegetation":
+            from . import vegetation
+            res = vegetation.analyze(progress=progress, **a)
         elif j["kind"] == "compute_projection":
             from . import projections
             res = projections.compute_projection(progress=progress, **a)

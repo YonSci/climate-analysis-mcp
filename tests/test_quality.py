@@ -288,7 +288,7 @@ def test_soil_moisture_is_left_out_where_era5_has_breaks(data):
             c = z.sel(latitude=LAT[1], longitude=LON[1]); assert np.isnan(float(c[v])) and int(c.exclusion) == analysis.SOIL_BREAKS and int(np.isfinite(z[v]).sum()) > 5
             assert "breaks" in maps._style(z.load(), z[v], v, None)[4]
             c = z.sel(latitude=LAT[2], longitude=LON[2]); assert np.isnan(float(c[v])) and int(c.exclusion) == analysis.NO_DATA
-    assert len(analysis.REASONS) == analysis.SOIL_BREAKS + 1
+    assert len(analysis.REASONS) == analysis.BARE_LAND + 1
 
 
 def test_agera5_humidity_is_read_by_the_name_in_the_files(tmp_path, monkeypatch):
