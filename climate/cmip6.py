@@ -45,6 +45,7 @@ SIDES = {"west": (334.13, 359.88, -25.875, 104), "east": (0.13, 57.88, 0.125, 23
 AT_ONCE = 6
 PAUSES = (10, 30, 60, 120, 300)                     # seconds; the last is repeated
 ROOM_GB = 1.0                                       # free memory for one year of Africa; with less the download waits
+NETCDF = threading.Lock()                           # the NetCDF library crashes when two threads use it at the same time
 TRIES = 60                                          # about four and a half hours without any success for one piece
 
 
@@ -112,7 +113,7 @@ def _tidy(model):
 
 def _read(f: Path, model, name, year, month, side) -> xr.DataArray:
     """A piece, if it is exactly what was asked for."""
-    with xr.open_dataset(f, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)) as d:
+    with NETCDF, xr.open_dataset(f, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)) as d:
         x = d[name].load()
     if [t.strftime("%Y-%m-%d") for t in x.time.values] != days(model, year, month):
         raise Incomplete(f"{x.sizes['time']} days instead of {len(days(model, year, month))}")
@@ -211,7 +212,8 @@ def world(model, scenario, name, year, md5: str, stop: threading.Event) -> Path:
 
 
 def _africa(f: Path, model, name, year):
-    """Month by month, the two sides of Africa of a file of the whole world: first day, first column and values."""
+    """Month by month, the two sides of Africa of a file of the whole world: first day, first column and values.
+    Needs no lock: on this route the other threads only fetch and never open a NetCDF file."""
     lat, lon = grid()
     with xr.open_dataset(f, decode_times=xr.coders.CFDatetimeCoder(use_cftime=True)) as d:
         x = d[name]
@@ -235,7 +237,7 @@ def usable(model, scenario, name, year) -> bool:
     if not f.exists():
         return False
     try:
-        with patient(xr.open_dataset, f) as d:
+        with NETCDF, patient(xr.open_dataset, f) as d:
             return list(pd.DatetimeIndex(d.time.values).strftime("%Y-%m-%d")) == days(model, year)
     except Exception:
         log.warning("%s can not be read and will be made again", f.name)
@@ -274,7 +276,8 @@ def join(model, scenario, name, year, pieces: dict | Path) -> dict:
     f = file(model, scenario, name, year)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(f".{os.getpid()}.part")
-    da.to_netcdf(tmp, engine="netcdf4", encoding={name: {"zlib": True, "complevel": 4, "shuffle": True, "dtype": "float32", "_FillValue": np.float32(np.nan), "chunksizes": (min(92, len(t)), 74, 84)}})
+    with NETCDF:
+        da.to_netcdf(tmp, engine="netcdf4", encoding={name: {"zlib": True, "complevel": 4, "shuffle": True, "dtype": "float32", "_FillValue": np.float32(np.nan), "chunksizes": (min(92, len(t)), 74, 84)}})
     replace(tmp, f)
     for q in pieces.values() if isinstance(pieces, dict) else [pieces]:
         _drop(q)

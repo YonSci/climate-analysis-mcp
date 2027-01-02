@@ -21,7 +21,7 @@ class Service:
         x = np.array([q.dayofyr for q in t], "float32")[:, None, None] + np.where(lon > 180, lon - 360, lon).astype("float32") / 100 + LAT.astype("float32")[:, None] / 1000
         x = (x / 86400 if name == "pr" else 273.15 + x / 10).astype("float32"); x[:, 0, 0] = np.nan
         f = self.folder / f"answer{len(self.asked)}.nc"
-        xr.DataArray(x, dims=("time", "lat", "lon"), coords={"time": t, "lat": LAT, "lon": lon}, name=name).to_netcdf(f)
+        with cmip6.NETCDF: xr.DataArray(x, dims=("time", "lat", "lon"), coords={"time": t, "lat": LAT, "lon": lon}, name=name).to_netcdf(f)
         r = requests.Response(); r.status_code = 404 if fault == "gone" else 200; r._content, r._content_consumed = f.read_bytes(), True; f.unlink(); return r
 
 
@@ -57,6 +57,18 @@ def test_a_missing_file_is_named_and_the_others_are_kept(service):
     with pytest.raises(RuntimeError, match="1 files are missing.*pr ssp585 2041"): cmip6.download("MRI-ESM2-0")
     assert not cmip6.file("MRI-ESM2-0", "ssp585", "pr", 2041).exists() and cmip6.usable("MRI-ESM2-0", "historical", "pr", 1984)
     n = len(service.asked); cmip6.download("MRI-ESM2-0"); assert len(service.asked) == n + 1          # only the missing piece
+
+
+def test_only_one_thread_uses_the_netcdf_library(service, monkeypatch):
+    """Two at the same time crash Python (seen on Linux)."""
+    monkeypatch.setattr(cmip6, "AT_ONCE", 6); opened, written, without = xr.open_dataset, xr.DataArray.to_netcdf, []
+    def watch(do):
+        def f(*a, **k):
+            if not cmip6.NETCDF.locked(): without.append(do.__name__)
+            return do(*a, **k)
+        return f
+    monkeypatch.setattr(cmip6.xr, "open_dataset", watch(opened)); monkeypatch.setattr(xr.DataArray, "to_netcdf", watch(written))
+    assert cmip6.download("MRI-ESM2-0")["files"] == 2 and not without
 
 
 def test_unknown_model():
