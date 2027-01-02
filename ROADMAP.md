@@ -16,4 +16,4 @@ Plans, not promises. What exists today is in [docs/architecture.md](docs/archite
 | Crop calendars and crop water need; vegetation data newer than 2022 | 04 |
 | Seasonal forecasts | 01 |
 | French reports and documentation | 06 |
-| A small example data set, and the package on PyPI | all |
+| The package on PyPI | all |

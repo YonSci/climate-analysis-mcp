@@ -9,6 +9,9 @@ outputs/
 data/raw/
 data/africa/
 data/areas/
+data/catalogue/
+data/vegetation/
+/demo/
 data/exposure/
 data/*.nc
 

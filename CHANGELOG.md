@@ -9,6 +9,10 @@ Newest first. Dates are those of the commits. Results of older versions stay rea
 - Vegetation and forage conditions from satellite greenness, 1982-2022 (`analyze_vegetation`): growing season, change, trend, Vegetation Condition Index, maps.
 - A [documentation website](https://yonsci.github.io/climate-analysis-mcp/), made from the files of this repository.
 - Installation as a Python package, and a container.
+- A small real data set of Lesotho, 1981-2025, to try the program without the long downloads: `python -m climate.demo`.
+
+**Corrected**
+- Two analyses at the same time could stop with "HDF error" when one read a monthly file that the other was just replacing. It now tries again.
 
 ## 1.15 (2 January 2027)
 

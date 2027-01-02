@@ -164,6 +164,8 @@ On Linux or macOS use `python3.13 -m venv .venv`, `.venv/bin/python` and `requir
 
 Rainfall is enough for rainfall trends, SPI, dry spells, heavy rain and reports. Temperature needs a free account of the [Copernicus Climate Data Store](https://cds.climate.copernicus.eu): accept the licence of each dataset there and put your own key in `.cdsapirc` in your home folder. Never put a key in this folder. PDF reports need Edge or Chrome.
 
+**To try it without the long downloads:** `python -m climate.demo` fetches a small real data set of one country, Lesotho 1981-2025, into a folder of its own and says how to use it.
+
 **Two other ways** for people who do not want to change the code:
 
 - **As a package**, in an environment of its own: `pip install git+https://github.com/YonSci/climate-analysis-mcp.git`. The command `climate-analysis-mcp` starts the server. Data and results are then in `climate-analysis-mcp` in your home folder; `CLIMATE_MCP_HOME` sets another one.

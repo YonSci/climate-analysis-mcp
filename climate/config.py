@@ -137,8 +137,8 @@ def patient(do, *a, **k):
     for n in range(60):
         try:
             return do(*a, **k)
-        except PermissionError:
-            if n == 59:
+        except OSError as e:                        # NetCDF calls a file that is being replaced an "HDF error" (-101), and a damaged one too: that is given up after 3 seconds
+            if n == 59 or not (isinstance(e, PermissionError) or e.errno == -101 and n < 12):
                 raise
             time.sleep(0.25)
 
