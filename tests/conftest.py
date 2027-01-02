@@ -2,7 +2,7 @@
 import pytest
 
 KIND = {"test_climate": "scientific", "test_indicators": "scientific", "test_quality": "integration", "test_areas": "integration", "test_periods": "integration", "test_risk": "unit", "test_tools": "integration",
-        "test_interpretation": "integration", "test_report": "integration", "test_server": "integration", "test_products": "publication", "test_publication": "publication", "test_required": "scientific", "test_cmip6": "integration", "test_projections": "scientific", "test_phase2": "scientific", "test_modules": "unit", "test_review": "integration", "test_livestock": "scientific", "test_described": "integration", "test_catalogue": "integration", "test_vegetation": "scientific", "test_package": "unit"}
+        "test_interpretation": "integration", "test_report": "integration", "test_server": "integration", "test_products": "publication", "test_publication": "publication", "test_required": "scientific", "test_cmip6": "integration", "test_projections": "scientific", "test_phase2": "scientific", "test_modules": "unit", "test_review": "integration", "test_livestock": "scientific", "test_described": "integration", "test_catalogue": "integration", "test_vegetation": "scientific", "test_package": "unit", "test_review3": "integration", "test_stations": "scientific"}
 KINDS = {"unit": "single rules and functions", "integration": "files, jobs, reports and the server together", "scientific": "results against known answers or an independent calculation", "publication": "maps, sheets and layouts"}
 
 

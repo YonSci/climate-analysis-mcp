@@ -37,6 +37,26 @@ def test_condition_index_runs_from_0_to_100_in_every_month():
     i = np.argsort(x[:, 3, 2]); assert (np.diff(v[i, 3, 2]) >= 0).all()
 
 
+def test_months_without_an_index_are_not_counted_as_good():
+    use = np.ones((12, 3), bool); v = np.full((12, 3), 80.); v[:3, 0] = 10; v[9:, 0] = np.nan; v[:, 1] = np.nan; v[:4, 2] = np.nan
+    assert np.allclose(V._poor(v, use), [100 * 3 / 9, np.nan, np.nan], equal_nan=True) and np.allclose(V._mean(v, use), [(30 + 480) / 9, np.nan, np.nan], equal_nan=True) and V._known(v, use).round().tolist() == [75, 0, 67]
+
+
+def test_land_that_never_changes_has_no_share_of_poor_months(made):
+    x = made.ndvi.values; x[:, :, 6] = .5; V._write(made.assign(ndvi=(made.ndvi.dims, x)), V.file()); r = V.analyze("Lesotho"); ds = xr.load_dataset(r["grid_file"]); c = ds.sel(longitude=LON[6])
+    seen = c["mean"].notnull().values; assert seen.any() and c.poor_months.isnull().all() and c.poor_months_recent.isnull().all() and c.vci.isnull().all() and (c.vci_coverage.values[seen] == 0).all() and (c.exclusion.values[seen] == analysis.OTHER).all()
+    assert (ds.sel(longitude=LON[3]).vci_coverage.dropna("latitude") == 100).all() and r["vci_months_with_value_pct"] < 100
+
+
+def test_a_fixed_reference_period_of_the_index(made):
+    x = np.arange(41.)[:, None, None] * np.ones((1, 12, 1)); v = V.condition(x, slice(0, 29))[:, 0, 0]; assert v[0] == 0 and v[14] == pytest.approx(50) and (v[28:] == 100).all()      # greener than ever in the reference: 100
+    a, b = V.analyze("Lesotho"), V.analyze("Lesotho", vci_reference=[1982, 2010]); assert a["vci_reference"] == "1982-2022" and b["vci_reference"] == "1982-2010" and a["grid_file"] != b["grid_file"]
+    with xr.open_dataset(a["grid_file"]) as p, xr.open_dataset(b["grid_file"]) as q: assert p.attrs["signature"] != q.attrs["signature"] and float(q.vci.mean()) > float(p.vci.mean()) and np.allclose(p["mean"], q["mean"], equal_nan=True)
+    with xr.open_dataset(b["grid_file"]) as q: assert "1982–2010" in " ".join(captions._method(q, "vci", type("p", (), {})))
+    for bad in ([1982, 1990], [1979, 2010], [2000], "x"):
+        with pytest.raises(ValueError, match="vci_reference"): V.plan("Lesotho", 2011, 2022, None, bad)
+
+
 def plain(x):
     """One cell, month by month."""
     s = pd.Series(x, T); clim = s["1982":"2010"].groupby(s["1982":"2010"].index.month).mean(); low, high = clim.min(), clim.max()

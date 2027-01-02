@@ -12,10 +12,22 @@ import xarray as xr
 
 from . import __version__, names as naming
 from .config import NOT_MAPPED, OUTPUTS, RES, replace
+from .drought import DATES
 from .other_baseline import follows_file
 
 NODATA = -9999.0
 MAX_ZOOM = 6            # a cell of 0.25 degree is about 11 pixels wide there; more zoom shows nothing new
+
+
+CLASSES = ("significant", "exclusion", "seasons")                 # codes and counts of which the mean says nothing
+
+
+def overview(da: xr.DataArray) -> str:
+    """How the smaller copies for zooming out are made. Classes: the most frequent one. Dates, which can not be averaged over New Year, and p-values: the nearest cell. All else: the mean."""
+    n = str(da.name)
+    if "flag_values" in da.attrs or "flag_meanings" in da.attrs or n in CLASSES or n.endswith("_significant") or da.dtype.kind in "bi" and not n.startswith("days_removed"):
+        return "mode"
+    return "nearest" if n == "p_value" or n.endswith("_p") or str(da.attrs.get("units", "")).startswith(("day of the year", "month of the year")) or n in DATES else "average"
 
 
 def cog(da: xr.DataArray, path: Path, tags: dict) -> Path:
@@ -26,17 +38,18 @@ def cog(da: xr.DataArray, path: Path, tags: dict) -> Path:
     from rasterio.transform import from_origin
     x = da.transpose(..., "latitude", "longitude").sortby("latitude", ascending=False).sortby("longitude")
     v = x.values.reshape(-1, *x.shape[-2:]).astype("float32")
+    how = overview(da)
     bands = [str(y) for y in x.time.dt.year.values] if "time" in x.dims else [str(da.name)]
     place = from_origin(float(x.longitude[0]) - RES / 2, float(x.latitude[0]) + RES / 2, RES, RES)
     with MemoryFile() as m:
         with m.open(driver="GTiff", height=v.shape[1], width=v.shape[2], count=len(v), dtype="float32", crs="EPSG:4326", transform=place, nodata=NODATA) as f:
             f.write(np.where(np.isfinite(v), v, NODATA))
-            f.update_tags(**{k: str(t) for k, t in tags.items()})
+            f.update_tags(**{k: str(t) for k, t in tags.items()}, overview_resampling=how)
             for i, b in enumerate(bands, 1):
                 f.set_band_description(i, b)
         tmp = path.with_suffix(f".{os.getpid()}.tif")
         with m.open() as f, rasterio.Env():
-            copy(f, tmp, driver="COG", compress="DEFLATE", predictor="FLOATING_POINT", overview_resampling="average")
+            copy(f, tmp, driver="COG", compress="DEFLATE", predictor="FLOATING_POINT", overview_resampling=how)
     replace(tmp, path)
     return path
 

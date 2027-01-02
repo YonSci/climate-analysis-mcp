@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, areas, catalogue, compare, fields, gis, jobs, knowledge, maps, modules, other_baseline, regions, registry, returns, risk, vegetation
+from climate import analysis, areas, catalogue, compare, fields, gis, jobs, knowledge, maps, modules, other_baseline, regions, registry, returns, risk, stations, vegetation
+from climate import cmip6, projections
 from climate.config import BASE, DATA, baseline_years
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES
@@ -73,11 +74,11 @@ def list_indicators(category: str | None = None) -> dict:
 
 
 @tool
-def download_data(dataset: Dataset | Literal["gpcc", "ndvi", "areas"], start_year: int = 1981, end_year: int | None = None) -> dict:
+def download_data(dataset: Dataset | Literal["gpcc", "ndvi", "areas", "stations"], start_year: int = 1981, end_year: int | None = None) -> dict:
     """Start or resume a background download for all of Africa: 'chirps' (daily rainfall), 'agera5' (daily Tmax and Tmin), 'era5_monthly' (monthly mean temperature),
     'era5_moisture' (monthly dew point and soil moisture) or 'agera5_humidity' (daily vapour pressure, several hours for the full record).
     'gpcc' is the monthly rain-gauge analysis of Deutscher Wetterdienst for compare_datasets (1 degree, from 1981 to its newest month, about 180 MB; the years asked for do not matter).
-    'areas' is the catalogue of river basins and provinces of FAO for list_areas (330 MB once). 'ndvi' is the greenness of the vegetation 1982-2022 for analyze_vegetation (2.7 GB once, 0.2 GB kept). The years do not matter for these two either.
+    'areas' is the catalogue of river basins and provinces of FAO for list_areas (330 MB once). 'ndvi' is the greenness of the vegetation 1982-2022 for analyze_vegetation (2.7 GB once, 0.2 GB kept). 'stations' are long daily records of weather stations of NOAA for validate_with_stations (about 50 MB of lists, then one small file each). The years do not matter for these three either.
     Years already on disk are skipped. The default end is last year (complete years; its data appear in the course of January, final ERA5 about three months after the month). The full record takes hours; era5_monthly is one small request.
     With the present year as end_year, its finished months are downloaded too. They can be checked, but analyses use complete years only."""
     last = last_full_year()
@@ -87,7 +88,7 @@ def download_data(dataset: Dataset | Literal["gpcc", "ndvi", "areas"], start_yea
     if not 1981 <= start_year <= end_year:
         raise ValueError(f"Years must satisfy 1981 <= start_year <= end_year <= {last + 1}.")
     DATA.mkdir(parents=True, exist_ok=True)
-    if dataset in ("gpcc", "ndvi", "areas"):
+    if dataset in ("gpcc", "ndvi", "areas", "stations"):
         return jobs.start("download", {"dataset": dataset})
     return jobs.start("download", dict(dataset=dataset, start_year=start_year, end_year=end_year))
 
@@ -303,10 +304,11 @@ def analyze_rainy_season(region: str = "Africa", season: Literal["main", "second
 
 
 @tool
-def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "main", dates: Literal["yearly", "usual"] = "yearly", end_year: int | None = None, baseline: list[int] | None = None) -> dict:
+def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "main", dates: Literal["yearly", "usual"] = "yearly", end_year: int | None = None, baseline: list[int] | None = None, windows: Literal["fixed", "usual"] = "fixed") -> dict:
     """Start an analysis of the start, end and length of the rainy season in every cell, false starts and years without onset, with the change since the baseline (default [1981, 2010]; it needs 10 later years) and trends.
     Rain-based rules, the same everywhere: 20 mm in 3 days and no 10 dry days in the next 30; the end comes when a soil store of 100 mm is empty. They are not the dates of a crop or a national service.
-    dates='usual' gives instead the normal season of the average year, found from the rain itself without fixed months: one or two seasons per cell, their start, end, length and share of the rain. Use it for "when does the rainy season normally start"; season and end_year do not apply."""
+    dates='usual' gives instead the normal season of the average year, found from the rain itself without fixed months: one or two seasons per cell, their start, end, length and share of the rain. Use it for "when does the rainy season normally start"; season and end_year do not apply.
+    windows, for yearly dates: 'fixed' searches in the same months for a whole region (national and regional calendars; season='main' is the first season of the year). 'usual' searches around the season that the mean year of each cell shows, which suits countries with several rainfall regimes, such as Ethiopia; there 'main' is the season with more rain in the cell."""
     regions.resolve(region)
     if dates == "usual":
         a, b = baseline_years(baseline)
@@ -314,16 +316,35 @@ def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "m
         return start("usual_seasons", baseline, dict(region=region))
     end_year = analysis.last_year(["pr"]) if end_year is None else end_year
     analysis.need(["pr"], 1981, end_year)
-    return start("analyze_onset", baseline, dict(region=region, season=season, end_year=end_year))
+    return start("analyze_onset", baseline, dict(region=region, season=season, end_year=end_year) | ({"windows": windows} if windows != "fixed" else {}))
 
 
 @tool
-def analyze_vegetation(region: str = "Africa", start_year: int = 2011, end_year: int = vegetation.LAST, year: int | None = None) -> dict:
+def analyze_vegetation(region: str = "Africa", start_year: int = 2011, end_year: int = vegetation.LAST, year: int | None = None, vci_reference: list[int] | None = None) -> dict:
     """Start an analysis of vegetation and forage conditions from satellite greenness (NDVI, 1982-2022, half-monthly data made monthly): mean of the growing season of each place, its change between 1982-2010 and start_year..end_year,
     its trend with a test, the Vegetation Condition Index (VCI) of one year (default end_year), and the share of growing-season months with poor vegetation (VCI below 35). Gives a file for maps and a table of all years.
+    vci_reference: first and last of at least 20 years, whose lowest and highest values make 0 and 100 of the VCI (default [1982, 2022]); use the same ones for results that are to be compared.
     NDVI is greenness, not the amount or quality of forage, and the record ends in 2022: never describe present pastures with it. Needs download_data with dataset='ndvi' once. It has no free baseline."""
-    vegetation.plan(region, start_year, end_year, year)
-    return jobs.start("analyze_vegetation", dict(region=region, start_year=start_year, end_year=end_year, year=year))
+    vegetation.plan(region, start_year, end_year, year, vci_reference)
+    return jobs.start("analyze_vegetation", dict(region=region, start_year=start_year, end_year=end_year, year=year, vci_reference=vci_reference))
+
+
+@tool
+def analyze_projection(model: Literal[tuple(cmip6.MODELS)], indicators: list[str] | None = None) -> dict:
+    """Start the projected change for 2041-2070 under SSP5-8.5 against 1981-2010 of the same CMIP6 model (NASA NEX-GDDP-CMIP6, all of Africa). indicators: rainfall, tmax, tmin and annual indices of rainfall, Tmax and Tmin; default a set of 11.
+    Needs the daily files of the model (21 GB or more), which are fetched only from the command line; the answer says so if they are missing. Gives a map file for each indicator, with mean_historical, mean_future and change, and a list of every temperature above 56.7 degC with the decision to keep or remove it.
+    One model and one run: never call the result the expected future of a place, and pass the notes on. SSP5-8.5 is a scenario with very high emissions, not a forecast. The change is not tested."""
+    which, _ = projections.plan(model, indicators)
+    return jobs.start("compute_projection", dict(model=model, indicators=which))
+
+
+@tool
+def validate_with_stations(variable: Literal["rainfall", "tmax", "tmin", "onset"] = "rainfall", region: str = "Africa", start_year: int = 1981, end_year: int | None = None, file: str | None = None, work: str | None = None) -> dict:
+    """Start a comparison of the grid data with weather stations: bias, mean absolute error, RMSE and correlation of monthly rainfall, daily Tmax or Tmin, wet days found and missed, or the yearly dates of onset and end of the rainy season. Gives a table with one row for each station and medians for Africa and each climate zone.
+    file: a CSV of the user with the columns station, latitude, longitude, date (2015-04-30) and pr (mm), tasmax or tasmin (degC), if possible elevation (m). Without a file, stations of NOAA (GHCN-Daily), after download_data with dataset='stations'.
+    Always pass on 'independence': CHIRPS is made with rain gauges, so its comparison with them is no independent proof. A station is one place, a grid value the mean of about 28 km."""
+    _, _, end_year = stations.plan(variable, region, start_year, end_year, file)
+    return jobs.start("validate_with_stations", dict(variable=variable, region=region, start_year=start_year, end_year=end_year, file=file, work=work))
 
 
 @tool
@@ -442,7 +463,15 @@ def cancel_job(job_id: str) -> dict:
 
 
 def main():
-    mcp.run()
+    """Without arguments the server talks to the program that started it. With --http it waits for connections of this computer only."""
+    import argparse
+    p = argparse.ArgumentParser(description="MCP server of the Africa climate tools")
+    p.add_argument("--http", nargs="?", type=int, const=8000, metavar="PORT", help="Streamable HTTP at http://127.0.0.1:PORT/mcp (default port 8000), for programs on this computer. There is no login, so it can not be opened to a network.")
+    port = p.parse_args().http
+    if port is None:
+        mcp.run()
+    else:
+        mcp.run("streamable-http", host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

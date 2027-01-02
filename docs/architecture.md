@@ -28,7 +28,7 @@ Observations, reanalysis, forecasts and projections on one grid.
 |---|---|---|
 | Observations | built | Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981; monthly greenness of the vegetation from satellites (PKU GIMMS NDVI), 1982 to 2022 |
 | Reanalysis | built | AgERA5 daily temperature and humidity; ERA5 monthly temperature, humidity and soil moisture |
-| Projections | partly | NASA NEX-GDDP-CMIP6, one model at a time, SSP5-8.5; run from the command line, without a tool for the assistant |
+| Projections | partly | NASA NEX-GDDP-CMIP6, one model at a time, SSP5-8.5 (analyze_projection); the daily files are fetched from the command line, and models are not combined yet |
 | Forecasts | missing | No seasonal or weather forecast is read |
 
 **Tools:** `list_available`, `download_data`, `get_dataset_metadata`
@@ -43,11 +43,12 @@ Integrity, uncertainty and comparison of data sets.
 |---|---|---|
 | Integrity | built | Missing days, gaps, units, impossible values and grid changes; calculations refuse data that did not pass |
 | Uncertainty | built | Confidence limits, corrected significance, and a graded confidence with its reasons |
-| Cross-dataset comparison | partly | Rainfall with the rain gauges of GPCC, and mean temperature with a second product; no weather stations and no independent satellite product |
+| Cross-dataset comparison | partly | Rainfall with the rain gauges of GPCC, and mean temperature with a second product; no independent satellite product |
+| Weather stations | partly | Rainfall, Tmax, Tmin and the dates of the rainy season against daily stations of NOAA or a file of the user; CHIRPS is not independent of rain gauges, and no national service has checked the results |
 
-**Tools:** `check_data`, `compare_datasets`, `assess_data_confidence`
+**Tools:** `check_data`, `compare_datasets`, `validate_with_stations`, `assess_data_confidence`
 
-**Files:** `climate/quality.py`, `climate/knowledge.py`, `climate/doctor.py`
+**Files:** `climate/quality.py`, `climate/knowledge.py`, `climate/doctor.py`, `climate/stations.py`
 
 ## 03 Climate analysis engine
 
@@ -60,7 +61,7 @@ Climatology, variability, extremes and trends.
 | Extremes | built | Indices of heavy rain, heat and cold, heatwaves, return levels and hot-dry months |
 | Trends | built | Sen's slope, Mann-Kendall test with Hamed-Rao correction and false discovery rate |
 
-**Tools:** `list_indicators`, `get_indicator_definition`, `compute_index`, `analyze_variability`, `compute_climatology`, `compute_anomaly`, `compute_trend`, `compare_periods`, `extract_timeseries`, `analyze_return_levels`, `analyze_compound_events`
+**Tools:** `list_indicators`, `get_indicator_definition`, `compute_index`, `analyze_variability`, `compute_climatology`, `compute_anomaly`, `compute_trend`, `compare_periods`, `extract_timeseries`, `analyze_return_levels`, `analyze_compound_events`, `analyze_projection`
 
 **Files:** `climate/analysis.py`, `climate/indices.py`, `climate/methods.py`, `climate/registry.py`, `climate/variability.py`, `climate/returns.py`, `climate/fields.py`, `climate/periods.py`, `climate/event.py`, `climate/projections.py`, `climate/other_baseline.py`
 
@@ -71,7 +72,7 @@ SPI, SPEI, onset, cessation and agricultural conditions.
 | Part | State | What there is |
 |---|---|---|
 | SPI and SPEI | built | 1 to 48 months, events and area in drought; SPEI with two evapotranspiration formulas; also soil moisture |
-| Onset and cessation | built | In every year, and the usual season of the average year |
+| Onset and cessation | built | In every year, in fixed months or around the usual season of each place, and the usual season of the average year |
 | Agricultural conditions | partly | Dry spells, water balance, aridity, growing degree days and heat; no crop calendars, crop water need or yields |
 | Vegetation and forage | partly | Greenness of the growing season, its trend, and the Vegetation Condition Index from 1982 to 2022; greenness is not the amount or quality of forage, and there are no newer years |
 | Heat stress of livestock | partly | Temperature-humidity index with limits for six kinds of animals: days, longest run and intensity; no breeds, camels, shade, wind or sun |
@@ -120,7 +121,7 @@ Bulletins, monitoring workflows and external systems.
 | Bulletins | built | One month compared with normal, as a report; its calculation is the template bulletin of module 06 |
 | Decision support | partly | Hazard, exposure and vulnerability kept apart for seven domains; exposure and vulnerability must come from the user |
 | Monitoring workflows | partly | Background jobs, started by a person; no schedule, no alerts |
-| External systems | missing | Files can be exported (GIS, CSV, Word), but no other platform is connected |
+| External systems | partly | Files can be exported (GIS, CSV, Word), and programs on the same computer can connect over HTTP; there is no login, so no other computer and no other platform |
 
 **Tools:** `analyze_month`, `list_risk_domains`, `assess_risk`, `job_status`, `cancel_job`
 

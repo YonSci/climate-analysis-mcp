@@ -34,19 +34,21 @@ On a computer with 16 GB or less, run one file at a time.
 | All of Africa | `benchmark_africa.py` | [performance.md](performance.md) |
 | River basins and provinces | `test_catalogue.py` | Parts of a basin add up to the basin, and a province stays inside its country of the UN boundaries |
 | Vegetation | `test_vegetation.py` | The same means, condition index and trend as a plain recalculation month by month, and values of the source on the right cells |
+| Third review: classes in GIS files, stored results | `test_review3.py` | Smaller copies of classes hold only classes that exist; another height, method, library or content of an input file leads to a new calculation |
+| Weather stations, search windows, HTTP | `test_stations.py` | Stations with a known error give back that error; each place is searched around its own season; only this computer can connect |
 | Package and website | `test_package.py`, `check_installed.py` | The same packages as the program, data outside the program folder, and no dead link |
 
 ## When a calculation is changed
 
-Stored results are used again only if their signature fits: input files, settings and the version number of the method. The number is raised by hand, in `METHODS` of
+Stored results are used again only if their fingerprint fits: content of the input files, boundaries, settings, libraries and the version number of the method ([methods.md](methods.md)). The number is raised by hand, in `METHODS` of
 `climate/analysis.py` or as `method_version` of an index. `tests/method_fingerprints.json` holds a checksum of the code of each calculation, and a test fails when the code changed. Then:
 
 - results can differ: raise the number, then `python tests/test_required.py --accept`
 - no result can differ (other wording, faster code): `python tests/test_required.py --accept --same-results`
 
-The checksum does not cover the versions of NumPy, SciPy and pandas. They are written into every result, and `requirements.lock` fixes them.
+The checksum of the code does not cover the libraries. Their versions are part of the fingerprint of a result and are written into it, and `requirements.lock` fixes them.
 
 ## What the tests do not show
 
-- They compare calculations with other calculations, not with weather stations.
+- They compare calculations with other calculations. The comparison with weather stations is a tool of its own (`validate_with_stations`), and its results are in [validation.md](validation.md).
 - No tool compares the SPI of two data sets; the test and the audit script do. `compare_datasets` compares rainfall totals and mean temperature.

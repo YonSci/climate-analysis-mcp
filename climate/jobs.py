@@ -177,9 +177,12 @@ def _run(job_id):
         elif j["kind"] == "download" and a["dataset"] == "gpcc":
             from . import gpcc
             res = gpcc.download(progress)
-        elif j["kind"] == "download" and a["dataset"] in ("areas", "ndvi"):
-            from . import catalogue, vegetation
-            res = (catalogue if a["dataset"] == "areas" else vegetation).download(progress=progress)
+        elif j["kind"] == "download" and a["dataset"] in ("areas", "ndvi", "stations"):
+            from . import catalogue, stations, vegetation
+            res = {"areas": catalogue, "ndvi": vegetation, "stations": stations}[a["dataset"]].download(progress=progress)
+        elif j["kind"] == "validate_with_stations":
+            from . import stations
+            res = stations.validate(progress=progress, **a)
         elif j["kind"] == "analyze_vegetation":
             from . import vegetation
             res = vegetation.analyze(progress=progress, **a)

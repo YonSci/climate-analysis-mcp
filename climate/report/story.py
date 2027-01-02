@@ -322,7 +322,7 @@ class Story:
             if self.uses("SPEI12") and self.has("SPEI12.annual.all.trend"):
                 t += " With evaporation counted as well (SPEI-12), " + ("no trend is detected." if b.strength("SPEI12.annual.all.trend") == "none" else "conditions became {s:wetter|drier|neither wetter nor drier} over {cfg:trend}.")
                 k["s"] = "SPEI12.annual.all.trend"
-            return w.say(t + " The evidence comes from gridded data that were not compared with station records.", "answer", **k)
+            return w.say(t + " The evidence comes from gridded data, not from records of single weather stations.", "answer", **k)
         if kind == "livestock" and self.has("THI79.annual.all.trend"):
             r = dict(a="THI79.annual.all.recent", b="THI79.annual.all.ref", t="THI79.annual.all.trend")
             t = f"Over {self.where}, high heat stress for dairy cattle, goats and pigs occurs on {{a}} a year on average in {{cfg:new}}, compared with {{b}} in {{cfg:base}}"
@@ -337,7 +337,7 @@ class Story:
         if not self.uses("rainfall") and hot and kind != "trend":
             t = f"{hot}.annual.all.trend"
             return w.say(f"{NAME[hot]} over {self.where} " + ("shows no trend that can be separated from year-to-year variation." if b.strength(t) == "none" else "{t:increased|decreased|did not change} over {cfg:trend}, by {t:abs}.")
-                         + " The evidence comes from reanalysis data that were not compared with station records.", "answer", t=t)
+                         + " The evidence comes from reanalysis data, not from records of single weather stations.", "answer", t=t)
         if not self.uses("rainfall") or kind in ("climatology", "trend", "country_profile", "agricultural", "hydroclimate", "extremes", "risk_evidence", "livestock", "climate_change"):
             low = lambda keys: (lambda n: n[0] if len(n) == 1 else ", ".join(n[:-1]) + " and " + n[-1])([NAME[k][0].lower() + NAME[k][1:] for k in keys])
             tested = [k for k in self.s["indicators"] if self.has(f"{k}.annual.all.trend") and k not in ("SPI12", "rainfall_cv")]
@@ -346,7 +346,7 @@ class Story:
             if tested:
                 return w.say(means + (f"Over {self.where}, a trend over {{cfg:trend}} is detected for {low(up)}. " if up else "")
                              + (f"No trend that can be separated from year-to-year variation is found for {low(flat)}." if flat else "")
-                             + " The evidence comes from gridded data that were not compared with station records.", "answer", **(dict(mr="rainfall.annual.all.ref", mt="tmean.annual.all.ref") if means else {}))
+                             + " The evidence comes from gridded data, not from records of single weather stations.", "answer", **(dict(mr="rainfall.annual.all.ref", mt="tmean.annual.all.ref") if means else {}))
             return w.say(f"This report describes {low(self.s['indicators'])} over {self.where}. It compares {{cfg:new}} with {{cfg:base}}.", "scope")
         s = b.strength("rainfall.annual.all.trend")
         up, down = self.strongest("rainfall.annual", 1), self.strongest("rainfall.annual", -1)
@@ -448,8 +448,8 @@ class Story:
         if any(v["source"] == "CHIRPS" for v in self.b.inventory.values()):
             return w.say("Main limitation: the results rest on one rainfall product. No comparison with weather stations was made for this report, and satellite data are missing for all or part of {cfg:infilled}.", "limitation")
         if self.s["template"] == "livestock":
-            return w.say("Main limitation: the daily mean temperature is estimated from the highest and lowest value, so the days of heat stress are probably too many in humid places. The results were not compared with weather stations.", "limitation")
-        return w.say("Main limitation: the results rest on reanalysis data and were not compared with weather stations.", "limitation")
+            return w.say("Main limitation: the daily mean temperature is estimated from the highest and lowest value, so the days of heat stress are probably too many in humid places. The results were not compared with weather stations for this report.", "limitation")
+        return w.say("Main limitation: the results rest on reanalysis data and were not compared with weather stations for this report.", "limitation")
 
     def implication_line(self):
         t = {f["topic"] for f in self.findings}

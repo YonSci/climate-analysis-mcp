@@ -58,7 +58,18 @@ def test_only_values_above_the_limit_are_removed(joined):
 
 
 def test_neighbouring_good_days_stand_in_only_for_the_calculation():
-    v = np.array([20, 60, 70, 30, 99], "float32")[:, None, None]; P.bridge(v); assert v.ravel().tolist() == [20, 25, 25, 30, 30]
+    v = np.array([20, 60, 70, 30, 99], "float32")[:, None, None]; P.bridge(v, v > P.HIGHEST); assert v.ravel().tolist() == [20, 25, 25, 30, 30]
+
+
+def test_a_cell_without_any_good_day_becomes_empty():
+    v = np.full((40, 1, 2), 30, "float32"); v[:, 0, 0] = 80; bad, found = P.faults(v); P.bridge(v, bad)
+    assert bad[:, 0, 0].all() and len(found) == 40 and np.isnan(v[:, 0, 0]).all() and (v[:, 0, 1] == 30).all()
+
+
+def test_a_temperature_above_the_record_is_kept_where_it_fits_its_month():
+    v = np.full((400, 1, 3), 52, "float32"); v[200, 0, 0] = 57.5; v[200, 0, 1] = 58.5; v[:, 0, 2] = 41; v[200, 0, 2] = 57.5; bad, found = P.faults(v)
+    assert np.argwhere(bad).tolist() == [[200, 0, 1], [200, 0, 2]] and [(round(q[3], 1), round(q[4]), q[5]) for q in found] == [(57.5, 52, True), (58.5, 52, False), (57.5, 41, False)]
+    assert "2 daily temperatures" in P.rule({"a": 2}, 1) and "were kept" in P.rule({"a": 2}, 1) and "treated as missing" not in P.rule({"a": 0}, 1)
 
 
 def test_a_year_with_a_removed_day_has_no_value_in_that_cell_only(joined):
@@ -87,13 +98,14 @@ def test_the_number_removed_stands_in_every_temperature_result(data, monkeypatch
     assert "4 daily temperatures above 56.7" in r["values_removed"]["TXx"] and "1981-2010: 1; 2041-2070: 3" in r["values_removed"]["TXx"] and "No daily temperature" in r["values_removed"]["TNx"]
     with xr.open_dataset(r["grid_files"]["TXx"]) as f:
         ds = f.load()
-    assert ds.attrs["values_removed"] == 4 and json.loads(ds.attrs["settings"])["highest_temperature"] == 56.7
+    assert ds.attrs["values_removed"] == 4 and ds.attrs["values_above_record_kept"] == 0 and json.loads(ds.attrs["settings"])["highest_temperature"] == 56.7
     assert int(ds.days_removed_historical.sum()) == 1 and int(ds.days_removed_future.sum()) == 3 and np.isfinite(ds.change).all()
     p = type("p", (), {}); text = " ".join(captions._method(ds, "change", p)); assert "Congo" in text and "treated as missing" in text and "not a forecast" in text and "One climate model" in text
     assert "NEX-GDDP" in captions.source_line(ds) and "CHIRPS" not in captions.source_line(ds) and "AgERA5" not in captions.source_line(ds)
     for v in ("mean_historical", "mean_future", "change"): x = maps.extra(ds, ds[v], v); assert MODEL in x["sub"] and "NEX-GDDP" in x["source"]
     with xr.open_dataset(tmp_path / "projections/africa/yearly/TXx_MRI-ESM2-0_ssp585_yearly.nc") as f: assert f.TXx.shape == (60, 2, 3) and int(f.TXx.isnull().sum()) == 2 and f.attrs["values_removed"] == 4
     with xr.open_dataset(r["grid_files"]["rainfall"]) as f: assert "values_removed" not in f.attrs and "change_pct" in f
+    t = pd.read_csv(r["suspicious_temperatures"]["list"]); assert len(t) == 4 and set(t.decision) == {"removed"} and (t.value_degC.max(), t.year.min(), t.day_of_year.min()) == (73.6, 1986, 111) and (t.median_of_days_around_degC < 45).all()       # the original values
 
 
 def test_too_many_years_without_value_leave_the_cell_blank():

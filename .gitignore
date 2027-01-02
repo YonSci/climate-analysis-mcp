@@ -11,6 +11,7 @@ data/africa/
 data/areas/
 data/catalogue/
 data/vegetation/
+data/stations/
 /demo/
 data/exposure/
 data/*.nc

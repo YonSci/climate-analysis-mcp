@@ -20,7 +20,7 @@
    "drought": 2,
    "dry spells in the rainy season": 1
   },
-  "code": "0c5e00b0f4a59dc7"
+  "code": "0fae10011424d95e"
  },
  "variability": {
   "version": 1,
@@ -28,7 +28,7 @@
  },
  "drought": {
   "version": 2,
-  "code": "f1e9fcf375667ccf"
+  "code": "b8e7c32c5c1a2f11"
  },
  "dry spells in the rainy season": {
   "version": 1,
@@ -36,14 +36,30 @@
  },
  "onset and cessation": {
   "version": 1,
-  "code": "0cadd2cf5ae8da38"
+  "code": "0a60b181570d24a6"
  },
  "return levels": {
   "version": 1,
   "code": "94a10a32c29bc19a"
  },
  "vegetation": {
+  "version": 2,
+  "code": "4b13b97f1fa7fe1d"
+ },
+ "evapotranspiration": {
   "version": 1,
-  "code": "478d07418ccb625c"
+  "code": "24ac0c91f0dd719a"
+ },
+ "usual rainy seasons": {
+  "version": 1,
+  "code": "3fa0e508e51ed46a"
+ },
+ "projections": {
+  "version": 2,
+  "code": "e65a7e9690188266"
+ },
+ "weather stations": {
+  "version": 1,
+  "code": "2bb15592fce552ab"
  }
 }
