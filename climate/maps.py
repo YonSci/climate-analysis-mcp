@@ -12,7 +12,7 @@ import xarray as xr
 from shapely.geometry import LineString, Polygon
 
 from . import __version__, drought, names as naming, rainy_season, regions, registry
-from .config import ARID_MM, BASE as SPAN, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data
+from .config import ARID_MM, BASE as SPAN, BASELINE, BOUNDARIES, DISCLAIMER, NOT_MAPPED, OUTPUTS, SEASON_MM, SOIL_MM, open_data, reference
 from .other_baseline import follows_file
 
 ALBERS = "ESRI:102022"      # Africa Albers Equal Area Conic
@@ -22,6 +22,9 @@ DRY = ["#fffbe0", "#fdeaa0", "#f9c85c", "#ec9a35", "#c96f20", "#8f4715", "#4f250
 WET = ["#6e380b", "#a9692b", "#d9ab6d", "#f0ddc0", "#e9e9e6", "#c5e3df", "#79bdb6", "#2f8a81", "#0a4f48"]
 DRIER = WET[::-1]
 WETNESS = ["#f3e3b8", "#e3c98a", "#c9c88f", "#93bfa0", "#4f9fa3", "#23719a", "#143f6b"]      # dry to wet without a neutral middle
+GREEN = ["#f3ecd2", "#dfe0a3", "#b5cc78", "#82b25a", "#4f9344", "#256f36", "#0c4427"]
+BROWN_GREEN = ["#6e380b", "#a9692b", "#d9ab6d", "#f0ddc0", "#e9e9e6", "#cfe3c0", "#8dbf78", "#3f8a45", "#0c4f27"]
+CONDITION = ["#8f4715", "#dd9a4a", "#f0ddb0", "#d3dfa2", "#82b25a", "#256f36"]
 MONTH_RING = ["#2f5d9b", "#4f93c0", "#7cbcb0", "#86b65a", "#c9c24a", "#efb93f", "#e58a3a", "#cc5a45", "#a8456f", "#7b4a94", "#54529c", "#3b4f97"]      # twelve months in a circle: December ends near January
 SUPPORTED = ["#d9a066", "#e6e2c8", "#3f8f8a"]
 HOT = ["#1c5a9c", "#6a9fd4", "#bdd5ec", "#e9e9e6", "#f3c0ae", "#d9745b", "#9e2a1c"]
@@ -30,6 +33,7 @@ ARID = f"mean annual rainfall below {ARID_MM:.0f} mm"
 SOIL = f"mean annual rainfall below {SOIL_MM:.0f} mm, where ERA5 soil moisture has breaks"
 ARID_SEASON = f"mean rainfall below {ARID_MM:.0f} mm a year or {SEASON_MM:.0f} mm in the season"
 DRY_SEASON = f"dry season in these months, or mean annual rainfall below {ARID_MM:.0f} mm"
+NDVI = "Vegetation: PKU GIMMS NDVI V1.2, 1982-2022, averaged from 1/12° to 0.25° (doi:10.5281/zenodo.8253971)."
 CHIRPS = "Rainfall: CHIRPS v3.0 final, daily RNL product, 0.25° (doi:10.15780/G2JQ0P)."
 ERA5 = "Temperature: ERA5 monthly means, 0.25° (doi:10.24381/cds.f17050d7)."
 MOISTURE = "Soil moisture and humidity: ERA5 monthly means, 0.25° (doi:10.24381/cds.f17050d7)."
@@ -60,6 +64,7 @@ INDEX = {
     "TXge35": ("Very hot days", "Days with a maximum temperature of 35 °C or more", [1, 10, 30, 60, 90, 120, 150, 180, 240, 300], ORANGE, None),
     "WSDI": ("Days in warm spells (WSDI)", f"At least 6 days in a row above the 90th percentile of {BASE}", [5, 10, 15, 20, 30, 40, 60, 80, 120], ORANGE, None),
 }
+DIVERGING = (WET, DRIER, HOT, BROWN_GREEN)
 RAMPS = {"BLUE": BLUE, "DRY": DRY, "ORANGE": ORANGE, "WET": WET, "WETNESS": WETNESS}
 INDEX.update({k: (i.map.title, i.map.what.format(b=BASE), i.map.breaks, RAMPS[i.map.ramp], i.excluded and i.excluded.format(b=BASE)) for k, i in registry.from_registry().items()})
 SHARE = [0.5, 2, 5, 10, 15, 20, 25, 30, 40, 50, 60]                    # the first class holds cells without any such month (1 of 180 months = 0.56 %)
@@ -142,6 +147,25 @@ def extra(ds, da, variable) -> dict | None:
         if what == "share":
             return x | dict(title=f"Share of the yearly rain in the {which}", sub=rule, lev=[30, 40, 50, 60, 70, 80, 90], ramp=BLUE, key="Share (% of annual rainfall)")
         return x | dict(title="One or two rainy seasons", sub="Yearly against half-yearly wave of the mean year", lev=[1.5], ramp=["#e0a030", "#1b5e8c"], key="Rainy seasons", labels=["One", "Two"])
+    if subject == "vegetation":
+        x = dict(why="bare or nearly bare land (mean NDVI below 0.1)", split=False, sig=None, up="", down="", dates=False, fixed=True, source=NDVI)
+        season = "Mean of the growing season of each place"
+        if variable in ("mean", "mean_recent"):
+            return x | dict(title="Greenness of the vegetation (NDVI)", sub=season, lev=[0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], ramp=GREEN, key="NDVI")
+        if variable in ("change", "change_pct"):
+            pct = variable == "change_pct"
+            return x | dict(title="Change in the greenness of the vegetation", sub=f"{season}, difference of two means", lev=[-15, -10, -5, -2, 2, 5, 10, 15] if pct else [-0.08, -0.04, -0.02, -0.01, 0.01, 0.02, 0.04, 0.08], ramp=BROWN_GREEN, key="Change (%)" if pct else "Change in NDVI", up="Greener", down="Less green")
+        if variable in ("slope_per_decade", "slope_pct_per_decade"):
+            pct = "pct" in variable
+            return x | dict(title="Trend in the greenness of the vegetation", sub=f"{season}, Sen's slope", lev=[-6, -4, -2, -1, 1, 2, 4, 6] if pct else [-0.03, -0.02, -0.01, -0.005, 0.005, 0.01, 0.02, 0.03], ramp=BROWN_GREEN, key="Trend (%/decade)" if pct else "Trend (NDVI/decade)", up="Greener", down="Less green", sig="significant", untested="no trend value")
+        if variable == "vci":
+            return x | dict(title=f"Vegetation condition in {period}", sub="Growing season of each place; below 35 is poor", lev=[20, 35, 50, 65, 80], ramp=CONDITION, key="Condition (VCI in %)", year=period)
+        if variable.startswith("poor_months"):
+            d = variable.endswith("_change")
+            return x | dict(title=f"{'Change in the share' if d else 'Share'} of months with poor vegetation", sub="Growing-season months with a VCI below 35", lev=[-20, -15, -10, -5, 5, 10, 15, 20] if d else [5, 10, 15, 20, 30, 40, 50, 60], ramp=DRIER if d else DRY, key="Change (percentage points)" if d else "Share (% of months)", up="More poor months" if d else "", down="Fewer" if d else "")
+        if variable == "growing_months":
+            return x | dict(title="Length of the growing season", sub="Months in which the vegetation is at least half green", lev=[3.5, 4.5, 5.5, 6.5, 7.5, 9.5, 11.5], ramp=GREEN, key="Duration (months)", labels=["3 or less", "4", "5", "6", "7", "8-9", "10-11", "12"])
+        return x | dict(title="Vegetation data that were filled in or cloudy", sub=season, lev=[5, 10, 20, 30, 40, 60, 80], ramp=DRY, key="Share (% of values)")
     if subject in ("one_month", "event"):
         days = subject == "event"
         x = dict(why=None, split=False, sig=None, up="", down="", dates=False, month=True)
@@ -268,18 +292,18 @@ def class_limits(v, lev, ramp, variable: str, scale: str = "auto") -> list:
     A class includes its lower limit. scale='fixed' always keeps the fixed classes, 'adaptive' always takes them from the values of this map."""
     if scale not in SCALES:
         raise ValueError(f"scale must be one of {', '.join(SCALES)}.")
-    if ramp in (MONTH_RING, SUPPORTED) or lev is not None and len(lev) == 1:          # classes with names
+    if ramp in (MONTH_RING, SUPPORTED, CONDITION) or variable == "growing_months" or lev is not None and len(lev) == 1:          # classes with names, or with a meaning of their own
         return list(lev)
     if scale == "fixed" and lev is None and variable != "zone":
         raise ValueError(f"{variable} has no fixed classes. Use scale='auto'.")
     if lev is not None and scale == "fixed":
         return list(lev)
     if lev is not None and scale == "adaptive" and variable not in ("zone", "minimum_year", "events"):
-        return list(_auto(v, ramp in (WET, DRIER, HOT)))
+        return list(_auto(v, ramp in DIVERGING))
     if variable == "zone":
         return list(np.arange(0.5, len(rainy_season.ZONES) - 1))
     if lev is None or variable != "minimum_year" and len(np.unique(np.digitize(v[np.isfinite(v)], lev))) < min(4, len(lev)):
-        return list(_auto(v, ramp in (WET, DRIER, HOT)))
+        return list(_auto(v, ramp in DIVERGING))
     return list(lev)
 
 
@@ -533,7 +557,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
         raise ValueError("The map would be empty: no valid cells.")
     refuse_blank(da, variable, years)
     title, sub, lev, ramp, why, source = _style(ds, da, variable, years)
-    div = ramp in (WET, DRIER, HOT)
+    div = ramp in DIVERGING
     zones = variable == "zone"
     usual, lev = lev, class_limits(v, lev, ramp, variable, scale)
     used = scale_used(usual, lev)
@@ -592,7 +616,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
         at = at[(at[:, 0] % step == 0) & (at[:, 1] % step == 0)]
         ax.scatter(*to_xy(lon[at[:, 1]], lat[at[:, 0]]), s=2.6 if africa else 6, c="#1a1a19", lw=0, zorder=2)
         key.append(Line2D([], [], ls="", marker="o" if sig.any() else "", ms=3, color="#1a1a19", label=("No cell with a s" if not sig.any() else "S") + ("ignificant change" if variable == "cv_change" else "ignificant trend") + (" (false discovery rate 10%)" if fdr else " (p < 0.05)") + (f", 1 cell in {step * step} marked" if step > 1 else "")))
-    lakes = gpd.read_file(BOUNDARIES / "lakes.geojson").to_crs(ALBERS)
+    lakes = gpd.read_file(reference("boundaries/lakes.geojson")).to_crs(ALBERS)
     lakes = lakes[lakes.representative_point().within(coast.union_all())]
     lakes.boundary.plot(ax=ax, color="#1f5fa8", lw=0.7, zorder=3, path_effects=halo)
     coast.boundary.plot(ax=ax, color="#6b6b68", lw=0.7, zorder=3)
@@ -684,7 +708,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     if "slope" in variable:
         if source.startswith("Rainfall") and da.attrs.get("period", "1981") < "1983":
             source += " CHIRPS uses ERA5 rainfall where satellite data are missing: all of 1981, about half of 1982 and 1984."
-        source += f" Mann-Kendall test with {'Hamed-Rao correction (never narrower than without it)' if 'hamed_rao' in p.stem or ds.attrs.get('variable') in ('dry_spells', 'season_onset') else 'no autocorrelation correction'}" + ", Benjamini-Hochberg false discovery rate for this map."
+        source += f" Mann-Kendall test with {'Hamed-Rao correction (never narrower than without it)' if 'hamed_rao' in p.stem or ds.attrs.get('variable') in ('dry_spells', 'season_onset', 'vegetation') else 'no autocorrelation correction'}" + ", Benjamini-Hochberg false discovery rate for this map."
     note = [*textwrap.wrap(source + f" Projection: Africa Albers Equal Area. Lakes: Natural Earth. Map made {date.today()}, Africa climate tools {__version__}.", 125), *textwrap.wrap(DISCLAIMER, 125)]
     fig.supxlabel("\n".join(note), fontsize=7.5, color="#5f5f5b", x=0.02, ha="left")
     region = region_of(ds, da, p)

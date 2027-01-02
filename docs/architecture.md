@@ -26,7 +26,7 @@ Observations, reanalysis, forecasts and projections on one grid.
 
 | Part | State | What there is |
 |---|---|---|
-| Observations | built | Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981 |
+| Observations | built | Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981; monthly greenness of the vegetation from satellites (PKU GIMMS NDVI), 1982 to 2022 |
 | Reanalysis | built | AgERA5 daily temperature and humidity; ERA5 monthly temperature, humidity and soil moisture |
 | Projections | partly | NASA NEX-GDDP-CMIP6, one model at a time, SSP5-8.5; run from the command line, without a tool for the assistant |
 | Forecasts | missing | No seasonal or weather forecast is read |
@@ -73,11 +73,12 @@ SPI, SPEI, onset, cessation and agricultural conditions.
 | SPI and SPEI | built | 1 to 48 months, events and area in drought; SPEI with two evapotranspiration formulas; also soil moisture |
 | Onset and cessation | built | In every year, and the usual season of the average year |
 | Agricultural conditions | partly | Dry spells, water balance, aridity, growing degree days and heat; no crop calendars, crop water need or yields |
+| Vegetation and forage | partly | Greenness of the growing season, its trend, and the Vegetation Condition Index from 1982 to 2022; greenness is not the amount or quality of forage, and there are no newer years |
 | Heat stress of livestock | partly | Temperature-humidity index with limits for six kinds of animals: days, longest run and intensity; no breeds, camels, shade, wind or sun |
 
-**Tools:** `analyze_drought`, `analyze_rainy_season`, `analyze_onset`
+**Tools:** `analyze_drought`, `analyze_rainy_season`, `analyze_onset`, `analyze_vegetation`
 
-**Files:** `climate/drought.py`, `climate/evaporation.py`, `climate/rainy_season.py`, `climate/onset.py`, `climate/usual.py`, `climate/livestock.py`
+**Files:** `climate/drought.py`, `climate/evaporation.py`, `climate/rainy_season.py`, `climate/onset.py`, `climate/usual.py`, `climate/livestock.py`, `climate/vegetation.py`
 
 ## 05 Spatial intelligence and cartography
 
@@ -85,14 +86,14 @@ Regions, farms, basins and publication maps.
 
 | Part | State | What there is |
 |---|---|---|
-| Regions | built | Countries, country groups, boxes and points |
-| Basins | built | Own outlines from GeoJSON, KML, GeoPackage or Shapefile |
+| Regions | built | Countries, country groups, boxes, points, and the provinces of each country |
+| Basins | built | 25 large basins and nearly 600 sub-basins of FAO by name, and own outlines from GeoJSON, KML, GeoPackage or Shapefile |
 | Farms | partly | A farm gets the value of its grid cell of about 28 km, which is not the climate of the field |
 | Publication maps | built | Print maps with UN boundaries, caption, alternative text and metadata; sheets of maps; GIS files |
 
-**Tools:** `add_area`, `compare_regions`, `make_map`, `make_map_panels`, `export_gis`
+**Tools:** `list_areas`, `add_area`, `compare_regions`, `make_map`, `make_map_panels`, `export_gis`
 
-**Files:** `climate/regions.py`, `climate/areas.py`, `climate/compare.py`, `climate/maps.py`, `climate/mapstyle.py`, `climate/publication.py`, `climate/captions.py`, `climate/panels.py`, `climate/gis.py`
+**Files:** `climate/regions.py`, `climate/areas.py`, `climate/catalogue.py`, `climate/compare.py`, `climate/maps.py`, `climate/mapstyle.py`, `climate/publication.py`, `climate/captions.py`, `climate/panels.py`, `climate/gis.py`
 
 ## 06 Scientific evidence and reporting
 

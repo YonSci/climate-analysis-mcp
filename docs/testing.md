@@ -32,6 +32,9 @@ On a computer with 16 GB or less, run one file at a time.
 | Cancelled job | `test_required.py`, `test_quality.py` | The process and its workers have ended, no result file is left, and the same request works again |
 | Penman-Monteith, usual rainy season, support of the rainfall data | `test_phase2.py` | Examples 8 and 18 of FAO-56; made-up seasons found on the right days, also across New Year; the weakest of the four points decides |
 | All of Africa | `benchmark_africa.py` | [performance.md](performance.md) |
+| River basins and provinces | `test_catalogue.py` | Parts of a basin add up to the basin, and a province stays inside its country of the UN boundaries |
+| Vegetation | `test_vegetation.py` | The same means, condition index and trend as a plain recalculation month by month, and values of the source on the right cells |
+| Package and website | `test_package.py`, `check_installed.py` | The same packages as the program, data outside the program folder, and no dead link |
 
 ## When a calculation is changed
 

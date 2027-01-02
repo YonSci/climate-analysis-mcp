@@ -41,5 +41,9 @@
  "return levels": {
   "version": 1,
   "code": "94a10a32c29bc19a"
+ },
+ "vegetation": {
+  "version": 1,
+  "code": "fb9d588845f6331f"
  }
 }

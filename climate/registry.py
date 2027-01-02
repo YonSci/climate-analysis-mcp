@@ -89,20 +89,26 @@ def from_registry() -> dict[str, Indicator]:
     return {k: i for k, i in annual().items() if i.engine == "registry"}
 
 
+def dataset_of(variable: str) -> str:
+    """The data set (download_data) that holds a variable."""
+    from . import analysis
+    return "ndvi" if variable == "ndvi" else next(d for d, v in analysis.DATASETS.items() if variable in v)
+
+
 def catalogue(category: str | None = None, details: bool = False) -> dict:
     """What can be calculated, what is missing for the rest."""
-    from . import analysis
+    from . import analysis, vegetation
     every = all_indicators()
     names = sorted({i.category for i in every.values()})
     if category and category not in names:
         raise ValueError(f"Unknown category {category!r}. Use one of {', '.join(names)}.")
-    have = {v for v in ("pr", "tasmax", "tasmin", "tas", "tdew", "swvl", "vp") if analysis.years_on_disk(v)} | {"index"}
+    have = {v for v in ("pr", "tasmax", "tasmin", "tas", "tdew", "swvl", "vp") if analysis.years_on_disk(v)} | {"index"} | ({"ndvi"} if vegetation.file().exists() else set())
     out, waiting = {}, {}
     for k, i in every.items():
         if category and i.category != category:
             continue
         lack = [v for v in i.required_variables if v not in have]
-        state = "not built" if i.engine == "none" else "ready" if not lack else "needs data: download_data with dataset " + ", ".join(sorted({next(d for d, v in analysis.DATASETS.items() if n in v) for n in lack}))
+        state = "not built" if i.engine == "none" else "ready" if not lack else "needs data: download_data with dataset " + ", ".join(sorted({dataset_of(n) for n in lack}))
         if details or category:
             row = {**i.model_dump(exclude={"map", "engine"}, exclude_none=True, exclude_defaults=False), "status": state}
             out.setdefault(i.category, []).append({a: b for a, b in row.items() if b not in (None, "")})

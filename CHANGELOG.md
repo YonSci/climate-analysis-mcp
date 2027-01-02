@@ -2,6 +2,14 @@
 
 Newest first. Dates are those of the commits. Results of older versions stay readable; where a calculation changed, they are calculated again.
 
+## 1.16 (2 January 2027)
+
+**New**
+- River basins and provinces by name as regions (`list_areas`, `basin:Niger`, `province:Kenya/Turkana`), from two layers of FAO. Provinces are cut to the countries of the UN boundaries. There are still no districts.
+- Vegetation and forage conditions from satellite greenness, 1982-2022 (`analyze_vegetation`): growing season, change, trend, Vegetation Condition Index, maps.
+- A [documentation website](https://yonsci.github.io/climate-analysis-mcp/), made from the files of this repository.
+- Installation as a Python package, and a container.
+
 ## 1.15 (2 January 2027)
 
 **New**

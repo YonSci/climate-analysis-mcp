@@ -56,7 +56,7 @@ def test_server(env):
                                                                  "analyze_variability", "analyze_drought", "analyze_rainy_season", "make_map", "job_status", "cancel_job", "generate_report", "validate_report",
                                                                  "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation", "add_area", "compare_regions", "compare_periods", "list_risk_domains", "assess_risk",
                                                                  "get_indicator_definition", "get_dataset_metadata", "assess_data_confidence", "query_results", "compute_climatology", "compute_anomaly", "compute_trend",
-                                                                 "extract_timeseries", "compare_datasets", "analyze_compound_events"}
+                                                                 "extract_timeseries", "compare_datasets", "analyze_compound_events", "list_areas", "analyze_vegetation"}
         k = await call("list_indicators"); assert k["categories"]["livestock_heat"]["THI79"] and not any("CDD" in q for q in k["not_ready"].values())
         a = await call("list_available"); assert "CDD" in a["indices"]["persistence"] and {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
         assert a["datasets"]["chirps"]["pr"] == ["1981-2015"]

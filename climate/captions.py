@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from . import __version__, drought, evaporation, mapstyle as st, maps, onset, rainy_season, regions, registry
+from . import __version__, drought, evaporation, mapstyle as st, maps, onset, rainy_season, regions, registry, vegetation
 from .config import ARID_MM, BASE as SPAN, BASELINE, DISCLAIMER, SEASON_MM
 
 BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
@@ -16,6 +16,7 @@ SOURCES = {
     "AgERA5": {"name": "AgERA5 v2.0, averaged from 0.1° to 0.25°", "doi": "10.24381/cds.6c68c9bb", "grid_degrees": 0.25},
     "ERA5": {"name": "ERA5 monthly means", "doi": "10.24381/cds.f17050d7", "grid_degrees": 0.25},
 }
+SOURCES["NDVI"] = {"name": "PKU GIMMS NDVI V1.2, averaged from 1/12° to 0.25°", "doi": "10.5281/zenodo.8253971", "grid_degrees": 0.25}
 SPLIT = "CHIRPS daily amounts are 5-day totals divided with ERA5 timing, so the length of single spells and daily intensities are less certain than totals."
 FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound", "projection")             # maps of fields.py, with a period of their own
 EARLY = "CHIRPS holds ERA5 rainfall for all of 1981 and about half of 1982 and 1984, because satellite data are missing."
@@ -25,14 +26,14 @@ def sources(ds) -> list[str]:
     v = ds.attrs.get("input_variables", "").split(", ")
     if ds.attrs.get("variable") == "projection":
         return ["NEX-GDDP-CMIP6"]
-    return [k for k, names in (("CHIRPS", {"pr"}), ("AgERA5", {"tasmax", "tasmin", "vp"}), ("ERA5", {"tas", "tdew", "swvl"})) if names & set(v)]
+    return [k for k, names in (("CHIRPS", {"pr"}), ("AgERA5", {"tasmax", "tasmin", "vp"}), ("ERA5", {"tas", "tdew", "swvl"}), ("NDVI", {"ndvi"})) if names & set(v)]
 
 
 def source_line(ds) -> str:
     if ds.attrs.get("variable") == "projection":
         return f"{ds.attrs['source']} (doi:{ds.attrs['doi']}), {ds.attrs['licence']}".replace("0.25 degree", "0.25° grid")
-    kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature and humidity" if "vp" in ds.attrs.get("input_variables", "").split(", ") else "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
-    return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid") + ds.attrs.get("second_source", "")
+    kind = {"NDVI": "Vegetation", "CHIRPS": "Rainfall", "AgERA5": "Temperature and humidity" if "vp" in ds.attrs.get("input_variables", "").split(", ") else "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
+    return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if {"AgERA5", "NDVI"} & set(sources(ds)) else ", 0.25° grid") + ds.attrs.get("second_source", "")
 
 
 def _months() -> str:
@@ -88,6 +89,17 @@ def _method(ds, variable, p) -> list[str]:
         out += [f"Normal is the mean of the same month in {BASE}. Places where the month is usually dry have no percentage and no SPI.", "The map describes one month and is not a forecast."]
     elif subject == "event":
         out += [f"Normal is the mean of the same days in {st.typeset(ds.attrs["baseline"])}. Places that are usually dry at this time have no percentage.", "The map describes the days of one event. It gives no cause and no damage.", SPLIT]
+    elif subject == "vegetation":
+        out += ["NDVI shows how green the land is. It does not show the amount or the quality of forage and does not tell grass from trees or crops."]
+        if variable != "growing_months":
+            out += [f"Values are for the growing season of each cell: the months in which its mean NDVI of {st.typeset(ds.attrs['baseline'])} has passed half of the way from the least green to the greenest month."]
+        if variable == "vci" or variable.startswith("poor"):
+            out += [f"The Vegetation Condition Index places each month between the least green (0) and the greenest (100) value of the same month in {vegetation.FIRST}–{vegetation.LAST}; below {vegetation.POOR:.0f} is called poor."]
+        if "change" in variable:
+            out += ["The map shows a difference of two periods; it is descriptive and was not tested."]
+        if variable.startswith(("slope", "change")):
+            out += ["Greening can also come from more carbon dioxide, irrigation and land use, not from rain alone."]
+        out += [f"The record ends in {vegetation.LAST}. In cloudy forest many values are filled in, and NDVI hardly rises further where the forest is dense."]
     elif subject == "return_levels":
         k = ds.attrs["index"]
         out += [f"A generalised extreme value distribution was fitted by L-moments to the yearly values of {k} in every cell.", "A level with a return period of 50 years is reached or passed with a chance of 2 % in any one year; it is not a forecast.",

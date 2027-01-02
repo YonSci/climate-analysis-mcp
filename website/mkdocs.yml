@@ -1,0 +1,33 @@
+site_name: Climate Analysis MCP
+site_description: Climate intelligence and scientific evidence for Africa, through an AI assistant
+site_url: https://yonsci.github.io/climate-analysis-mcp/
+repo_url: https://github.com/YonSci/climate-analysis-mcp
+repo_name: YonSci/climate-analysis-mcp
+edit_uri: ""
+docs_dir: pages
+site_dir: site
+strict: true
+validation: {links: {anchors: warn, unrecognized_links: warn}}
+theme:
+  name: material
+  font: false            # no fonts from other servers
+  icon: {logo: material/weather-partly-rainy, repo: fontawesome/brands/github}
+  features: [navigation.sections, navigation.top, navigation.footer, toc.follow, search.suggest, search.highlight, content.code.copy]
+  palette:
+    - {media: "(prefers-color-scheme: light)", scheme: default, primary: blue grey, accent: teal, toggle: {icon: material/weather-night, name: Dark}}
+    - {media: "(prefers-color-scheme: dark)", scheme: slate, primary: blue grey, accent: teal, toggle: {icon: material/weather-sunny, name: Light}}
+plugins: [search]
+markdown_extensions:
+  - tables
+  - attr_list
+  - md_in_html
+  - toc: {permalink: true}
+  - pymdownx.superfences: {custom_fences: [{name: mermaid, class: mermaid, format: !!python/name:pymdownx.superfences.fence_code_format }]}
+  - pymdownx.highlight
+nav:
+  - Overview: index.md
+  - User guide: user-guide.md
+  - Reference: [{Tools: tools.md}, {Indicators: indicators.md}, {Methods: methods.md}, {Climate risk: risk.md}]
+  - Outputs: [{Reports and maps: reports.md}, {AI-assisted section: interpretation.md}]
+  - Quality: [{Checks against other data: validation.md}, {Tests: testing.md}, {Time and memory: performance.md}]
+  - Project: [{Architecture: architecture.md}, {Roadmap: roadmap.md}, {Changes: changelog.md}, {Contributing: contributing.md}, {Security: security.md}]

@@ -12,7 +12,7 @@ import xarray as xr
 import yaml
 from shapely.geometry import box
 
-from .config import BOUNDARIES, REFERENCE, RES
+from .config import BOUNDARIES, RES, reference
 
 
 @lru_cache(1)
@@ -22,7 +22,7 @@ def countries() -> gpd.GeoDataFrame:
 
 @lru_cache(1)
 def groups() -> dict:
-    return yaml.safe_load((REFERENCE / "country_groups.yaml").read_text(encoding="utf-8"))
+    return yaml.safe_load(reference("country_groups.yaml").read_text(encoding="utf-8"))
 
 
 def overlap_weights(gdf, lat, lon, res=RES) -> np.ndarray:
@@ -48,9 +48,14 @@ def zonal_mean(W, da: xr.DataArray, names) -> xr.DataArray:
     return xr.DataArray(m, dims=[*lead, "region"], coords={**{k: x[k] for k in lead}, "region": list(names)})
 
 
+READY = "~"                 # before the name of an area of the catalogue (catalogue.py); names of the user never hold it
+
+
 def area_file(name: str):
-    """GeoJSON file of an area of the user, such as a river basin: data/areas/NAME.geojson."""
+    """GeoJSON file of an area of the user, such as a river basin: data/areas/NAME.geojson; or of an area of the catalogue that was asked for."""
     from .config import DATA
+    if name.startswith(READY):
+        return DATA / "catalogue" / "used" / f"{name[1:]}.geojson"
     return DATA / "areas" / f"{name}.geojson"
 
 
@@ -136,12 +141,22 @@ def group_list() -> list[dict]:
 
 def resolve(region: str) -> tuple[str, str, list[str]]:
     """(short id, display name, ISO3 list) of a country, a country group, 'Africa' (all 55 UN units) or the African land
-    in a box 'bbox:south,west,north,east' in degrees, or of the grid cell of a place 'point:latitude,longitude'."""
+    in a box 'bbox:south,west,north,east' in degrees, of the grid cell of a place 'point:latitude,longitude', or of a river basin
+    or province of the catalogue: 'basin:Nile', 'basin:Nile/Blue Nile 1', 'province:Kenya/Turkana'."""
     c = countries()
     if region.strip().lower().startswith(("point:", "point_")):
         return _point(region.strip())
     if region.startswith("box_"):
         region = _box_of(region)
+    if region.strip().lower().startswith(("basin:", "province:", "basin_", "province_")):
+        import hashlib
+        from . import catalogue
+        region = region.strip()
+        short, label, f = catalogue.find(catalogue.from_folder(region) if ":" not in region else region)
+        token = f"area:{READY}{short}:{hashlib.sha256(f.read_bytes()).hexdigest()[:12]}"
+        if not len(_own_area(token)):
+            raise ValueError(f"{label} holds no African land.")
+        return short, label, [token]
     if region.lower().startswith(("area:", "area_")):
         name = region[5:]
         f = area_file(name)

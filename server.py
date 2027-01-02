@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from climate import analysis, areas, compare, fields, gis, jobs, knowledge, maps, modules, other_baseline, regions, registry, returns, risk
+from climate import analysis, areas, catalogue, compare, fields, gis, jobs, knowledge, maps, modules, other_baseline, regions, registry, returns, risk, vegetation
 from climate.config import BASE, DATA, baseline_years
 from climate.report import engine as reports, facts, interpret
 from climate.report.request import INDICATORS, TEMPLATES
@@ -27,7 +27,7 @@ mcp = MCPServer("Africa Climate", instructions=(
     "Climate indices and variability for Africa from daily CHIRPS v3 rainfall, daily AgERA5 maximum and minimum temperature and monthly ERA5 temperature, humidity and soil moisture (0.25 degree, 1981 onwards, "
     "baseline 1981-2010 unless the user asks for another one, such as [1991, 2020]). Start with list_available; list_indicators names every indicator with its method and says which can be calculated now. Without end_year, analyses run to the last year on disk. download_data, compute_index, analyze_variability, analyze_drought, analyze_rainy_season, analyze_onset and analyze_return_levels start background jobs; "
     "generate_report makes a complete PDF, HTML and Word report. Only when the user asks for an interpretation of a report: call get_report_evidence, write only from its facts and rules, send the text with add_interpretation, and tell the user that this section is AI-assisted and has not been reviewed. Give make_map the same work name for all maps of one request. They return a job_id at once; poll job_status until the state is 'finished'. Results are for grid cells, countries and "
-    "country groups, not districts; also boxes, own areas (add_area) and places (point:latitude,longitude, the value of one grid cell). For several regions or a place use compare_regions; for decades or other periods use compare_periods. For free years and months: compute_climatology, compute_anomaly (one year or season against normal) and compute_trend; extract_timeseries gives daily or monthly values as a file. Before explaining an indicator call get_indicator_definition; when asked how reliable something is, call assess_data_confidence; look with query_results whether a result exists already. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
+    "country groups, not districts; also river basins and provinces by name (list_areas), boxes, own areas (add_area) and places (point:latitude,longitude, the value of one grid cell). For several regions or a place use compare_regions; for decades or other periods use compare_periods. For free years and months: compute_climatology, compute_anomaly (one year or season against normal) and compute_trend; extract_timeseries gives daily or monthly values as a file. Before explaining an indicator call get_indicator_definition; when asked how reliable something is, call assess_data_confidence; look with query_results whether a result exists already. Daily CHIRPS timing comes from ERA5, so CDD, Rx5day and R95pTOT are less certain than totals."))
 
 
 def start(kind: str, baseline, args: dict) -> dict:
@@ -73,10 +73,11 @@ def list_indicators(category: str | None = None) -> dict:
 
 
 @tool
-def download_data(dataset: Dataset | Literal["gpcc"], start_year: int = 1981, end_year: int | None = None) -> dict:
+def download_data(dataset: Dataset | Literal["gpcc", "ndvi", "areas"], start_year: int = 1981, end_year: int | None = None) -> dict:
     """Start or resume a background download for all of Africa: 'chirps' (daily rainfall), 'agera5' (daily Tmax and Tmin), 'era5_monthly' (monthly mean temperature),
     'era5_moisture' (monthly dew point and soil moisture) or 'agera5_humidity' (daily vapour pressure, several hours for the full record).
     'gpcc' is the monthly rain-gauge analysis of Deutscher Wetterdienst for compare_datasets (1 degree, from 1981 to its newest month, about 180 MB; the years asked for do not matter).
+    'areas' is the catalogue of river basins and provinces of FAO for list_areas (330 MB once). 'ndvi' is the greenness of the vegetation 1982-2022 for analyze_vegetation (2.7 GB once, 0.2 GB kept). The years do not matter for these two either.
     Years already on disk are skipped. The default end is last year (complete years; its data appear in the course of January, final ERA5 about three months after the month). The full record takes hours; era5_monthly is one small request.
     With the present year as end_year, its finished months are downloaded too. They can be checked, but analyses use complete years only."""
     last = last_full_year()
@@ -86,8 +87,8 @@ def download_data(dataset: Dataset | Literal["gpcc"], start_year: int = 1981, en
     if not 1981 <= start_year <= end_year:
         raise ValueError(f"Years must satisfy 1981 <= start_year <= end_year <= {last + 1}.")
     DATA.mkdir(parents=True, exist_ok=True)
-    if dataset == "gpcc":
-        return jobs.start("download", {"dataset": "gpcc"})
+    if dataset in ("gpcc", "ndvi", "areas"):
+        return jobs.start("download", {"dataset": dataset})
     return jobs.start("download", dict(dataset=dataset, start_year=start_year, end_year=end_year))
 
 
@@ -121,6 +122,14 @@ def compute_index(indices: list[Index], region: str = "Africa", start_year: int 
 
 
 @tool
+def list_areas(kind: Literal["basin", "province"] = "basin", inside: str | None = None, search: str | None = None) -> dict:
+    """Names of ready-made areas for the region of any analysis, map or report, with their size: the 25 large river basins of Africa ('basin:Niger'), the sub-basins of one of them (inside='Nile'),
+    or the provinces, the first administrative level, of a country (kind='province', inside='Kenya', used as 'province:Kenya/Turkana'). search finds a part of a name. There are no districts.
+    Areas smaller than a few grid cells show the climate of their surroundings: pass the caution on. Needs download_data with dataset='areas' once."""
+    return catalogue.list_areas(kind, inside, search)
+
+
+@tool
 def add_area(path: str, name: str | None = None, split_by: str | None = None, values: list[str] | None = None, layer: str | None = None, overwrite: bool = False) -> dict:
     """Read an outline from a file on this computer (GeoJSON, KML, KMZ, GeoPackage, .shp, or a .zip with a Shapefile) and save it as an own area, for example a river basin.
     Afterwards 'area:NAME' works as region in every analysis, map and report. All shapes of the file are joined into one area. split_by = a column of the file makes one area for each of its values
@@ -131,7 +140,7 @@ def add_area(path: str, name: str | None = None, split_by: str | None = None, va
 @tool
 def compare_regions(region_list: list[str], indicators: list[str] | None = None, season: Literal["annual", "MAM", "JJAS", "OND", "DJF", "FMAM", "ONDJ"] = "annual",
                     start_year: int = 1981, end_year: int | None = None, work: str | None = None, baseline: list[int] | None = None) -> dict:
-    """Profile one place or compare up to 20 regions in one request. A region is a country, a group, 'bbox:south,west,north,east', 'area:NAME' (see add_area) or a place 'point:latitude,longitude'.
+    """Profile one place or compare up to 20 regions in one request. A region is a country, a group, 'basin:NAME' or 'province:COUNTRY/NAME' (see list_areas), 'bbox:south,west,north,east', 'area:NAME' (see add_area) or a place 'point:latitude,longitude'.
     indicators: rainfall, tmax, tmin, tmean (for the season) and annual indices such as Rx5day, CDD, TXge35. Default: rainfall, tmax, tmin, Rx5day, CDD, TXge35.
     Gives for each region the baseline mean, the later mean, the change and the trend with its interval and test, the values of every year, the year by month, and a chart, in the folder outputs/profiles/DATE_WORK/.
     The value of a place is that of its grid cell (about 28 km), not of a station: say so. baseline: default [1981, 2010], see compute_index. work: short name of the request. Starts a job."""
@@ -309,6 +318,15 @@ def analyze_onset(region: str = "Africa", season: Literal["main", "second"] = "m
 
 
 @tool
+def analyze_vegetation(region: str = "Africa", start_year: int = 2011, end_year: int = vegetation.LAST, year: int | None = None) -> dict:
+    """Start an analysis of vegetation and forage conditions from satellite greenness (NDVI, 1982-2022, half-monthly data made monthly): mean of the growing season of each place, its change between 1982-2010 and start_year..end_year,
+    its trend with a test, the Vegetation Condition Index (VCI) of one year (default end_year), and the share of growing-season months with poor vegetation (VCI below 35). Gives a file for maps and a table of all years.
+    NDVI is greenness, not the amount or quality of forage, and the record ends in 2022: never describe present pastures with it. Needs download_data with dataset='ndvi' once. It has no free baseline."""
+    vegetation.plan(region, start_year, end_year, year)
+    return jobs.start("analyze_vegetation", dict(region=region, start_year=start_year, end_year=end_year, year=year))
+
+
+@tool
 def analyze_return_levels(index: Extreme, region: str = "Africa", start_year: int = 1981, end_year: int | None = None, year: int | None = None, adjust_trend: bool | None = None) -> dict:
     """Start an extreme-value analysis of a yearly maximum or minimum: levels with return periods of 2, 5, 10, 20 and 50 years with 90 % limits.
     year: also map the return period of that year's value, e.g. how rare the wettest day of 2019 was. adjust_trend moves all years to the climate of the last year first (default: temperature yes, rainfall no).
@@ -423,5 +441,9 @@ def cancel_job(job_id: str) -> dict:
     return jobs.cancel(job_id)
 
 
-if __name__ == "__main__":
+def main():
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()

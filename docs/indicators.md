@@ -1,6 +1,6 @@
 # Indicators
 
-The 69 entries of the registry, with their unit, the data they need and the source of the definition. The tool `get_indicator_definition` gives the formula and the limits of each.
+The 71 entries of the registry, with their unit, the data they need and the source of the definition. The tool `get_indicator_definition` gives the formula and the limits of each.
 
 *This page is written by `python -m climate.modules` from `climate/indicators.yaml`.*
 
@@ -142,10 +142,17 @@ The 69 entries of the registry, with their unit, the data they need and the sour
 | `HDM` | Hot and dry months | months | pr, tasmax | project definition, after Zscheischler and Seneviratne 2017 |
 | `HHD` | Hot and humid days (wet-bulb temperature of 28 degC or more) | days | tasmax, vp | Stull 2011; threshold chosen for this project |
 
+## Vegetation
+
+| Id | Name | Unit | Data | Reference |
+|---|---|---|---|---|
+| `NDVI` | Greenness of the vegetation (NDVI) in the growing season, 1982-2022 | 1 | ndvi | Li and others 2023 (data); White and others 1997 (growing season) |
+| `VCI` | Vegetation Condition Index, and share of months with poor vegetation | % | ndvi | Kogan 1995 |
+
 ## Recurrence
 
 | Id | Name | Unit | Data | Reference |
 |---|---|---|---|---|
 | `return_levels` | Return levels and return periods of annual extremes | unit of the index | index | Hosking and Wallis 1997 |
 
-Data: `pr` rainfall, `tasmax` and `tasmin` daily maximum and minimum temperature, `tas` mean temperature, `tdew` dew point, `vp` vapour pressure, `swvl` soil moisture.
+Data: `pr` rainfall, `tasmax` and `tasmin` daily maximum and minimum temperature, `tas` mean temperature, `tdew` dew point, `vp` vapour pressure, `swvl` soil moisture, `ndvi` greenness of the vegetation.

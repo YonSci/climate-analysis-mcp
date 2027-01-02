@@ -96,5 +96,7 @@ formulas:
   vpd: {definition: Vapour pressure deficit from the monthly means of temperature and dew point. It is a little lower than the mean of hourly deficits., formula: es(T) − es(Td)}
   dry_spells: {definition: "Longest dry spell and number of spells of at least 7, 10 and 15 days with less than 1 mm, inside months that are fixed for each region.", formula: runs of P_d < 1 mm inside the season}
   season_onset: {definition: "Start: first wet day from which 3 days bring 20 mm and no 10 dry days in a row follow within 30 days. End: a soil store of at most 100 mm that loses 5 mm a day is empty.", formula: "start: sum(P, 3 days) ≥ 20 mm; store_d = min(100, store_d-1 + P_d − 5)"}
+  NDVI: {definition: "Mean NDVI of the growing season of each cell: the months in which its mean NDVI has passed half of the way from the least green to the greenest month. Land with a mean below 0.1 is left out.", formula: "NDVI = (NIR − red) / (NIR + red); mean over the growing months"}
+  VCI: {definition: "Place of a month between the least green (0) and the greenest (100) value of the same calendar month in 1982-2022, averaged over the growing season. Below 35 is called poor.", formula: "100 × (NDVI − NDVI_min) / (NDVI_max − NDVI_min), for each calendar month"}
   UTCI: {definition: Not built., formula: ""}
   return_levels: {definition: Value that is reached or passed on average once in T years., formula: "x_T = u + (a / k) · (1 − (−ln(1 − 1/T))^k), generalised extreme value distribution fitted by L-moments"}

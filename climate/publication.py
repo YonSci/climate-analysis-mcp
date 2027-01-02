@@ -23,7 +23,7 @@ from shapely import segmentize, unary_union
 from shapely.geometry import LineString, Polygon, box
 
 from . import captions, drought, mapstyle as st, maps, regions
-from .config import BOUNDARIES, DATA, DISCLAIMER, NOT_MAPPED, OUTPUTS, RES
+from .config import BOUNDARIES, DATA, DISCLAIMER, NOT_MAPPED, OUTPUTS, RES, reference
 
 FOLDER = OUTPUTS / "publication"
 IDX, DRY1 = "indices/africa/{}_1981_2025.nc", "rainy_season/africa/dry_spells_{}_1981_2025.nc"
@@ -60,7 +60,7 @@ def geography() -> dict:
     merged = gpd.GeoSeries([*c.geometry, *und.geometry], crs=4326).to_crs(maps.ALBERS).buffer(2000).union_all().buffer(-2000)
     coast = gpd.GeoSeries([Polygon(g.exterior) for g in merged.geoms], crs=maps.ALBERS)
     inside = coast.buffer(10000).union_all()
-    lakes = gpd.read_file(BOUNDARIES / "lakes.geojson").to_crs(maps.ALBERS)
+    lakes = gpd.read_file(reference("boundaries/lakes.geojson")).to_crs(maps.ALBERS)
     lines = gpd.read_file(BOUNDARIES / "boundary_lines.geojson").to_crs(maps.ALBERS)
     lines = lines[lines.geometry.interpolate(0.5, normalized=True).within(inside)]
     return {"coast": list(coast), "land": coast.union_all(), "lakes": list(lakes[lakes.representative_point().within(coast.union_all())].geometry),

@@ -49,10 +49,11 @@ HEAT = ["#fdeee3", "#f9cfb0", "#f1a676", "#dd7a42", "#b45320", "#75330f", "#431a
 WETTER = ["#85470f", "#b37a3b", "#d8b27c", "#f0efea", "#9ccfc7", "#4b9f95", "#005c53"]
 DRIER = WETTER[::-1]
 WARMER = ["#1c5a9c", "#5f98cf", "#a9c9e6", "#f0efea", "#f0b7a2", "#d56a50", "#8f2418"]
+BROWN_GREEN = ["#6e380b", "#b37a3b", "#e0c49a", "#f0efea", "#b9d8a6", "#5fa35a", "#0c4f27"]
 YEARS = maps.YEARS
 ZONES = ["#8c6bb1", "#e0a030", "#238b45", "#d6604d", "#9ecae1", "#1b5e8c", "#a6c85a", "#5a5a5a"]
 PALETTE = [(maps.BLUE, RAIN), (maps.DRY, DRYNESS), (maps.DRY[::-1], DRYNESS[::-1]), (maps.ORANGE, HEAT), (maps.WET, WETTER), (maps.DRIER, DRIER),
-           (maps.HOT, WARMER), (maps.YEARS, YEARS), (maps.WETNESS, maps.WETNESS),
+           (maps.HOT, WARMER), (maps.YEARS, YEARS), (maps.WETNESS, maps.WETNESS), (maps.GREEN, maps.GREEN), (maps.BROWN_GREEN, BROWN_GREEN), (maps.CONDITION, maps.CONDITION),
            (maps.MONTH_RING, maps.MONTH_RING), (maps.SUPPORTED, maps.SUPPORTED), (["#e0a030", "#1b5e8c"], ["#e0a030", "#1b5e8c"])]
 
 ISLANDS = {   # name on the map, west, south, east, north, and what the view leaves out
@@ -215,7 +216,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
     base = typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
     usual, lev = lev, maps.class_limits(v, lev, ramp, variable, scale)
     anchors = next(new for old, new in PALETTE if old == ramp)
-    div = ramp in (maps.WET, maps.DRIER, maps.HOT)
+    div = ramp in maps.DIVERGING
     n = len(lev) + 1
     colors = diverging(anchors, n) if div else shades(anchors, n)
     p = Product("", "", "", [float(x) for x in lev], colors, "", "diverging" if div else "sequential")

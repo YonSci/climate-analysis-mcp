@@ -23,3 +23,8 @@ data/boundaries/bnda_report.json
 .env
 .claude/
 data/cmip6/
+
+# made by the builders
+website/pages/
+website/site/
+dist/

@@ -526,5 +526,8 @@ indicators:
   reference: "Stull 2011; threshold chosen for this project"
   definition: Number of days with a wet-bulb temperature of 28 °C or more at the hottest time of the day, estimated from the maximum temperature and the daily mean vapour pressure.
   map: {title: Hot and humid days, mean: Mean annual number of hot and humid days, one: Number of hot and humid days, what: Wet-bulb temperature of 28 °C or more, key: Days (days/year), breaks: [1, 5, 10, 20, 30, 60, 90, 120, 180], ramp: ORANGE}
+# ---------------------------------------------------------------- vegetation
+- {id: NDVI, name: "Greenness of the vegetation (NDVI) in the growing season, 1982-2022", category: vegetation, frequency: annual, units: "1", required_variables: [ndvi], method: growing_season_mean, reference: "Li and others 2023 (data); White and others 1997 (growing season)", engine: code, tool: analyze_vegetation}
+- {id: VCI, name: "Vegetation Condition Index, and share of months with poor vegetation", category: vegetation, frequency: annual, units: "%", required_variables: [ndvi], method: vegetation_condition, reference: Kogan 1995, engine: code, tool: analyze_vegetation}
 # ---------------------------------------------------------------- recurrence
 - {id: return_levels, name: Return levels and return periods of annual extremes, category: recurrence, frequency: whole record, units: unit of the index, required_variables: [index], method: gev_l_moments, reference: Hosking and Wallis 1997, engine: code, tool: analyze_return_levels}

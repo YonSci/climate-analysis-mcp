@@ -45,7 +45,7 @@ def indicators() -> str:
     for c in dict.fromkeys(i.category for i in known):
         out += [f"## {c.replace('_', ' ').capitalize()}", "", "| Id | Name | Unit | Data | Reference |", "|---|---|---|---|---|",
                 *(f"| `{i.id}` | {cell(i.name)} | {cell(i.units)} | {', '.join(i.required_variables)} | {cell(i.reference)} |" for i in known if i.category == c), ""]
-    return "\n".join(out + ["Data: `pr` rainfall, `tasmax` and `tasmin` daily maximum and minimum temperature, `tas` mean temperature, `tdew` dew point, `vp` vapour pressure, `swvl` soil moisture.", ""])
+    return "\n".join(out + ["Data: `pr` rainfall, `tasmax` and `tasmin` daily maximum and minimum temperature, `tas` mean temperature, `tdew` dew point, `vp` vapour pressure, `swvl` soil moisture, `ndvi` greenness of the vegetation.", ""])
 
 
 PAGES = {"architecture.md": page, "indicators.md": indicators}

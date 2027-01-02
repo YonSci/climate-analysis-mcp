@@ -1,0 +1,34 @@
+name: package
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install build && python -m build
+      - run: pip install dist/*.whl
+      - run: python check_installed.py                # from the installed package, not from this folder
+        working-directory: tests
+      - uses: actions/upload-artifact@v4
+        with: {name: package, path: dist}
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t climate-analysis-mcp .
+      - run: docker run --rm -v climate:/climate climate-analysis-mcp python -m climate.boundaries
+      - run: docker run --rm -i -v climate:/climate -v "$PWD/tests/check_installed.py:/check.py:ro" climate-analysis-mcp python /check.py
+      - name: Print a PDF with the browser of the container
+        run: >-
+          docker run --rm climate-analysis-mcp python -c
+          "from pathlib import Path; from climate.report import render; out = Path('/tmp/a.pdf'); render._print('<p>Climate report</p>', out); print(out.stat().st_size, 'bytes')"

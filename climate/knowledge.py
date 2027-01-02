@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import analysis, compare, fields, indices, quality, regions, registry
+from . import analysis, compare, fields, indices, quality, regions, registry, vegetation
 from .config import BASE, DATA, NOT_MAPPED, OUTPUTS, year_file, open_data
 
 
@@ -20,7 +20,7 @@ def facts() -> dict:
 
 
 def _dataset_of(v) -> str:
-    return next(d for d, names in analysis.DATASETS.items() if v in names)
+    return registry.dataset_of(v)
 
 
 # ------------------------------------------------------------------ definitions and data sets
@@ -55,7 +55,9 @@ def definition(indicator: str) -> dict:
     if k == "return_levels":
         limits.append("Not longer than 50 years, and not design rainfall: the record has about 45 years and CHIRPS smooths heavy rain.")
     used = {_dataset_of(v): None for v in names}
-    ready = bool(names) and all(analysis.years_on_disk(v) for v in names)
+    if "ndvi" in names:
+        limits.append("Greenness, not the amount or quality of forage. 1982 to 2022 only. Cloudy forest has many filled-in values.")
+    ready = bool(names) and all(vegetation.file().exists() if v == "ndvi" else analysis.years_on_disk(v) for v in names)
     return base | {"data_sets": list(used), "limitations": limits, "can_be_calculated_now": "for the indices whose data are on disk" if k == "return_levels" else ready and not (i and i.engine == "none"), "more": "get_dataset_metadata describes the data; assess_data_confidence grades them for a region."}
 
 

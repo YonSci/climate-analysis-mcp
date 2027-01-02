@@ -32,7 +32,7 @@ def test_documentation_follows_the_modules():
     counts = re.search(r"^\| (\d+) \| (\d+) \| (\d+) \| (\d+) \|", front, re.M).groups(); assert [int(q) for q in counts] == [sum(len(m["tools"]) for m in M), len(registry.all_indicators()), len(TEMPLATES), len(regions.countries())]
     assert f"version-{__version__}-" in front and f"## {__version__} " in (docs / "CHANGELOG.md").read_text(encoding="utf-8") and f'version: "{__version__}"' in (docs / "CITATION.cff").read_text(encoding="utf-8")
     for link in re.findall(r"\]\((?!http|#)([^)#]+)", front): assert (docs / link).exists(), link
-    text = (docs / "README.md").read_text(encoding="utf-8"); text = text[text.index("## The thirty-five tools"):text.index("## Quality and checks")]
+    text = (docs / "README.md").read_text(encoding="utf-8"); text = text[text.index("## The thirty-seven tools"):text.index("## Quality and checks")]
     parts = re.split(r"^### ", text, flags=re.M)[1:]
     assert [p.split("\n")[0] for p in parts] == [f"{m['id']} {m['name']}" for m in M]
     for p, m in zip(parts, M):
