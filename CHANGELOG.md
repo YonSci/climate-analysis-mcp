@@ -2,7 +2,7 @@
 
 Newest first. Dates are those of the commits. Results of older versions stay readable; where a calculation changed, they are calculated again.
 
-## 1.15 (not released yet)
+## 1.15 (2 January 2027)
 
 **New**
 - Usual rainy season of the average year, without fixed months, with one or two seasons (`analyze_onset`, `dates="usual"`).
