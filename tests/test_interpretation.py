@@ -352,7 +352,7 @@ def test_command_line_asks_for_the_statement(derived, tmp_path_factory, monkeypa
 
 def test_documents_agree_with_the_program():
     root = Path(engine.__file__).parents[2]; read = lambda n: (root / n).read_text(encoding="utf-8")
-    tools = re.findall(r"^@tool\s+def (\w+)", read("server.py"), re.M); assert len(tools) == 35
+    tools = re.findall(r"^@tool\s+def (\w+)", read("server.py"), re.M); assert len(tools) == 37
     for n in ("README.md", "USER_GUIDE.md"): t = read(n); assert all(f"`{k}`" in t for k in tools) and "thirty-seven tools" in t and "twenty-five" not in t and "interpretation.md" in t
     d = read("docs/interpretation.md"); assert all(f"`{k}`" in d for k in facts.WORDS["status"]) and all(k in d for k in facts.WORDS["linking"]) and f"{interpret.PARAGRAPHS} paragraphs or {interpret.WORDS_MAX} words" in d
     for n in ("README.md", "docs/reports.md", "docs/interpretation.md"):                      # links to files of the project lead somewhere
