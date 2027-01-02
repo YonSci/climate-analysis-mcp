@@ -48,6 +48,8 @@ def definition(indicator: str) -> dict:
         limits.append("No value where the baseline has less than 100 mm of rain a year. 30 years can not grade values beyond 3.")
     if k in ("PET", "WB", "AI", "SPEI", "SPEI12"):
         limits.append("Evapotranspiration is estimated from temperature only (Hargreaves), without wind, humidity and radiation.")
+    if k in ("PETpm", "WBpm", "AIpm"):
+        limits.append("FAO-56 Penman-Monteith with temperature and humidity from data, but radiation estimated from the daily temperature range and a wind of 2 m/s everywhere.")
     if "swvl" in names:
         limits.append("Left out below 600 mm of rain a year, because ERA5 soil moisture has breaks there.")
     if k == "return_levels":

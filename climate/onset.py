@@ -94,3 +94,76 @@ def day_name(x) -> str:
     """'12 June' for a day counted from 1 January."""
     d = pd.Timestamp(2001, 1, 1) + pd.Timedelta(days=int(round(float(x))))
     return f"{d.day} {d:%B}"
+
+
+# ------------------------------------------------------------------ the usual season, from the mean year alone
+
+SMOOTH, MINDAYS = 30, 365
+
+
+def _pairs(c, most: int = 2) -> list[tuple[int, int]]:
+    """The largest rises of a circular curve, as (day of the low, day of the next high). Small waves are removed one after another, the smallest first."""
+    n = len(c)
+    step = np.sign(np.diff(np.r_[c, c[0]]))
+    for i in range(1, 2 * n):                               # flat parts continue the direction before them
+        if step[i % n] == 0:
+            step[i % n] = step[i % n - 1]
+    turn = [i for i in range(n) if step[i - 1] != step[i]]                       # a low or a high at day i
+    while len(turn) > 2 * most:
+        size = [abs(c[turn[k]] - c[turn[(k + 1) % len(turn)]]) for k in range(len(turn))]
+        k = int(np.argmin(size))
+        gone = {turn[k], turn[(k + 1) % len(turn)]}
+        turn = [q for q in turn if q not in gone]
+    lows = [k for k, q in enumerate(turn) if step[q] > 0]
+    return [(turn[k], turn[(k + 1) % len(turn)]) for k in lows]
+
+
+def usual_seasons(rain) -> dict:
+    """The rainy seasons of the mean year, without any fixed months (Liebmann and Marengo 2001; two seasons as in Dunning and others 2016).
+
+    rain: mean daily rain of the 365 calendar days (day, cell). The sum of (rain - mean of the year) falls while days are drier than the mean and rises while they
+    are wetter: the season begins on the day after its lowest point and ends on its highest. A cell has two seasons if the half-yearly wave of its mean year
+    is stronger than the yearly one; then the sum is smoothed over 30 days and its two largest rises are the seasons. The first of them is the one with more rain.
+    Days count from 1 January = 0; a length counts both ends.
+    """
+    rain = np.asarray(rain, "float64")
+    n, m = rain.shape
+    if n != MINDAYS:
+        raise ValueError("The mean year must have 365 days.")
+    wave = np.abs(np.fft.rfft(rain, axis=0))[1:3]
+    total = rain.sum(0)
+    good = np.isfinite(total) & (total > 0)
+    two = good & (wave[1] > wave[0])
+    c = np.cumsum(rain - rain.mean(0), 0)
+    out = {k: np.full(m, np.nan) for k in ("onset", "cessation", "length", "share", "second_onset", "second_cessation", "second_length", "second_share")}
+    w = np.arange(-(SMOOTH // 2), SMOOTH // 2 + 1)
+    weight = np.ones(len(w))
+    weight[[0, -1]] = 0.5                                   # 30 days, centred
+    soft = np.full(c.shape, np.nan)
+    if two.any():
+        soft[:, two] = sum(g * np.roll(c[:, two], -int(k), 0) for k, g in zip(w, weight)) / weight.sum()
+    at = np.arange(m)
+    low, high = np.where(good, np.nan_to_num(c).argmin(0), 0), np.where(good, np.nan_to_num(c).argmax(0), 0)
+    length = (high - low - 1) % n + 1
+    out["onset"][good], out["cessation"][good], out["length"][good] = ((low + 1) % n)[good], high[good], length[good]
+    out["share"][good] = (100 * (c[high, at] - c[low, at] + length * rain.mean(0)) / np.where(good, total, 1))[good]
+    seasons = np.where(good, 1.0, np.nan)
+    for i in np.flatnonzero(two):
+        found = _pairs(soft[:, i])
+        if len(found) < 2:
+            continue
+        parts = []
+        for a, b in found:
+            days = (b - a - 1) % n + 1
+            parts.append((100 * rain[(a + 1 + np.arange(days)) % n, i].sum() / total[i], (a + 1) % n, b, days))
+        parts.sort(key=lambda q: -q[0])
+        seasons[i] = 2
+        for head, (share, a, b, days) in zip(("", "second_"), parts):
+            out[f"{head}onset"][i], out[f"{head}cessation"][i], out[f"{head}length"][i], out[f"{head}share"][i] = a, b, days, share
+    return out | {"seasons": seasons}
+
+
+def middle_day(days, weight) -> tuple[float, float]:
+    """Mean of dates on the circle of the year, so that 20 December and 10 January meet at the turn of the year, and how close together the dates are (1 = all on one day, 0 = all over the year)."""
+    z = (np.exp(2j * np.pi * np.asarray(days, float) / 365) * weight).sum() / np.sum(weight)
+    return float(np.angle(z) * 365 / (2 * np.pi) % 365), float(np.abs(z))

@@ -6,26 +6,31 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from . import __version__, drought, mapstyle as st, maps, onset, rainy_season, regions, registry
+from . import __version__, drought, evaporation, mapstyle as st, maps, onset, rainy_season, regions, registry
 from .config import ARID_MM, BASE as SPAN, BASELINE, DISCLAIMER, SEASON_MM
 
 BASE = st.typeset(f"{BASELINE[0][:4]}-{BASELINE[1][:4]}")
 SOURCES = {
     "CHIRPS": {"name": "CHIRPS v3.0 final, daily RNL product", "doi": "10.15780/G2JQ0P", "grid_degrees": 0.25},
+    "NEX-GDDP-CMIP6": {"name": "NASA NEX-GDDP-CMIP6 v2.0", "doi": "10.7917/OFSG3345", "grid_degrees": 0.25},
     "AgERA5": {"name": "AgERA5 v2.0, averaged from 0.1° to 0.25°", "doi": "10.24381/cds.6c68c9bb", "grid_degrees": 0.25},
     "ERA5": {"name": "ERA5 monthly means", "doi": "10.24381/cds.f17050d7", "grid_degrees": 0.25},
 }
 SPLIT = "CHIRPS daily amounts are 5-day totals divided with ERA5 timing, so the length of single spells and daily intensities are less certain than totals."
-FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound")             # maps of fields.py, with a period of their own
+FREE = ("year_anomaly", "free_trend", "dataset_difference", "compound", "projection")             # maps of fields.py, with a period of their own
 EARLY = "CHIRPS holds ERA5 rainfall for all of 1981 and about half of 1982 and 1984, because satellite data are missing."
 
 
 def sources(ds) -> list[str]:
     v = ds.attrs.get("input_variables", "").split(", ")
+    if ds.attrs.get("variable") == "projection":
+        return ["NEX-GDDP-CMIP6"]
     return [k for k, names in (("CHIRPS", {"pr"}), ("AgERA5", {"tasmax", "tasmin", "vp"}), ("ERA5", {"tas", "tdew", "swvl"})) if names & set(v)]
 
 
 def source_line(ds) -> str:
+    if ds.attrs.get("variable") == "projection":
+        return f"{ds.attrs['source']} (doi:{ds.attrs['doi']}), {ds.attrs['licence']}".replace("0.25 degree", "0.25° grid")
     kind = {"CHIRPS": "Rainfall", "AgERA5": "Temperature and humidity" if "vp" in ds.attrs.get("input_variables", "").split(", ") else "Temperature", "ERA5": "Soil moisture" if "swvl" in ds.attrs.get("input_variables", "") else "Temperature and humidity" if "tdew" in ds.attrs.get("input_variables", "") else "Temperature"}
     return ". ".join(f"{kind[k]}: {SOURCES[k]['name']} (doi:{SOURCES[k]['doi']})" for k in sources(ds)) + ("" if "AgERA5" in sources(ds) else ", 0.25° grid") + ds.attrs.get("second_source", "")
 
@@ -45,10 +50,20 @@ def _method(ds, variable, p) -> list[str]:
         k, base = ds.attrs["index"], st.typeset(ds.attrs["baseline"])
         if subject == "year_anomaly":
             out += [f"Normal is the mean of {base}. The map shows one year; it is no trend and was not tested."]
+        elif subject == "projection":
+            out += [f"One climate model, compared with its own {base} and not with observed years. Other models can give another size and even another sign of change, above all for rainfall. The change was not tested. {ds.attrs['scenario']} is a scenario with very high emissions, not a forecast."]
+            out += [st.typeset(ds.attrs["model_note"])] if "model_note" in ds.attrs else []
+            out += [ds.attrs["values_removed_text"]] if "values_removed_text" in ds.attrs else []
+            return out + ([f"The index is {k}. {registry.get(k).definition}"] if k not in ("rainfall", "tmax", "tmin") else [])
         elif subject == "dataset_difference":
             rain = k == "rainfall"
             out += [("Both data sets were compared on cells of 1°, so 16 grid cells share one value. CHIRPS and GPCC share rain gauges and are not independent; where no gauge reports, GPCC is filled from the surroundings." if rain else
                      "AgERA5 is made from ERA5, so the two are not independent; the mean of its daily maximum and minimum is not the mean of all hours."), "Agreement does not show that either data set is right."]
+            if variable == "reliability":
+                from . import fields
+                from .knowledge import AGREES
+                out += [f"The weakest of four points decides. Gauges: good if the 1° cell has one in at least half of the recent months, partial if only in 1981–1990. Correlation of yearly values: good from {AGREES[0]}, weak below {AGREES[1]}. Means: good within {fields.MEAN_DIFF[0]} %, weak beyond {fields.MEAN_DIFF[1]} %. Trends: partial at most if their 95 % intervals do not overlap.",
+                        "The limits are fixed rules of this program, not a measured accuracy; no national station records were used."]
             return out + ([EARLY] if rain and "1981" in ds.attrs["baseline"] else [])
         elif subject == "compound":
             n, dry = ds.attrs["scale"], k == "hot_dry"
@@ -66,8 +81,13 @@ def _method(ds, variable, p) -> list[str]:
                 "The thresholds are the same everywhere and are not those of a crop or a national service. Results can jump at the borders of the regions.", SPLIT]
         if variable.endswith("_change"):
             out += ["The map shows a difference of two means; it is descriptive and was not tested."]
+    elif subject == "usual_season":
+        out += [f"The season comes from the mean year of {BASE} alone, without fixed months: it begins when days become wetter than the mean day of the year and ends when they become drier (Liebmann and Marengo 2001). A cell has two seasons where the half-yearly wave of its mean year is stronger than the yearly one; the main season is the one with more rain.",
+                "These are dates of the average year, not of a single year and not sowing dates. The method finds a season everywhere, also where it rains all year.", "At the border between one and two seasons, dates can jump."]
     elif subject == "one_month":
         out += [f"Normal is the mean of the same month in {BASE}. Places where the month is usually dry have no percentage and no SPI.", "The map describes one month and is not a forecast."]
+    elif subject == "event":
+        out += [f"Normal is the mean of the same days in {st.typeset(ds.attrs["baseline"])}. Places that are usually dry at this time have no percentage.", "The map describes the days of one event. It gives no cause and no damage.", SPLIT]
     elif subject == "return_levels":
         k = ds.attrs["index"]
         out += [f"A generalised extreme value distribution was fitted by L-moments to the yearly values of {k} in every cell.", "A level with a return period of 50 years is reached or passed with a chance of 2 % in any one year; it is not a forecast.",
@@ -99,7 +119,7 @@ def _method(ds, variable, p) -> list[str]:
     elif n := drought.scale_of(subject):
         fam, sh = subject.rstrip("0123456789"), drought.label(subject)
         out += [f"SPI-{n} is the {n}-month rainfall total, expressed in standard units of a gamma distribution fitted to {BASE}." if fam == "SPI" else
-                f"{sh} is the {n}-month {'rainfall minus potential evapotranspiration (Hargreaves formula)' if fam == 'SPEI' else 'mean soil moisture of the top metre in the ERA5 land model, which was not compared with measurements'}, in standard units of a log-logistic distribution fitted to {BASE}."]
+                f"{sh} is the {n}-month {'rainfall minus potential evapotranspiration (' + evaporation.FORMULAS[ds.attrs.get('evaporation', 'hargreaves')] + ')' if fam == 'SPEI' else 'mean soil moisture of the top metre in the ERA5 land model, which was not compared with measurements'}, in standard units of a log-logistic distribution fitted to {BASE}."]
         if fam == "SSMI":
             out += ["ERA5 soil moisture has breaks on 1 January 2000, 2010 and 2015, which are large in dry land; cells with a mean annual rainfall below 600 mm are therefore left out, and small breaks may remain in the others."]
         if n != 12 or fam != "SPI":

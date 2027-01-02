@@ -133,14 +133,14 @@ def status(job_id: str | None = None) -> dict:
     return out | {k: j[k] for k in ("result", "error") if k in j}
 
 
-CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "compare_regions", "assess_risk")
+CLIMATE = ("compute_index", "analyze_variability", "analyze_drought", "analyze_rainy_season", "analyze_onset", "usual_seasons", "compare_regions", "assess_risk")
 FREE = ("compute_climatology", "compute_anomaly", "compute_trend", "extract_timeseries", "compare_datasets", "analyze_compound_events")          # in fields.py
 
 
 def about_baseline(end_year=None) -> dict:
     """What a reader of a result must know about a baseline other than the usual one."""
     from . import analysis
-    end = end_year or analysis.last_year(["pr"])
+    end = end_year or analysis.latest_year() or BASE[1]
     out, n = {"baseline": f"{BASE[0]}-{BASE[1]}"}, end - BASE[1]
     if n < 10:
         out["baseline_note"] = ("No year follows this baseline, so there is no change since the baseline." if n < 1 else
@@ -171,7 +171,16 @@ def _run(job_id):
         if baseline_years(years) != BASE:
             raise RuntimeError("The job runs with another baseline than the one asked for.")
         progress = lambda n, total: beat(done=n, total=total)
-        if j["kind"] == "download":
+        if j["kind"] == "download" and a["dataset"] == "cmip6":
+            from . import cmip6
+            res = cmip6.download(a["model"], progress, a.get("route", "service"))
+        elif j["kind"] == "download" and a["dataset"] == "gpcc":
+            from . import gpcc
+            res = gpcc.download(progress)
+        elif j["kind"] == "compute_projection":
+            from . import projections
+            res = projections.compute_projection(progress=progress, **a)
+        elif j["kind"] == "download":
             files = download.download(a["dataset"], a["start_year"], a["end_year"], progress)
             res = {"files": len(files), "size_mb": round(sum(f.stat().st_size for f in files) / 1e6), "folders": sorted({str(f.parent) for f in files}),
                    "first": files[0].name, "last": files[-1].name, "next": "Run check_data on these years."}
@@ -183,6 +192,9 @@ def _run(job_id):
             res = analysis.analyze_drought(progress=progress, **a)
         elif j["kind"] == "analyze_rainy_season":
             res = analysis.analyze_rainy_season(progress=progress, **a)
+        elif j["kind"] == "usual_seasons":
+            from . import usual
+            res = usual.usual_seasons(progress=progress, **a)
         elif j["kind"] in ("analyze_return_levels", "analyze_onset", "analyze_month"):
             res = getattr(analysis, j["kind"])(progress=progress, **a)
         elif j["kind"] == "compare_regions":

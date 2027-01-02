@@ -52,7 +52,8 @@ WARMER = ["#1c5a9c", "#5f98cf", "#a9c9e6", "#f0efea", "#f0b7a2", "#d56a50", "#8f
 YEARS = maps.YEARS
 ZONES = ["#8c6bb1", "#e0a030", "#238b45", "#d6604d", "#9ecae1", "#1b5e8c", "#a6c85a", "#5a5a5a"]
 PALETTE = [(maps.BLUE, RAIN), (maps.DRY, DRYNESS), (maps.DRY[::-1], DRYNESS[::-1]), (maps.ORANGE, HEAT), (maps.WET, WETTER), (maps.DRIER, DRIER),
-           (maps.HOT, WARMER), (maps.YEARS, YEARS), (maps.WETNESS, maps.WETNESS)]
+           (maps.HOT, WARMER), (maps.YEARS, YEARS), (maps.WETNESS, maps.WETNESS),
+           (maps.MONTH_RING, maps.MONTH_RING), (maps.SUPPORTED, maps.SUPPORTED), (["#e0a030", "#1b5e8c"], ["#e0a030", "#1b5e8c"])]
 
 ISLANDS = {   # name on the map, west, south, east, north, and what the view leaves out
     "Cabo Verde": ("Cabo Verde", (-25.6, 14.55, -22.4, 17.45), None),
@@ -226,11 +227,14 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
     if x := maps.extra(ds, da, variable):
         p.period = x.get("year") or typeset(str(da.attrs.get("period", ""))).replace("_vs_", " minus ")
         p.title, p.key, p.up, p.down, p.significance = typeset(x["title"]), x["key"], x["up"], x["down"], x["sig"]
-        p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month") else f"{p.period} · {typeset(x['sub'])}"
+        p.subtitle = typeset(x["sub"]) if subject in ("return_levels", "one_month", "event") else f"{p.period} · {typeset(x['sub'])}"
         p.excluded = {maps.ARID: arid}.get(x["why"], x["why"] or "")
         p.untested = x.get("untested", "a season without a date") if x["sig"] else ""
         if x["dates"]:
             p.labels = [f"before {maps.day_text(lev[0])}", *(f"from {maps.day_text(q)}" for q in lev)]
+        if x.get("labels"):
+            p.labels = list(x["labels"])
+            p.colors = list(ramp) if len(ramp) == n else p.colors
         return p
     if (variable in INDEX or variable in SPI) and "month" not in ds.attrs:
         a, b = years
@@ -253,6 +257,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
                 p.excluded, p.up, p.down = (i.excluded or "").format(b=base), i.map.up, i.map.down
         return p
 
+    formula = " · Penman–Monteith" if ds.attrs.get("evaporation") == "penman_monteith" else ""          # two maps of SPEI must not look the same
     n = drought.scale_of(subject)
     if n and variable == subject:                   # one month of every year
         a, b = years
@@ -264,6 +269,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
         p.subtitle = f"{months[0].upper()}{months[1:]} {a} · {drought.label(subject)} relative to {base}" if a == b else f"{p.period} · {drought.label(subject)} for {months} · Relative to {base}"
         if n < 12 and "SPI" in subject:
             p.excluded = "dry season, or annual mean below 100 mm"
+        p.subtitle += formula
         return p
     if n:
         p.period = typeset(season)
@@ -290,6 +296,7 @@ def describe(ds, da, variable: str, years, scale: str = "auto") -> Product:
             p.labels = [f"≤{lev[0] - 1:.0f}", *(f"{a:.0f}–{b - 1:.0f}" for a, b in zip(lev, lev[1:])), f"≥{lev[-1]:.0f}"]
         elif lev[0] == 0.5:
             p.names = {0: "None"}
+        p.subtitle += formula
         return p
 
     if subject == "dry_spells":

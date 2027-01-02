@@ -614,8 +614,9 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     jobs = {"reference": REFERENCE, "all": collection()}.get(a.what) if a.what in ("reference", "all") else [(a.what, a.variable, tuple(a.years) if a.years else None)]
     from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
     if len(jobs) > 1 and a.workers > 1:
-        with ProcessPoolExecutor(a.workers) as ex:
+        with ProcessPoolExecutor(a.workers, mp_context=get_context("spawn")) as ex:
             res = []
             for r in ex.map(_one, jobs):
                 res.append(r)

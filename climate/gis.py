@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -84,18 +85,37 @@ def tiles(v, lat, lon, breaks, colors, folder: Path, zooms=range(0, MAX_ZOOM + 1
     return made
 
 
+def interval(period: str) -> tuple[str, str]:
+    """First and last day of the observed period: '2011-2025_vs_1981-2010', '2011-2025', '2025' or 'December 2025'."""
+    import pandas as pd
+    from .drought import MONTHS
+    period = period.split("_vs_")[0].strip()
+    if m := re.fullmatch(r"(\d{4})(?:\s*[-\u2013]\s*(\d{4}))?", period):
+        a, b = int(m[1]), int(m[2] or m[1])
+        if a <= b:
+            return f"{a}-01-01", f"{b}-12-31"
+    if (m := re.fullmatch(r"(\w+) (\d{4})", period)) and m[1] in MONTHS:
+        t = pd.Period(f"{m[2]}-{MONTHS.index(m[1]) + 1:02d}")
+        return f"{t.start_time:%Y-%m-%d}", f"{t.end_time:%Y-%m-%d}"
+    raise ValueError(f"The period {period!r} of this result can not be written as dates, so no STAC item was made.")
+
+
 def stac_item(name: str, da, ds, assets: dict, title: str) -> dict:
     """STAC 1.0.0 item with the projection extension."""
     import hashlib
     h = RES / 2
     w, s, e, n = (float(q) for q in (da.longitude.min() - h, da.latitude.min() - h, da.longitude.max() + h, da.latitude.max() + h))
     a = {**ds.attrs, **da.attrs}
-    years = (f"{int(da.time.dt.year[0])}", f"{int(da.time.dt.year[-1])}") if "time" in da.dims else tuple(str(a.get("period") or a.get("input_years", "")).split("-"))
-    when = {"start_datetime": f"{years[0]}-01-01T00:00:00Z", "end_datetime": f"{years[-1]}-12-31T23:59:59Z"} if len(years[0]) == 4 else {}
+    label = f"{int(da.time.dt.year[0])}-{int(da.time.dt.year[-1])}" if "time" in da.dims else str(a.get("period") or a.get("years") or a.get("input_years", ""))
+    (first, last), other = interval(label), label.split("_vs_")[1:]                     # '2011-2025_vs_1981-2010': the observed period, then the one it is compared with
+    when = {"start_datetime": f"{first}T00:00:00Z", "end_datetime": f"{last}T23:59:59Z"}
+    if other:
+        a0, b0 = interval(other[0])
+        when |= {"climate:reference_start": f"{a0}T00:00:00Z", "climate:reference_end": f"{b0}T23:59:59Z"}
     return {"type": "Feature", "stac_version": "1.0.0", "stac_extensions": ["https://stac-extensions.github.io/projection/v1.1.0/schema.json"], "id": name, "bbox": [w, s, e, n],
             "geometry": {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]},
             "properties": {"title": title, "datetime": None, **when, "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "proj:epsg": 4326, "gsd": 27750, "climate:variable": str(da.name), "climate:units": a.get("units", ""),
-                           "climate:period": a.get("period", "-".join(years)), "climate:source": a.get("source", ""), "climate:settings": json.loads(a.get("settings", "{}")), "climate:signature": a.get("signature", ""), "climate:tool": f"Africa climate tools {__version__}"},
+                           "climate:period": a.get("period", label), "climate:source": a.get("source", ""), "climate:settings": json.loads(a.get("settings", "{}")), "climate:signature": a.get("signature", ""), "climate:tool": f"Africa climate tools {__version__}"},
             "links": [{"rel": "self", "href": f"./{name}.json", "type": "application/geo+json"}],
             "assets": {k: {"href": f"./{p.name}", "type": t, "roles": r, **({"checksum:sha256": hashlib.sha256(p.read_bytes()).hexdigest()} if p.is_file() else {})} for k, (p, t, r) in assets.items()}}
 

@@ -57,7 +57,8 @@ def test_server(env):
                                                                  "list_indicators", "analyze_onset", "analyze_return_levels", "analyze_month", "make_map_panels", "export_gis", "get_report_evidence", "add_interpretation", "add_area", "compare_regions", "compare_periods", "list_risk_domains", "assess_risk",
                                                                  "get_indicator_definition", "get_dataset_metadata", "assess_data_confidence", "query_results", "compute_climatology", "compute_anomaly", "compute_trend",
                                                                  "extract_timeseries", "compare_datasets", "analyze_compound_events"}
-        a = await call("list_available"); assert {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
+        k = await call("list_indicators"); assert k["categories"]["livestock_heat"]["THI79"] and not any("CDD" in q for q in k["not_ready"].values())
+        a = await call("list_available"); assert "CDD" in a["indices"]["persistence"] and {k: v for k, v in a["default_end_year"].items() if v} == {"chirps": 2015, "agera5": 2015, "era5_monthly": 2015}
         assert a["datasets"]["chirps"]["pr"] == ["1981-2015"]
         assert (await call("check_data", dataset="chirps", start_year=1981, end_year=2015))["passed"]
         c = await call("check_data", dataset="agera5", start_year=2014, end_year=2016)
@@ -66,6 +67,7 @@ def test_server(env):
         assert v["trend_per_decade"] == pytest.approx(0.5, abs=0.1) and v["trend_p_value"] < 0.01 and v["area_significant_increase_pct"] > 90
         m = await call("make_map", path=v["grid_file"], variable="slope_per_decade", work="Heat in Lesotho"); assert Path(m["map"]).stat().st_size > 20000 and m["folder"].endswith("_Heat-in-Lesotho")
         assert (await call("check_data", dataset="era5_monthly", start_year=1981, end_year=2015))["passed"]
+        u = await job("analyze_onset", region="Lesotho", dates="usual"); assert u["period"] == "1981-2010" and "sowing" in u["caution"] and Path(u["grid_file"]).name.startswith("usual_seasons")
         n = await job("analyze_variability", variable="tmean", region="Lesotho")        # the same series 6 degC lower, from monthly means
         assert n["baseline_mean"] == pytest.approx(v["baseline_mean"] - 6, abs=0.02) and n["trend_per_decade"] == pytest.approx(v["trend_per_decade"], abs=0.005)
         assert "ERA5 monthly" in n["provenance"]["source"]; await call("make_map", path=n["grid_file"], variable="mean")
@@ -107,9 +109,9 @@ def test_server(env):
 
 
 def test_yearly_matches_daily_definition(env, monkeypatch):
-    from climate import analysis, config, variability
+    from climate import analysis, config, quality, variability
     d = Path(env["CLIMATE_MCP_DATA"])
-    monkeypatch.setattr(analysis, "DATA", d); monkeypatch.setattr(config, "DATA", d)
+    monkeypatch.setattr(analysis, "DATA", d); monkeypatch.setattr(config, "DATA", d); monkeypatch.setattr(quality, "DATA", d)
     daily = xr.concat([xr.open_dataarray(d / f"africa/pr/pr_{y}.nc").load() for y in range(1981, 1986)], "time").astype("float64")
     for season, start in (("annual", 1), ("annual", 7), ("MAM", 1), ("DJF", 1)):
         a = analysis.yearly("pr", season, 1981, 1985, start); b = variability.period_values(daily, season, season_start=start)

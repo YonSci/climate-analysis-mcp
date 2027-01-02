@@ -8,17 +8,25 @@ from functools import cached_property
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
 WINDOW = 5                                          # days around a calendar day for percentiles (ETCCDI)
 
 
+def dates(time):
+    """The days as an index: the usual calendar, or the calendar without 29 February of some climate models."""
+    time = np.asarray(time)
+    return xr.CFTimeIndex(time) if time.dtype == object else pd.DatetimeIndex(time)
+
+
 class Block:
     """Daily values (time, cell) with the first day of every year. `start` is the first month of the year."""
     def __init__(self, d, start: int, cal):
-        self.d, self.t = d, pd.DatetimeIndex(d.time.values)
+        self.d, self.t = d, dates(d.time.values)
         self.cal, self._v, self._limits = cal, {}, {}
-        self.base = np.asarray((self.t >= cal[0]) & (self.t < pd.Timestamp(cal[1]) + pd.Timedelta(days=1)))
+        day = self.t.year * 10000 + self.t.month * 100 + self.t.day
+        self.base = np.asarray((day >= int(pd.Timestamp(cal[0]).strftime("%Y%m%d"))) & (day <= int(pd.Timestamp(cal[1]).strftime("%Y%m%d"))))
         self.first = self.starts(start)
 
     def starts(self, month: int) -> np.ndarray:
@@ -52,6 +60,21 @@ class Block:
         x = potential_evapotranspiration(tasmin=low, tasmax=self.d.tasmax.assign_attrs(units="degC"), method="HG85").transpose("time", ...).values
         return x.reshape(len(x), -1) * 86400
 
+    @cached_property
+    def pet_fao(self) -> np.ndarray:
+        """FAO-56 Penman-Monteith evapotranspiration in mm a day."""
+        from . import evaporation
+        one = self.d.tasmax.isel(time=0, drop=True)
+        lat, lon = (np.broadcast_arrays(xr.broadcast(self.d[k], one)[0].transpose(*one.dims).values, one.values)[0].ravel() for k in ("latitude", "longitude"))
+        day = np.asarray(self.t.dayofyear)[:, None]
+        return evaporation.penman_monteith(self.v("tasmax"), self.v("tasmin"), self.v("vp"), day, lat, evaporation.elevation(lat, lon)).astype("float32")
+
+    @cached_property
+    def thi(self) -> np.ndarray:
+        """Temperature-humidity index of farm animals for every day."""
+        from . import livestock
+        return livestock.daily(self.v("tasmax"), self.v("tasmin"), self.v("vp"))
+
     def limit(self, name, percentile) -> np.ndarray:
         """The percentile of the calendar day for every day of the record (time, cell)."""
         if (name, percentile) not in self._limits:
@@ -74,9 +97,10 @@ def daily_limits(v, t, base, percentile) -> np.ndarray:
     repeats one of the other years in place of the year left out and gives nearly the same). 29 February uses the limit of 28 February.
     """
     leap = (t.month == 2) & (t.day == 29)
-    day = t.dayofyear.values - 1 - (t.is_leap_year & (t.month > 2)) - leap          # 0-364
+    late = 0 if isinstance(t, xr.CFTimeIndex) else t.is_leap_year & (t.month > 2)
+    day = np.asarray(t.dayofyear) - 1 - late - leap                                 # 0-364
     rows = np.nonzero(base & ~leap)[0]
-    years = np.unique(t.year.values[rows])
+    years = np.unique(np.asarray(t.year)[rows])
     ny = len(years)
     if len(rows) != 365 * ny:
         raise ValueError("Percentiles need complete baseline years.")
@@ -200,8 +224,8 @@ def growing_degree_days(b: Block, base: float, cap: float):
     return b.total((np.clip(b.v("tasmax"), base, cap) + np.clip(b.v("tasmin"), base, cap)) / 2 - base)
 
 
-def water_balance(b: Block, measure: str):
-    pet = b.total(b.pet)
+def water_balance(b: Block, measure: str, formula: str = "hargreaves"):
+    pet = b.total({"hargreaves": lambda: b.pet, "penman_monteith": lambda: b.pet_fao}[formula]())
     if measure == "pet":
         return pet
     rain = b.total(b.v("pr"))
@@ -237,6 +261,18 @@ def humid_heat(b: Block, measure: str, how: str, threshold: float | None = None)
     return b.most(x) if how == "max" else b.total(x >= threshold)
 
 
+def livestock_heat(b: Block, how: str, threshold: float | None = None):
+    """The temperature-humidity index of farm animals (livestock.py): highest value, days, longest run or mean excess."""
+    x = b.thi
+    if how == "max":
+        return b.most(x)
+    on = x >= threshold
+    if how == "longest":
+        return np.minimum(b.most(run_so_far(on)), 365)
+    n = b.total(on)
+    return n if how == "count" else b.total(np.where(on, x - threshold, 0)) / np.where(n > 0, n, np.nan)
+
+
 def hot_dry_months(b: Block, hot: float, dry: float):
     """Months in the hottest and in the driest part of the same calendar months of the baseline."""
     from .drought import MAX_ZERO, least_mm
@@ -260,4 +296,4 @@ def hot_dry_months(b: Block, hot: float, dry: float):
 
 
 METHODS = {f.__name__: f for f in (maximum_n_day_total, count_days, percentile_total, longest_spell, spell_count, annual_extreme, percentile_days, percentile_spell_days, heatwave,
-                                   diurnal_range, growing_degree_days, water_balance, humid_heat, hot_dry_months)}
+                                   diurnal_range, growing_degree_days, water_balance, humid_heat, livestock_heat, hot_dry_months)}

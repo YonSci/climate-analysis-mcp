@@ -62,6 +62,13 @@ def test_pictures_equal_the_reference(out, name):
     mean, worst = same_picture(PICTURES[name](out), name, keep=True); assert mean < 1.5 and worst < 14, f"{name} differs from tests/images/{name}.png: mean {mean:.2f}, worst part {worst:.1f}"
 
 
+@pytest.mark.parametrize("name", ["standard_index", "publication_mean"])
+def test_a_report_before_does_not_change_a_map(out, name):
+    """The style of report charts once stayed in the process and thinned the frame of the next standard map."""
+    from climate.report import figures; figures._plt()
+    mean, worst = same_picture(PICTURES[name](out), name); assert mean < 1.5 and worst < 14, (mean, worst)
+
+
 def test_the_comparison_finds_a_small_fault(tmp_path):
     im = Image.open(IMAGES / "publication_trend.png").convert("RGB"); w, h = im.size; im.save(tmp_path / "x.png"); assert same_picture(tmp_path / "x.png", "publication_trend") == (0, 0)
     square = im.copy(); square.paste((240, 0, 0), (w // 2, h // 2, w // 2 + 16, h // 2 + 16))
@@ -123,7 +130,8 @@ def test_gis_files_hold_the_same_numbers(out):
 def test_every_template_resolves(template, profile, monkeypatch):
     from climate import analysis
     monkeypatch.setattr(analysis, "years_on_disk", lambda n: list(range(1981, 2026))); monkeypatch.setattr(analysis, "last_month", lambda n: "2025-12", raising=False)
-    s = resolve(ReportRequest(region="Kenya", template=template, profile=profile)); assert s["template"] == template and s["indicators"] and s["title"].endswith("Kenya") and s["question"].endswith("?")
+    more = {"period_comparison": dict(period=(2011, 2025), reference=(1981, 1995)), "event": dict(dates=("2024-04-20", "2024-05-10"))}.get(template, {})
+    s = resolve(ReportRequest(region="Kenya", template=template, profile=profile, **more)); assert s["template"] == template and s["indicators"] and s["title"].endswith("Kenya") and s["question"].endswith("?")
 
 
 @pytest.mark.parametrize("kw, word", [(dict(region="sadc", template="country_profile"), "one country"), (dict(region="Kenya", template="gossip"), "gossip"), (dict(region="Kenya", template="bulletin", month="2025-13"), "month"),

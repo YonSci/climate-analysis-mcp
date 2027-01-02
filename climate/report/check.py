@@ -10,7 +10,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import stats
+from . import descriptive, stats
 from .evidence import NAME, UNIT, Result
 from .story import FIELD, Writer
 
@@ -63,10 +63,10 @@ def records(results: dict[str, Result], study: dict, check_start: int) -> dict:
     firsts = lambda y, end: {f"{y}–{end}", f"{y + 1}–{end}"}                      # a season or dry spell across the year end starts one year later
     for i, r in results.items():
         root, what = i.rsplit(".", 1)
-        if root.split(".")[0] in ("gauges", "SPI12_area", "place", "cycle", "levels", "exposure", "onset", "month"):
-            bad += _own_rules(i, r, v, near, study)
+        if root.split(".")[0] in ("gauges", "SPI12_area", "place", "cycle", "levels", "exposure", "onset", "month", "period", "normal", "event"):
+            bad += _own_rules(i, r, v, near, study) + descriptive.rules(i, r, v, near, study)
             continue
-        share = root.split(".")[0] in ("rainfall_cv", "drought")
+        share = root.split(".")[0] in ("rainfall_cv", "drought", "scales")
         want = (firsts(b0, b1) if what in ("ref", "sd") else {f"{n0}–{n1}"} if what in ("recent", "severe", "extreme", "events", "longest", "worst", "recovery") else {f"{check_start}–{t1}"} if what.startswith("trend_check")
                 else {f"{n0}–{n1} minus {q}" for q in firsts(b0, b1)} if what.startswith("change") or (share and what.startswith("area_")) else firsts(t0, t1))
         if r.period not in want:
@@ -110,6 +110,8 @@ def evidence(report: dict, claims: dict, results: dict[str, Result]) -> list[dic
     span = list(report["study"]["trend_period"])
     if report["study"].get("month"):
         span[1] = max(span[1], int(report["study"]["month"][:4]))
+    if report["study"].get("dates"):
+        span[1] = max(span[1], int(report["study"]["dates"][1][:4]))
     for c in claims["claims"]:
         try:
             text, used, _ = w.fill(c["template"], c["results"])

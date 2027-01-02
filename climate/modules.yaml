@@ -1,0 +1,76 @@
+# The seven modules of the project. Every tool of server.py and every file of climate/ belongs to exactly one of them (tests/test_modules.py).
+# After a change: python -m climate.modules writes docs/architecture.md again.
+# state: built, partly or missing. Say "built" only for what a user can do now.
+position: Climate Intelligence and Scientific Evidence MCP Server for Africa
+modules:
+- id: "01"
+  name: Data integration and management
+  purpose: Observations, reanalysis, forecasts and projections on one grid
+  tools: [list_available, download_data, get_dataset_metadata]
+  files: [download, gpcc, cmip6, boundaries]
+  parts:
+    Observations: [built, "Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981"]
+    Reanalysis: [built, "AgERA5 daily temperature and humidity; ERA5 monthly temperature, humidity and soil moisture"]
+    Projections: [partly, "NASA NEX-GDDP-CMIP6, one model at a time, SSP5-8.5; run from the command line, without a tool for the assistant"]
+    Forecasts: [missing, "No seasonal or weather forecast is read"]
+- id: "02"
+  name: Data quality and scientific validation
+  purpose: Integrity, uncertainty and comparison of data sets
+  tools: [check_data, compare_datasets, assess_data_confidence]
+  files: [quality, knowledge, doctor]
+  parts:
+    Integrity: [built, "Missing days, gaps, units, impossible values and grid changes; calculations refuse data that did not pass"]
+    Uncertainty: [built, "Confidence limits, corrected significance, and a graded confidence with its reasons"]
+    Cross-dataset comparison: [partly, "Rainfall with the rain gauges of GPCC, and mean temperature with a second product; no weather stations and no independent satellite product"]
+- id: "03"
+  name: Climate analysis engine
+  purpose: Climatology, variability, extremes and trends
+  tools: [list_indicators, get_indicator_definition, compute_index, analyze_variability, compute_climatology, compute_anomaly, compute_trend, compare_periods, extract_timeseries, analyze_return_levels, analyze_compound_events]
+  files: [analysis, indices, methods, registry, variability, returns, fields, periods, event, projections, other_baseline]
+  parts:
+    Climatology: [built, "Any years and months, and a free baseline of at least 30 years"]
+    Variability: [built, "Standard deviation, coefficient of variation and yearly anomalies"]
+    Extremes: [built, "Indices of heavy rain, heat and cold, heatwaves, return levels and hot-dry months"]
+    Trends: [built, "Sen's slope, Mann-Kendall test with Hamed-Rao correction and false discovery rate"]
+- id: "04"
+  name: Drought and agroclimate intelligence
+  purpose: SPI, SPEI, onset, cessation and agricultural conditions
+  tools: [analyze_drought, analyze_rainy_season, analyze_onset]
+  files: [drought, evaporation, rainy_season, onset, usual, livestock]
+  parts:
+    SPI and SPEI: [built, "1 to 48 months, events and area in drought; SPEI with two evapotranspiration formulas; also soil moisture"]
+    Onset and cessation: [built, "In every year, and the usual season of the average year"]
+    Agricultural conditions: [partly, "Dry spells, water balance, aridity, growing degree days and heat; no crop calendars, crop water need or yields"]
+    Heat stress of livestock: [partly, "Temperature-humidity index with limits for six kinds of animals: days, longest run and intensity; no breeds, camels, shade, wind or sun"]
+- id: "05"
+  name: Spatial intelligence and cartography
+  purpose: Regions, farms, basins and publication maps
+  tools: [add_area, compare_regions, make_map, make_map_panels, export_gis]
+  files: [regions, areas, compare, maps, mapstyle, publication, captions, panels, gis]
+  parts:
+    Regions: [built, "Countries, country groups, boxes and points"]
+    Basins: [built, "Own outlines from GeoJSON, KML, GeoPackage or Shapefile"]
+    Farms: [partly, "A farm gets the value of its grid cell of about 28 km, which is not the climate of the field"]
+    Publication maps: [built, "Print maps with UN boundaries, caption, alternative text and metadata; sheets of maps; GIS files"]
+- id: "06"
+  name: Scientific evidence and reporting
+  purpose: Statistics, narratives, PDF, HTML, Word and audit
+  tools: [generate_report, validate_report, get_report_evidence, add_interpretation, query_results]
+  files: [report]
+  parts:
+    Statistics: [built, "Every number of a report is one record with its source file"]
+    Kinds of report: [built, "Seventeen: assessments with tested trends, and reports that only describe (normals, recent conditions, two free periods, one event)"]
+    Narratives: [built, "Text by fixed rules; an AI-assisted section only on request, checked and labelled; English only"]
+    "PDF, HTML and Word": [built, "Three editions from one record"]
+    Audit: [built, "Text, tables and editions are compared with the stored results before a report is made"]
+- id: "07"
+  name: Operational monitoring and decision support
+  purpose: Bulletins, monitoring workflows and external systems
+  tools: [analyze_month, list_risk_domains, assess_risk, job_status, cancel_job]
+  files: [jobs, risk]
+  parts:
+    Bulletins: [built, "One month compared with normal, as a report; its calculation is the template bulletin of module 06"]
+    Decision support: [partly, "Hazard, exposure and vulnerability kept apart for seven domains; exposure and vulnerability must come from the user"]
+    Monitoring workflows: [partly, "Background jobs, started by a person; no schedule, no alerts"]
+    External systems: [missing, "Files can be exported (GIS, CSV, Word), but no other platform is connected"]
+shared: [__init__, config, names, modules]

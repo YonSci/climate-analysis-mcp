@@ -306,6 +306,33 @@ def _era5_moisture(start: int, end: int, progress) -> list[Path]:
     return [year_file(n, y) for y in range(start, end + 1) for n in NAMES["era5_moisture"]]
 
 
+def elevation() -> Path:
+    """Height of the land of ERA5 on the CHIRPS grid: one small field that never changes, for the Penman-Monteith formula."""
+    from .evaporation import elevation_file
+    f = elevation_file()
+    if f.exists():
+        return f
+
+    def convert(archive):
+        lat, lon = grid()
+        with xr.open_dataset(archive) as d:
+            if "z" not in d or d.z.attrs.get("units") != "m**2 s**-2":
+                raise RuntimeError(f"ERA5 geopotential: unexpected content {sorted(d.data_vars)}.")
+            z = d.z.load().squeeze(drop=True).reset_coords(drop=True).sortby("latitude").sortby("longitude") / 9.80665
+        if z.latitude[0] > lat[0] or z.latitude[-1] < lat[-1] or z.longitude[0] > lon[0] or z.longitude[-1] < lon[-1]:
+            raise RuntimeError("ERA5 geopotential: the file does not cover Africa.")
+        z = z.interp(latitude=lat, longitude=lon, method="linear").transpose("latitude", "longitude").astype("float32").rename("elevation")
+        if not bool(z.notnull().all()) or not 2000 < float(z.max()) < 6000:
+            raise RuntimeError(f"ERA5 geopotential: implausible heights up to {float(z.max()):.0f} m.")
+        z.attrs = {"units": "m", "long_name": "Height of the land surface in ERA5", "source": "ERA5 geopotential / 9.80665, interpolated from 0.25 degree to the CHIRPS grid"}
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(f".{os.getpid()}.part")
+        z.to_netcdf(tmp)
+        replace(tmp, f)
+        return [f]
+    return _cds_monthly(["geopotential"], [2000], 1, convert)[0]
+
+
 def _era5_monthly(start: int, end: int, progress) -> list[Path]:
     if end >= date.today().year:
         raise NotPublished(f"ERA5 {end} is not complete yet; the last full year is {date.today().year - 1}.")
@@ -533,6 +560,8 @@ def _full_years(dataset: str, start: int, end: int, progress=None) -> list[Path]
     if not 1981 <= start <= end:
         raise ValueError("Years must satisfy 1981 <= start <= end.")
     todo = [(n, y) for y in range(start, end + 1) for n in names]
+    if dataset == "agera5_humidity":
+        elevation()                                     # the same formula needs both
     if dataset in ("agera5", "agera5_humidity"):
         return _agera5(todo, progress)
     if dataset == "era5_moisture":

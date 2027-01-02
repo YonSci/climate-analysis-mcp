@@ -97,14 +97,17 @@ def catalogue(category: str | None = None, details: bool = False) -> dict:
     if category and category not in names:
         raise ValueError(f"Unknown category {category!r}. Use one of {', '.join(names)}.")
     have = {v for v in ("pr", "tasmax", "tasmin", "tas", "tdew", "swvl", "vp") if analysis.years_on_disk(v)} | {"index"}
-    out = {}
+    out, waiting = {}, {}
     for k, i in every.items():
         if category and i.category != category:
             continue
         lack = [v for v in i.required_variables if v not in have]
         state = "not built" if i.engine == "none" else "ready" if not lack else "needs data: download_data with dataset " + ", ".join(sorted({next(d for d, v in analysis.DATASETS.items() if n in v) for n in lack}))
-        row = {"id": k, "name": i.name, "units": i.units, "tool": i.tool, "status": state}
         if details or category:
             row = {**i.model_dump(exclude={"map", "engine"}, exclude_none=True, exclude_defaults=False), "status": state}
-        out.setdefault(i.category, []).append({a: b for a, b in row.items() if b not in (None, "")})
-    return out
+            out.setdefault(i.category, []).append({a: b for a, b in row.items() if b not in (None, "")})
+            continue
+        out.setdefault(i.category, {})[k] = f"{i.name} [{i.units}]" + ("" if i.tool in (None, "compute_index") else f"; {i.tool}")
+        if state != "ready":
+            waiting.setdefault(state, []).append(k)
+    return out if details or category else {"categories": out, "not_ready": waiting}

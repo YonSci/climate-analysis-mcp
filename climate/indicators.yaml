@@ -313,6 +313,38 @@ indicators:
   year: rainfall
   definition: Rainfall of the year divided by potential evapotranspiration (Hargreaves formula). A low value is dry. The class limits 0.05, 0.2, 0.5 and 0.65 are those of the World Atlas of Desertification for hyper-arid, arid, semi-arid and dry sub-humid land; that atlas used another evapotranspiration formula.
   map: {title: Aridity index, mean: Mean annual aridity index, one: Aridity index, what: Rainfall divided by potential evapotranspiration (Hargreaves), key: Aridity index (ratio), breaks: [0.05, 0.2, 0.5, 0.65, 1, 1.5], ramp: WETNESS}
+- id: PETpm
+  name: Annual potential evapotranspiration (FAO-56 Penman-Monteith)
+  category: water_balance
+  units: mm
+  required_variables: [tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: pet, formula: penman_monteith}
+  reference: Allen and others 1998 (FAO-56)
+  definition: Reference evapotranspiration of the year by the FAO-56 Penman-Monteith equation. Temperature and humidity are data; radiation is estimated from the daily temperature range and the wind is 2 m/s everywhere, as FAO-56 advises where they are missing. It does not see changes in wind or cloud.
+  map: {title: "Potential evapotranspiration (PET, Penman-Monteith)", mean: "Mean annual evapotranspiration, Penman–Monteith", one: "Annual evapotranspiration, Penman–Monteith", what: "FAO-56, estimated radiation, wind 2 m/s", key: Evapotranspiration (mm/year), breaks: [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600], ramp: ORANGE}
+- id: WBpm
+  name: Annual rainfall minus potential evapotranspiration (Penman-Monteith)
+  category: water_balance
+  units: mm
+  required_variables: [pr, tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: balance, formula: penman_monteith}
+  reference: "P - PET, Allen and others 1998 (FAO-56)"
+  year: rainfall
+  definition: Rainfall of the year minus reference evapotranspiration by the FAO-56 Penman-Monteith equation with estimated radiation and a wind of 2 m/s. Negative values are the rule in Africa and do not mean drought.
+  map: {title: "Rainfall minus evapotranspiration (Penman-Monteith)", mean: "Mean annual climatic water balance, Penman–Monteith", one: "Annual climatic water balance, Penman–Monteith", what: "Rainfall minus FAO-56 evapotranspiration", key: Balance (mm/year), breaks: [-2000, -1500, -1000, -500, -200, 200, 500, 1000, 1500, 2000], ramp: WET, up: Surplus, down: Deficit}
+- id: AIpm
+  name: Aridity index (rainfall / Penman-Monteith evapotranspiration)
+  category: water_balance
+  units: "1"
+  required_variables: [pr, tasmax, tasmin, vp]
+  method: water_balance
+  parameters: {measure: aridity, formula: penman_monteith}
+  reference: "UNEP 1997 classes; PET by Allen and others 1998 (FAO-56)"
+  year: rainfall
+  definition: Rainfall of the year divided by reference evapotranspiration by the FAO-56 Penman-Monteith equation with estimated radiation and a wind of 2 m/s. A low value is dry. The class limits 0.05, 0.2, 0.5 and 0.65 are those of the World Atlas of Desertification.
+  map: {title: "Aridity index (Penman-Monteith)", mean: "Mean annual aridity index, Penman–Monteith", one: "Aridity index, Penman–Monteith", what: "Rainfall divided by FAO-56 evapotranspiration", key: Aridity index (ratio), breaks: [0.05, 0.2, 0.5, 0.65, 1, 1.5], ramp: WETNESS}
 # ---------------------------------------------------------------- meteorological drought
 - {id: SPI12, name: 12-month standardised precipitation index, category: meteorological_drought, units: "1", required_variables: [pr], method: spi, reference: "McKee and others 1993; WMO-No. 1090", engine: code, year: rainfall, calibrated: true, method_version: 3}
 - {id: SPEI12, name: 12-month standardised precipitation-evapotranspiration index, category: meteorological_drought, units: "1", required_variables: [pr, tasmax, tasmin], method: spei, reference: Vicente-Serrano and others 2010, engine: code, year: rainfall, calibrated: true, method_version: 3}
@@ -358,6 +390,119 @@ indicators:
   definition: Highest daily wet-bulb temperature of the year, from the maximum temperature and the daily mean vapour pressure with the formula of Stull. The humidity at the hottest hour is estimated, not observed.
   map: {title: Highest wet-bulb temperature of the year (WBx), mean: Mean annual highest wet-bulb temperature, one: Highest wet-bulb temperature of the year, what: Maximum temperature and daily mean vapour pressure, key: Temperature (°C), breaks: [18, 20, 22, 24, 25, 26, 27, 28, 29, 30], ramp: ORANGE}
 - {id: UTCI, name: Universal thermal climate index, category: human_heat, units: degC, required_variables: [utci], method: utci, reference: "Bröde and others 2012", engine: none, tool: null, note: "Needs hourly wind and radiation, or the dataset derived-utci-historical of the Climate Data Store (hourly, very large). Not built."}
+# ---------------------------------------------------------------- heat stress of farm animals (livestock.py holds the formula and the limits)
+- id: THIx
+  name: Highest daily temperature-humidity index of the year
+  category: livestock_heat
+  units: "1"
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: max}
+  reference: "Thom 1959, as used by Thornton and others 2021"
+  definition: Highest value of the year of the temperature-humidity index (THI) of the day, from the daily mean temperature and humidity. The index has no unit.
+  map: {title: Highest temperature-humidity index of the year, mean: Mean annual highest temperature-humidity index, one: Highest temperature-humidity index of the year, what: Daily mean temperature and humidity, key: Index (no unit), breaks: [66, 69, 72, 75, 78, 79, 82, 84, 86, 89], ramp: ORANGE}
+- id: THI72
+  name: Days of moderate heat stress for cattle and sheep (THI of 72 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 72}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 72 or more, the limit of moderate heat stress for cattle and sheep. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of moderate heat stress: cattle and sheep", mean: "Mean annual days of moderate heat stress: cattle and sheep", one: "Days of moderate heat stress: cattle and sheep", what: Daily mean temperature-humidity index of 72 or more, key: Days (days/year), breaks: [5, 20, 50, 100, 150, 200, 250, 300, 350], ramp: ORANGE}
+- id: THI78
+  name: Days of high heat stress for sheep (THI of 78 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 78}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 78 or more, the limit of high heat stress for sheep. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of high heat stress: sheep", mean: "Mean annual days of high heat stress: sheep", one: "Days of high heat stress: sheep", what: Daily mean temperature-humidity index of 78 or more, key: Days (days/year), breaks: [1, 5, 10, 30, 60, 90, 120, 180, 240], ramp: ORANGE}
+- id: THI79
+  name: Days of high heat stress for dairy cattle, goats and pigs (THI of 79 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 79}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 79 or more, the limit of high heat stress for dairy cattle, goats and pigs. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of high heat stress: dairy cattle, goats and pigs", mean: "Mean annual days of high heat stress: dairy cattle, goats and pigs", one: "Days of high heat stress: dairy cattle, goats and pigs", what: Daily mean temperature-humidity index of 79 or more, key: Days (days/year), breaks: [1, 5, 10, 30, 60, 90, 120, 180, 240], ramp: ORANGE}
+- id: THI81
+  name: Days of high heat stress for poultry (THI of 81 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 81}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 81 or more, the limit of high heat stress for poultry. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of high heat stress: poultry", mean: "Mean annual days of high heat stress: poultry", one: "Days of high heat stress: poultry", what: Daily mean temperature-humidity index of 81 or more, key: Days (days/year), breaks: [1, 5, 10, 30, 60, 90, 120, 180, 240], ramp: ORANGE}
+- id: THI82
+  name: Days of high heat stress for beef cattle (THI of 82 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 82}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 82 or more, the limit of high heat stress for beef cattle. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of high heat stress: beef cattle", mean: "Mean annual days of high heat stress: beef cattle", one: "Days of high heat stress: beef cattle", what: Daily mean temperature-humidity index of 82 or more, key: Days (days/year), breaks: [1, 5, 10, 30, 60, 90, 120, 180, 240], ramp: ORANGE}
+- id: THI84
+  name: Days of extreme heat stress for pigs (THI of 84 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 84}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 84 or more, the limit of extreme heat stress for pigs. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of extreme heat stress: pigs", mean: "Mean annual days of extreme heat stress: pigs", one: "Days of extreme heat stress: pigs", what: Daily mean temperature-humidity index of 84 or more, key: Days (days/year), breaks: [1, 2, 5, 10, 20, 30, 60, 90, 120], ramp: ORANGE}
+- id: THI85
+  name: Days of extreme heat stress for poultry (THI of 85 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 85}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 85 or more, the limit of extreme heat stress for poultry. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of extreme heat stress: poultry", mean: "Mean annual days of extreme heat stress: poultry", one: "Days of extreme heat stress: poultry", what: Daily mean temperature-humidity index of 85 or more, key: Days (days/year), breaks: [1, 2, 5, 10, 20, 30, 60, 90, 120], ramp: ORANGE}
+- id: THI89
+  name: Days of extreme heat stress for dairy cattle and goats (THI of 89 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: count, threshold: 89}
+  reference: "Thornton and others 2021, table 1"
+  definition: Number of days with a daily mean temperature-humidity index of 89 or more, the limit of extreme heat stress for dairy cattle and goats. Breed, shade, water, housing and habituation are not included.
+  map: {title: "Days of extreme heat stress: dairy cattle and goats", mean: "Mean annual days of extreme heat stress: dairy cattle and goats", one: "Days of extreme heat stress: dairy cattle and goats", what: Daily mean temperature-humidity index of 89 or more, key: Days (days/year), breaks: [1, 2, 5, 10, 20, 30, 60, 90, 120], ramp: ORANGE}
+- id: THI79L
+  name: Longest run of days with high heat stress for dairy cattle, goats and pigs (THI of 79 or more)
+  category: livestock_heat
+  units: days
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: longest, threshold: 79}
+  reference: "limit of Thornton and others 2021, table 1; run length defined for this project"
+  definition: Length of the longest unbroken run of days with a daily mean temperature-humidity index of 79 or more, 0 in a year without one. A run that crosses the end of the year counts with the length reached in each year, at most 365 days.
+  map: {title: "Longest run of high heat stress: dairy cattle, goats, pigs", mean: "Mean annual longest run of high heat stress: dairy cattle, goats, pigs", one: "Longest run of high heat stress: dairy cattle, goats, pigs", what: Days in a row with a temperature-humidity index of 79 or more, key: Duration (days), breaks: [2, 3, 5, 10, 20, 30, 60, 90, 120], ramp: ORANGE}
+- id: THI79I
+  name: Mean excess of the temperature-humidity index above 79 on days of high heat stress
+  category: livestock_heat
+  units: "1"
+  required_variables: [tasmax, tasmin, vp]
+  method: livestock_heat
+  parameters: {how: excess, threshold: 79}
+  reference: "limit of Thornton and others 2021, table 1; mean excess defined for this project"
+  gaps: true
+  definition: Mean of the temperature-humidity index minus 79 over the days of the year on which it is 79 or more, the limit of high heat stress for dairy cattle, goats and pigs. No value in a year without such a day.
+  excluded: no day of high heat stress
+  map: {title: Intensity of high heat stress, mean: Mean intensity of high heat stress, one: Intensity of high heat stress, what: Mean excess above a temperature-humidity index of 79, key: Index points above 79, breaks: [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4], ramp: ORANGE}
 # ---------------------------------------------------------------- compound extremes
 - id: HDM
   name: Hot and dry months

@@ -1,18 +1,38 @@
 # Climate Analysis MCP
 
-**Ask climate questions about Africa in plain language, and get calculated answers, maps and reports.**
+**Climate intelligence and scientific evidence for Africa, through your AI assistant.**
 
-Climate Analysis MCP is a server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP), the open standard that lets AI assistants use outside programs. It gives an assistant such as Claude twenty tools for rainfall, temperature, drought and extremes over Africa, from 1981 to the last complete year. The assistant understands the question; this program does the calculation, on your own computer, from daily climate data.
+[![Tests](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml)
+[![Version](https://img.shields.io/badge/version-1.15-1b5e8c)](CHANGELOG.md)
+[![Python](https://img.shields.io/badge/python-3.13-1b5e8c)](requirements.txt)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-3f8f8a)](LICENSE)
+[![Checks](https://img.shields.io/badge/checks-documented-3f8f8a)](docs/validation.md)
+
+An open-source server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It connects an assistant such as Claude to climate data, tested methods, maps and reports for all of Africa. You ask in plain language; the program calculates on your own computer and returns numbers, maps and documents with their sources.
+
+| 35 | 69 | 17 | 55 | 0.25° | 1981 to now |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| tools | indicators in the registry | report templates | countries and territories | grid, about 28 km | climate record |
 
 > *"How has June-September rainfall in the Sahel changed since 1981? Make a map."*
 > *"Analyse drought in Zambia for 2011-2025: how often, how long and how severe?"*
 > *"Make a rainfall and drought report for Kenya as PDF and Word."*
 
-| Trend in annual rainfall, 1981-2025 | Longest dry spell in the main rainy season, 2011-2025 |
-|---|---|
-| ![Map of Africa: trend in annual rainfall per decade, 1981-2025](docs/images/annual-rainfall-trend_1981-2025.webp) | ![Map of Africa: longest dry spell in the main rainy season, mean 2011-2025](docs/images/longest-dry-spell-rainy-season_2011-2025.webp) |
+**Start here:** [Install](#install) · [First questions](#first-questions) · [Example report (PDF)](docs/examples/2026-12-30_Rainfall-and-drought-in-Kenya_interpreted.pdf) · [User guide](USER_GUIDE.md) · [Indicators](docs/indicators.md)
 
-*Read the left map with care: very few rain gauges report in the Congo Basin now, so the drying shown there is not established (see [Limits](#limits)).*
+## Gallery
+
+Every map was made by the program itself, from the full record.
+
+| Rainfall trend, 1981-2025 | Mean temperature trend, 1981-2025 |
+|---|---|
+| ![Map of Africa: trend in annual rainfall per decade](docs/images/annual-rainfall-trend_1981-2025.webp) | ![Map of Africa: trend in mean temperature per decade](docs/images/mean-temperature-trend_1981-2025.webp) |
+| **Change in drought months, 2011-2025** | **Longest dry spell in the rainy season, 2011-2025** |
+| ![Map of Africa: change in the share of months with SPEI-12 of -1 or lower](docs/images/change-in-drought-months_2011-2025.webp) | ![Map of Africa: longest dry spell in the main rainy season](docs/images/longest-dry-spell-rainy-season_2011-2025.webp) |
+| **Usual start of the rainy season** | **How well gauges support the rainfall data** |
+| ![Map of Africa: month in which the main rainy season usually starts](docs/images/usual-start-of-the-rainy-season_1981-2010.webp) | ![Map of Africa: support of annual rainfall by rain gauges and a second data set](docs/images/support-of-the-rainfall-data_1981-2025.webp) |
+
+*Read the maps of rainfall and drought together with the last one: where the support is weak, as in the Congo Basin, the size of a change is not established (see [Limits](#limits)).*
 
 **Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The thirty-five tools](#the-thirty-five-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
@@ -27,12 +47,13 @@ Climate Analysis MCP is a server for the [Model Context Protocol](https://modelc
 | **Rainy season** | Start, end and length in every place, false starts, seasons without a start, and their trends |
 | **Dry spells** | Longest dry spell of the year (CDD), and dry spells of 7, 10 and 15 days inside the main and second rainy season of each region |
 | **Heat and cold** | Hottest and coldest days and nights, warm and cold days and nights by percentile, heatwaves (number, days, length, intensity), tropical nights; heat index and wet-bulb temperature with an extra download |
+| **Livestock** | Days of moderate, high and extreme heat stress for cattle, goats, sheep, pigs and poultry, each with its own limit of the temperature-humidity index; longest run and intensity |
 | **Farming and water** | Potential evapotranspiration, water balance, aridity, growing degree days, hot and dry months; soil moisture and humidity with an extra download |
 | **One month** | Rainfall and temperature of the latest or any month compared with normal |
 | **Maps** | PNG and PDF maps, and a print style with caption and alt text, for Africa, a country, a group, a box or your own area; up to six maps on one sheet with one colour key |
 | **Comparison** | Up to 20 countries, areas or places in one request: tables, yearly values and a chart of the year by month for each |
 | **GIS files** | GeoTIFF (cloud optimized), web map tiles and STAC metadata |
-| **Reports** | Eleven kinds, such as climatology, drought, farming, extremes, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
+| **Reports** | Seventeen kinds, such as climate change assessment, normals, recent conditions, one event, drought over several timescales, farming, livestock, country profile and monthly bulletin: a complete report as PDF, offline HTML and editable Word file, with maps, charts, tables, a statistics file and a record of its checks |
 
 **Where:** all of Africa, 54 countries and Western Sahara, country groups (such as SADC, ECOWAS, IGAD, the Sahel), any box of latitude and longitude, your own outline such as a river basin (GeoJSON, KML or Shapefile), or one place by its coordinates. **Grid:** 0.25 degrees, about 28 km. **Reference period:** 1981-2010. There are no district results.
 
@@ -96,6 +117,8 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 
 ### Structure
 
+The project has seven modules; see [docs/architecture.md](docs/architecture.md). Each tool and file belongs to one of them.
+
 | File | Purpose |
 |---|---|
 | `server.py` | MCP server: the thirty-five tools and their descriptions |
@@ -113,7 +136,7 @@ Exact versions are in `requirements.txt` and `requirements.lock`. The AI model i
 | `climate/doctor.py` | Checks the installation |
 | `tests/` | Automated tests, and separate recalculations (`audit_*.py`) |
 
-**Main methods.** Trends: Sen's slope with the Mann-Kendall test, Hamed-Rao correction and a 10 % false discovery rate (Benjamini-Hochberg). SPI: gamma distribution. SPEI: Hargreaves evapotranspiration and a log-logistic distribution. Details and reasons are in [docs/methods.md](docs/methods.md).
+**Main methods.** Trends: Sen's slope with the Mann-Kendall test, Hamed-Rao correction and a 10 % false discovery rate (Benjamini-Hochberg). SPI: gamma distribution. SPEI: Hargreaves evapotranspiration, or FAO-56 Penman-Monteith on request, and a log-logistic distribution. Details and reasons are in [docs/methods.md](docs/methods.md).
 
 ## Install
 
@@ -133,6 +156,7 @@ On Linux or macOS use `python3.13 -m venv .venv`, `.venv/bin/python` and `requir
     .venv\Scripts\python -m climate.download chirps 1981 2025         # rainfall, 1.7 GB, no account; took about 6 hours here
     .venv\Scripts\python -m climate.download agera5 1981 2025         # maximum and minimum temperature, 4.8 GB
     .venv\Scripts\python -m climate.download era5_monthly 1981 2025   # mean temperature, one small request
+    .venv\Scripts\python -m climate.gpcc                              # rain gauges for comparison, 180 MB, no account
 
 Rainfall is enough for rainfall trends, SPI, dry spells, heavy rain and reports. Temperature needs a free account of the [Copernicus Climate Data Store](https://cds.climate.copernicus.eu): accept the licence of each dataset there and put your own key in `.cdsapirc` in your home folder. Never put a key in this folder. PDF reports need Edge or Chrome.
 
@@ -171,39 +195,74 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 
 ## The thirty-five tools
 
+They are ordered by the seven modules of the project. [docs/architecture.md](docs/architecture.md) shows what each module covers, and what is only partly built or missing.
+
+### 01 Data integration and management
+
 | Tool | Purpose |
 |---|---|
 | `list_available` | Data on disk, indices, seasons, country groups and results |
 | `download_data` | Download or continue a dataset |
+| `get_dataset_metadata` | Origin, version, years and licence of a data set |
+
+### 02 Data quality and scientific validation
+
+| Tool | Purpose |
+|---|---|
 | `check_data` | Look for missing days, gaps, impossible values and wrong units |
+| `compare_datasets` | CHIRPS against GPCC rainfall, with a map of how well gauges and GPCC support each cell, or ERA5 against AgERA5 temperature |
+| `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
+
+### 03 Climate analysis engine
+
+| Tool | Purpose |
+|---|---|
+| `list_indicators` | Every indicator with its method, and whether it can be calculated now |
+| `get_indicator_definition` | Formula, unit and limits of an indicator |
+| `compute_index` | Yearly climate indices |
 | `analyze_variability` | Mean, variability, change and trend of rainfall or temperature |
-| `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
-| `compare_periods` | Decades or free periods against a reference period, with a table, a chart of the years and one sheet of maps |
 | `compute_climatology` | Mean, spread and usual range of free years and months, also seasons such as November to January |
 | `compute_anomaly` | One year compared with free reference years |
 | `compute_trend` | Trend of free years and months, with a check of later start years |
+| `compare_periods` | Decades or free periods against a reference period, with a table, a chart of the years and one sheet of maps |
 | `extract_timeseries` | Daily or monthly values of countries, areas or points as a table (CSV) |
-| `compare_datasets` | CHIRPS against GPCC rainfall, or ERA5 against AgERA5 temperature |
-| `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
-| `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
-| `get_indicator_definition`, `get_dataset_metadata` | Formula, unit and limits of an indicator; origin, version, years and licence of a data set |
-| `query_results` | Search earlier results, and check whether one still fits its input data |
-| `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
-| `list_indicators` | Every indicator with its method, and whether it can be calculated now |
-| `compute_index` | Yearly climate indices |
-| `analyze_drought` | Frequency, length and severity of droughts |
-| `analyze_rainy_season` | Dry spells inside the rainy season |
-| `analyze_onset` | Start, end and length of the rainy season |
 | `analyze_return_levels` | How strong events are that come once in 2 to 50 years |
-| `analyze_month` | One month compared with normal |
+| `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
+
+### 04 Drought and agroclimate intelligence
+
+| Tool | Purpose |
+|---|---|
+| `analyze_drought` | Frequency, length and severity of droughts; SPEI with the Hargreaves or the Penman-Monteith formula |
+| `analyze_rainy_season` | Dry spells inside the rainy season |
+| `analyze_onset` | Start, end and length of the rainy season in every year, or the usual season of the average year |
+
+### 05 Spatial intelligence and cartography
+
+| Tool | Purpose |
+|---|---|
+| `add_area` | Read an own outline from GeoJSON, KML, GeoPackage or Shapefile |
+| `compare_regions` | Profile of one place, or a comparison of up to 20 regions, with tables and charts |
 | `make_map` | Map of a result |
 | `make_map_panels` | Two to six maps on one sheet with one colour key |
 | `export_gis` | GeoTIFF (cloud-optimised), GeoJSON, web map tiles and STAC metadata |
-| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for six domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
+
+### 06 Scientific evidence and reporting
+
+| Tool | Purpose |
+|---|---|
 | `generate_report` | Complete report as PDF, HTML and Word |
 | `validate_report` | Check a saved report again |
 | `get_report_evidence` | The stored results of a report as a short list of facts |
 | `add_interpretation` | Add a section written by the assistant, labelled as AI-assisted, to a copy of a report |
+| `query_results` | Search earlier results, and check whether one still fits its input data |
+
+### 07 Operational monitoring and decision support
+
+| Tool | Purpose |
+|---|---|
+| `analyze_month` | One month compared with normal |
+| `list_risk_domains`, `assess_risk` | Hazard, exposure and vulnerability for seven domains, kept apart; a relative ranking only on request and with your data. See [docs/risk.md](docs/risk.md) |
 | `job_status`, `cancel_job` | Follow or stop a background job |
 
 ## Quality and checks
@@ -227,13 +286,14 @@ The [user guide](USER_GUIDE.md) explains everything in plain steps, with more ex
 - **Start and end of the rainy season** follow one rain-based rule for all of Africa, not the rule of a crop or a national service.
 - **The reasoning in an AI-assisted section is not verified by the program.** Its numbers and wording are checked, its conclusions are not. Read [how it works](docs/interpretation.md) before you use one.
 - **A hazard is not a risk.** The program calculates climate hazards only. Exposure and vulnerability must come from you, with their sources, and a relative ranking is neither a probability nor a loss.
-- **It describes the past.** It makes no forecasts or climate projections and does not explain causes.
+- **Its tools describe the past.** They make no forecasts and do not explain causes. Projections of single CMIP6 models can be calculated from the command line; one model is not a range of futures.
 
 ## Data and terms
 
 | Data | Source | Terms |
 |---|---|---|
 | Rainfall | [CHIRPS v3](https://chc.ucsb.edu/data/chirps), Climate Hazards Center, UC Santa Barbara | See the CHIRPS page; name the source |
+| Rain gauges, for comparison | [GPCC monthly analysis 2025](https://opendata.dwd.de/climate_environment/GPCC/html/), Deutscher Wetterdienst | See the GPCC page; name the source |
 | Temperature | AgERA5 and ERA5, Copernicus Climate Change Service | Accept the licence in the Climate Data Store; name the source |
 | Boundaries | UN Geodata simplified, UN Geospatial | No commercial use, not to be passed on; name the source and keep the disclaimer on every map |
 | Lakes | Natural Earth | Public domain |
@@ -248,6 +308,9 @@ The boundaries and names shown and the designations used on the maps do not impl
 - [The AI-assisted section](docs/interpretation.md): how it works, its rules, and what the checks can not find, with an [example](docs/examples/2026-12-30_Rainfall-and-drought-in-Kenya_interpreted.pdf)
 - [Methods](docs/methods.md): definitions, choices and their reasons
 - [Checks against other data](docs/validation.md)
+- [Architecture](docs/architecture.md): the seven modules, and what is missing in each
+- [Changes](CHANGELOG.md), [roadmap](ROADMAP.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md)
+- [How to cite](CITATION.cff): also cite the data you used
 - [Report a problem](https://github.com/YonSci/climate-analysis-mcp/issues): say what you asked, what happened, and what `python -m climate.doctor` shows
 
 **Licence:** the program is under the [MIT licence](LICENSE). The data, boundaries and font keep their own terms.

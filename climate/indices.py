@@ -9,6 +9,7 @@ import os
 import warnings
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from contextlib import nullcontext
+from multiprocessing import get_context
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,8 @@ import xarray as xr
 
 from . import methods, registry
 from .config import BASELINE, UNITS
+
+SPAWN = get_context("spawn")            # fresh workers, as on Windows: copying a process that has threads can lock up on Linux
 
 _ALL = registry.annual()
 INDICES = {k: (i.category, i.name, i.units) for k, i in _ALL.items()}
@@ -34,14 +37,14 @@ def required_variables(which) -> set[str]:
 
 def season_year(time, season_start: int = 1) -> np.ndarray:
     """Rainfall year of each time stamp, labelled by the year in which it ends."""
-    t = pd.DatetimeIndex(time)
+    t = methods.dates(time)
     return np.asarray(t.year + ((t.month >= season_start) & (season_start > 1)).astype(int))
 
 
 def complete_years(time, season_start: int = 1) -> tuple[int, int]:
     """First and last rainfall year fully covered by a daily time axis."""
-    t = pd.DatetimeIndex(time)
-    first, last = (int(y) for y in season_year([t[0], t[-1]], season_start))
+    t = methods.dates(time)
+    first, last = (int(y) for y in season_year(t[[0, -1]], season_start))
     if (t[0].month, t[0].day) != (season_start, 1):
         first += 1
     end = t[-1] + pd.Timedelta(days=1)
@@ -54,7 +57,12 @@ def complete_years(time, season_start: int = 1) -> tuple[int, int]:
 
 def check_days(time):
     """The indices need every day: a hidden gap would shorten or join spells and lower totals."""
-    t = pd.DatetimeIndex(time).normalize()
+    t = methods.dates(time)
+    if isinstance(t, xr.CFTimeIndex):
+        if not all(b - a == pd.Timedelta(days=1) for a, b in zip(t[:-1], t[1:])):
+            raise ValueError("The daily data have missing, repeated or unordered days.")
+        return
+    t = t.normalize()
     if len(t) != (t[-1] - t[0]).days + 1 or not (np.diff(t.values) == np.timedelta64(1, "D")).all():
         raise ValueError("The daily data have missing, repeated or unordered days.")
 
@@ -261,7 +269,7 @@ def compute_grid(d: xr.Dataset, valid: xr.DataArray | None = None, workers: int 
     for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(v, "1")       # inherited by the workers
     # Submit a few tasks at a time so that the whole grid is never queued in memory.
-    with (nullcontext(executor) if executor else ProcessPoolExecutor(workers)) as ex:
+    with (nullcontext(executor) if executor else ProcessPoolExecutor(workers, mp_context=SPAWN)) as ex:
         todo, pending, n = zip(chunks, tasks()), {}, 0
         while True:
             while len(pending) < 2 * workers and (item := next(todo, None)) is not None:

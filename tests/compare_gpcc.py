@@ -17,7 +17,7 @@ if not small.exists():
         tmp.unlink()
     xr.concat(parts, "time").sortby("time").to_netcdf(small)
 g = xr.open_dataset(small).load()
-assert g.sizes["time"] == 528, g.sizes
+g = g.isel(time=slice(0, 528)); assert g.sizes["time"] == 528, g.sizes                 # 1981-2024, the years of docs/validation.md; python -m climate.gpcc fetches newer months too
 g = g.assign_coords(time=pd.date_range("1981-01-01", periods=528, freq="MS")).rename(lat="latitude", lon="longitude")
 c = xr.concat([analysis._monthly("pr", y).rename(month="time").assign_coords(time=pd.date_range(f"{y}-01-01", periods=12, freq="MS")) for y in range(1981, 2025)], "time")
 n = c.isel(time=0).notnull().coarsen(latitude=4, longitude=4).sum()

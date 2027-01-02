@@ -7,7 +7,7 @@ REFERENCE = PROJECT / "data"              # boundaries and country groups
 DATA = Path(os.environ.get("CLIMATE_MCP_DATA", PROJECT / "data"))
 OUTPUTS = Path(os.environ.get("CLIMATE_MCP_OUTPUTS", PROJECT / "outputs"))
 BOUNDARIES = REFERENCE / "boundaries"
-NOT_MAPPED = ("p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high", "months_used", "shape", "fit_r", "ongoing", "minimum_month", "longest_event_start", "longest_event_end",
+NOT_MAPPED = ("days_removed_historical", "days_removed_future", "p_value", "significant", "cv_change_significant", "season_rain", "slope_low", "slope_high", "months_used", "shape", "fit_r", "ongoing", "minimum_month", "longest_event_start", "longest_event_end",
               *(f"level_{n}_{s}" for n in (2, 5, 10, 20, 50) for s in ("low", "high")), *(f"{k}_{s}" for k in ("onset", "cessation", "length") for s in ("p", "significant")))      # in result files, but without a map style
 SEASON_MM = 25.0                          # seasonal trends are not tested, nor ratios shown, below this seasonal rainfall
 SOIL_MM = 600.0                           # soil moisture is not used below this annual rainfall: ERA5 soil moisture has breaks there on 1 January 2000, 2010 and 2015

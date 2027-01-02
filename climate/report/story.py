@@ -10,10 +10,10 @@ from pathlib import Path
 
 import yaml
 
-from .. import __version__, captions, onset, registry
+from .. import __version__, analysis, captions, livestock, onset, registry
 from ..drought import MONTHS
 from ..config import ARID_MM, DISCLAIMER, RES, SEASON_MM
-from . import stats
+from . import descriptive, stats
 from .evidence import ADDED, DEFINITION, LEVELS_OF, NAME, SEASON_NAME, SHORT, Builder
 from .request import VARIABILITY
 
@@ -81,12 +81,18 @@ class Writer:
 
 
 def settings(s: dict, b: Builder) -> dict:
-    span = lambda a: f"{a[0]}–{a[1]}"
+    span = descriptive.span
     return {"base": span(s["baseline"]), "new": span(s["comparison"]), "trend": span(s["trend_period"]), "check": f"{s['check_trend_start']}–{s['trend_period'][1]}", "check_start": s["check_trend_start"],
             "end": s["trend_period"][1], "arid": f"{ARID_MM:.0f}\u00a0mm", "season_mm": f"{SEASON_MM:.0f}\u00a0mm", "grid": f"{RES}°", "cover": f"{s['min_coverage_pct']:.0f}\u00a0%", "fdr": "10\u00a0%",
             "conf": "95\u00a0%", "months": 12 * (s["comparison"][1] - s["comparison"][0] + 1), "months_ref": 12 * (s["baseline"][1] - s["baseline"][0] + 1) - 11, "wet": "1\u00a0mm", "m1": "−1", "m15": "−1.5", "m2": "−2",
             "spi_low": "−3", "ref_years": s["baseline"][1] - s["baseline"][0] + 1, "tests": b.family.get("main", 0), "tests_annex": b.family.get("annex", 0), "infilled": "1981, 1982 and 1984", "gauges_from": 1990,
-            "zero": "0", "region": the(s["region_name"]), "version": __version__, "month_limit": "75\u00a0mm", "p_check": "0.05", "daily": "5-day", "on_mm": f"{onset.START_MM:.0f}\u00a0mm", "on_days": onset.START_DAYS, "on_dry": onset.DRY_RUN, "on_look": onset.LOOK, "store": f"{onset.STORE:.0f}\u00a0mm", "conf90": "90\u00a0%", "y2": "2-year", "y20": "20-year", "y50": "50-year", "month_years": getattr(b, "month_years", 0), "half": "50\u00a0%", "max": 365, "albers": "ESRI:102022", "area_proj": "EPSG:6933"}
+            "zero": "0", "region": the(s["region_name"]), "version": __version__, "month_limit": "75\u00a0mm", "p_check": "0.05", "daily": "5-day", "on_mm": f"{onset.START_MM:.0f}\u00a0mm", "on_days": onset.START_DAYS, "on_dry": onset.DRY_RUN, "on_look": onset.LOOK, "store": f"{onset.STORE:.0f}\u00a0mm", "conf90": "90\u00a0%", "y2": "2-year", "y20": "20-year", "y50": "50-year", "month_years": getattr(b, "month_years", 0), "half": "50\u00a0%", "max": 365, "albers": "ESRI:102022", "area_proj": "EPSG:6933",
+            "new_years": s["comparison"][1] - s["comparison"][0] + 1, "calibration": span(analysis.BASE), "event": event_label(s), "event_years": getattr(b, "event_years", 0), "event_ref": getattr(b, "event_ref", "")}
+
+
+def event_label(s) -> str:
+    from .. import event
+    return event.label(*event.dates(s["dates"])) if s.get("dates") else ""
 
 
 def the(name: str) -> str:
@@ -284,6 +290,14 @@ class Story:
             r = f"onset.zone{z}"
             if self.has(f"{r}.onset_ref", f"{r}.onset_recent"):
                 self.finding(w.say(f"The main rains of the zone {name} started on {{b}} on average in {{cfg:new}}, compared with {{a}} in the reference period. The difference was not tested ({{tab:onset}}).", tags=["season"], a=f"{r}.onset_ref", b=f"{r}.onset_recent"), topic="season")
+        if self.uses("THI79") and self.has("THI79.annual.all.trend"):
+            a = "THI79.annual.all"
+            flat = self.b.strength(f"{a}.trend") == "none"
+            self.finding(w.say("Dairy cattle, goats and pigs face high heat stress on {n} a year on average over the area in {cfg:new}, compared with {r} in the reference period; " + ("no trend is detected ({p:p})" if flat else "the number {t:rose|fell|did not change} by {t:abs} ({p:p})") + ". Native breeds stand more heat than the limit assumes ({tab:species}).", tags=["livestock"], n=f"{a}.recent", r=f"{a}.ref", t=f"{a}.trend", p=f"{a}.trend_p"), topic="livestock", stem=a)
+            others = [q for q in self.p.main[1:] if self.has(f"THI79.annual.{q}.recent")]
+            if len(others) > 1:
+                hi = max(others, key=lambda q: ev.v(f"THI79.annual.{q}.recent"))
+                self.finding(w.say("Among the regions, {x:place} has the most days of high heat stress for dairy cattle, goats and pigs: {x} a year, compared with {r} in the reference period.", tags=["livestock"], x=f"THI79.annual.{hi}.recent", r=f"THI79.annual.{hi}.ref"), topic="livestock_place")
         if self.uses("return_levels") and "Rx1day" in getattr(self.b, "level_keys", []):
             self.finding(w.say("A wettest day of {b} is reached on average once in twenty years in a grid cell ({cfg:conf90} interval {lo:num} to {hi:num}). This is not design rainfall ({tab:levels}).", tags=["levels"], b="levels.Rx1day.all.y20", lo="levels.Rx1day.all.y20_low", hi="levels.Rx1day.all.y20_high"), topic="levels")
         if not self.findings:                        # indices only
@@ -294,7 +308,7 @@ class Story:
         if not self.findings:
             self.finding(self.answer(), topic="scope")
 
-        first = {"drought": ("drought", "spei"), "agricultural": ("season",), "extremes": ("extremes", "levels"), "temperature": ("heat",)}.get(self.s.get("template"), ())
+        first = {"drought": ("drought", "spei"), "agricultural": ("season",), "extremes": ("extremes", "levels"), "temperature": ("heat",), "livestock": ("livestock", "livestock_place")}.get(self.s.get("template"), ())
         self.findings.sort(key=lambda q: first.index(q["topic"]) if q["topic"] in first else len(first))
 
     def answer(self):
@@ -309,6 +323,13 @@ class Story:
                 t += " With evaporation counted as well (SPEI-12), " + ("no trend is detected." if b.strength("SPEI12.annual.all.trend") == "none" else "conditions became {s:wetter|drier|neither wetter nor drier} over {cfg:trend}.")
                 k["s"] = "SPEI12.annual.all.trend"
             return w.say(t + " The evidence comes from gridded data that were not compared with station records.", "answer", **k)
+        if kind == "livestock" and self.has("THI79.annual.all.trend"):
+            r = dict(a="THI79.annual.all.recent", b="THI79.annual.all.ref", t="THI79.annual.all.trend")
+            t = f"Over {self.where}, high heat stress for dairy cattle, goats and pigs occurs on {{a}} a year on average in {{cfg:new}}, compared with {{b}} in {{cfg:base}}"
+            t += ", and no trend is detected." if b.strength(r["t"]) == "none" else ", and the number {t:rises|falls|does not change} over {cfg:trend}."
+            if self.has("THI82.annual.all.recent"):
+                t, r["c"] = t + " For beef cattle, whose limit is higher, there are {c} a year.", "THI82.annual.all.recent"
+            return w.say(t + " The limits are general ones; native breeds and animals with shade and water suffer less.", "answer", **r)
         means = ""
         if kind in ("climatology", "country_profile") and self.has("rainfall.annual.all.ref", "tmean.annual.all.ref"):
             means = f"In {{cfg:base}}, {self.where} had {{mr}} of rain a year and a mean temperature of {{mt}} on average. "
@@ -317,7 +338,7 @@ class Story:
             t = f"{hot}.annual.all.trend"
             return w.say(f"{NAME[hot]} over {self.where} " + ("shows no trend that can be separated from year-to-year variation." if b.strength(t) == "none" else "{t:increased|decreased|did not change} over {cfg:trend}, by {t:abs}.")
                          + " The evidence comes from reanalysis data that were not compared with station records.", "answer", t=t)
-        if not self.uses("rainfall") or kind in ("climatology", "trend", "country_profile", "agricultural", "hydroclimate", "extremes", "risk_evidence"):
+        if not self.uses("rainfall") or kind in ("climatology", "trend", "country_profile", "agricultural", "hydroclimate", "extremes", "risk_evidence", "livestock", "climate_change"):
             low = lambda keys: (lambda n: n[0] if len(n) == 1 else ", ".join(n[:-1]) + " and " + n[-1])([NAME[k][0].lower() + NAME[k][1:] for k in keys])
             tested = [k for k in self.s["indicators"] if self.has(f"{k}.annual.all.trend") and k not in ("SPI12", "rainfall_cv")]
             up = [k for k in tested if b.strength(f"{k}.annual.all.trend") != "none"]
@@ -357,12 +378,14 @@ class Story:
         credit = self.credit()
         if s.get("template") == "bulletin":
             return self.bulletin(credit)
+        if s.get("form"):
+            return descriptive.write(self)
         self.summarise()
         self.head("Executive summary")
         self.para(self.answer())
         rows, base, new = [], s["baseline"], s["comparison"]
         for k in s["indicators"]:
-            if k in ("dry_spells", "onset", "return_levels", "SPI12", "SPEI12") or not self.has(f"{k}.annual.all.ref"):
+            if k in ("dry_spells", "onset", "return_levels", "SPI12", "SPEI12", "drought_scales") or not self.has(f"{k}.annual.all.ref"):
                 continue
             r = f"{k}.annual.all"
             rows.append([SHORT[k] if k != "rainfall" else "Annual rainfall", stats.unit_text(ev.results[f"{r}.ref"].unit) if k != "rainfall_cv" else "% of mean", ("r", f"{r}.ref"), ("r", f"{r}.recent"), ("r", f"{r}.change"),
@@ -424,6 +447,8 @@ class Story:
                          a="gauges.box_congo_basin.chirps", b="gauges.box_congo_basin.gpcc", c="gauges.box_congo_basin.infilled")
         if any(v["source"] == "CHIRPS" for v in self.b.inventory.values()):
             return w.say("Main limitation: the results rest on one rainfall product. No comparison with weather stations was made for this report, and satellite data are missing for all or part of {cfg:infilled}.", "limitation")
+        if self.s["template"] == "livestock":
+            return w.say("Main limitation: the daily mean temperature is estimated from the highest and lowest value, so the days of heat stress are probably too many in humid places. The results were not compared with weather stations.", "limitation")
         return w.say("Main limitation: the results rest on reanalysis data and were not compared with weather stations.", "limitation")
 
     def implication_line(self):
@@ -564,7 +589,7 @@ class Story:
             few = "area below the coverage limit of {cfg:cover}, or a definition that does not apply there"
             gaps.append(w.say(f"Withheld for some or all indicators: {', '.join(who)}. Reason: {few}." if who else f"Withheld for {self.where}: {', '.join(SHORT[i] for i in sorted(held['all']))}. Reason: {few}.", "gap"))
         if any(v["source"] == "CHIRPS" for v in b.inventory.values()):
-            gaps.append(w.say("Satellite data are missing for all or part of {cfg:infilled}; CHIRPS uses ERA5 rainfall there." + ("" if s.get("template") == "bulletin" else " Trends are therefore repeated from {cfg:check_start}."), "gap"))
+            gaps.append(w.say("Satellite data are missing for all or part of {cfg:infilled}; CHIRPS uses ERA5 rainfall there." + ("" if s.get("template") == "bulletin" or s.get("form") else " Trends are therefore repeated from {cfg:check_start}."), "gap"))
             if s["region_id"] in ("africa", "cod", "sro_central", "sro_eastern"):
                 gaps.append(w.say("The number of rain gauges used by CHIRPS in the Congo Basin has fallen to a small fraction since {cfg:gauges_from}.", "gap"))
         gaps.append(w.say("No comparison with national weather station records was made.", "gap"))
@@ -700,9 +725,10 @@ class Story:
         kind = lambda *c: [k for k in s["indicators"] if k in registry.annual() and registry.get(k).category in c and self.uses(k) and f"{k}.annual.all.ref" in ev.results]
         wet, dry = kind("rainfall_extremes"), kind("persistence")
         hot = kind("temperature_extremes", "heat_and_cold_spells", "temperature_variability", "human_heat", "compound")
+        farm = kind("livestock_heat")
         other = kind("agricultural_climate", "water_balance") + [k for k in ("SPEI12",) if self.uses(k)]
         zones = getattr(b, "zones", []) if self.uses("dry_spells") else []
-        if not (wet or dry or hot or other or zones or self.uses("SPI12") or self.uses("return_levels")):
+        if not (wet or dry or hot or other or farm or zones or self.uses("SPI12") or self.uses("return_levels")):
             return
         self.head("Climate extremes" if not other else "Extremes and water balance")
         if wet:
@@ -742,7 +768,7 @@ class Story:
                     self.para(w.say("Evaporative demand comes from daily temperatures only (Hargreaves formula); changes in wind, humidity and radiation are not included.", "limitation"))
                     self.figure("water", "Potential evapotranspiration and rainfall minus potential evapotranspiration, mean of {cfg:new}.", f"Maps of {self.where} with the evaporative demand and the water balance.", credit, kind="maps", panels=[[k, k, s["comparison"]] for k in ("PET", "WB") if k in keys])
         rows = []
-        for k in wet + dry + hot + other:
+        for k in wet + dry + hot + other + [q for q in farm if q in ("THI79", "THI79L", "THIx")]:
             for q in p.main if len(p.main) < 8 and not self.brief else p.main[:1]:
                 r = f"{k}.annual.{q}"
                 if f"{r}.ref" in ev.results:
@@ -750,7 +776,7 @@ class Story:
         if self.many and len(p.main) < 8:
             self.figure("forest", "Trends over {cfg:trend} with {cfg:conf} intervals, relative to the reference mean. Filled marks: trend detected. Open marks: not detected. An interval can lie on one side of zero although no trend is detected, because the test allows for the number of comparisons.", "Chart of trends with confidence intervals for " + ", ".join(SHORT[k] for k in (["rainfall"] if self.uses("rainfall") else []) + [q for q in wet if q in ("R95p", "Rx5day", "PRCPTOT")]) + " in each region.",
                         credit, kind="forest", stems=(["rainfall.annual"] if self.uses("rainfall") else []) + [f"{q}.annual" for q in ("R95p", "Rx5day") if q in wet])
-        self.table("extremes", "Indices of heavy rain and dry spells" if not hot + other else "Annual indices", ["Index", "Region", "Unit", "Ref. mean", "Recent mean", "Change", "Trend per decade", "95 % interval", "p", "Detected"], rows, "Reference {cfg:base}, recent {cfg:new}, trend {cfg:trend}, of the area mean of yearly values. Definitions are in the annex." if s["include_annex"] else "Reference {cfg:base}, recent {cfg:new}, trend {cfg:trend}, of the area mean of yearly values.")
+        self.table("extremes", "Indices of heavy rain and dry spells" if not hot + other + farm else "Annual indices", ["Index", "Region", "Unit", "Ref. mean", "Recent mean", "Change", "Trend per decade", "95 % interval", "p", "Detected"], rows, "Reference {cfg:base}, recent {cfg:new}, trend {cfg:trend}, of the area mean of yearly values. Definitions are in the annex." if s["include_annex"] else "Reference {cfg:base}, recent {cfg:new}, trend {cfg:trend}, of the area mean of yearly values.")
         if zones:
             self.head("Dry spells inside the rainy season", 2)
             self.para(w.say("Breaks in the rains matter more for rainfed crops than the length of the dry season. They are counted inside fixed months for each rainfall zone ({tab:zones}).", "scope"))
@@ -767,8 +793,69 @@ class Story:
             self.figure("spells", "Longest dry spell in the main rainy season: change from {cfg:base} to {cfg:new}, and trend over {cfg:trend}. Hatched areas, where present, have no main rainy season in the fixed months or less than {cfg:month_limit} of rain in them. Values can jump at zone borders, because the months change there.",
                         f"Two maps of {self.where}: change and trend of the longest dry spell in the main rainy season.", credit, kind="maps", panels=[["dry_spells", "longest_change", None], ["dry_spells", "longest_slope_per_decade", None]])
         self.levels_part(credit)
+        if farm:
+            self.livestock(credit, farm)
         if self.uses("SPI12"):
             self.drought(credit)
+        if getattr(b, "scales", []):
+            self.drought_scales(credit)
+
+    def livestock(self, credit, farm):
+        """Days of heat stress by species. The limits are those of livestock.py."""
+        w, ev = self.w, self.ev
+        self.head("Heat stress of livestock", 2)
+        self.para(w.say("Heat stress is judged by the temperature-humidity index of the day (THI), from the temperature and humidity of the whole day {cite:thom}. The daily mean temperature is the middle of the highest and the lowest value. Every species has its own limits {cite:thornton}, shown in {tab:species}. Indices made for people are not used.", "method"))
+        for k in [k for k in ("THI79", "THI72", "THI82", "THI79L") if k in farm]:
+            self.para(self.trend_sentence(f"{k}.annual.all", f"The indicator “{NAME[k]}”, averaged over {self.where},"))
+        rows = []
+        for name, limits in livestock.LIMITS.items():
+            for level, limit in zip(livestock.LEVELS, limits):
+                k = livestock.index_of(limit)
+                if k in farm:
+                    r = f"{k}.annual.all"
+                    rows.append([name, level, str(limit), *(("r", f"{r}.{x}") for x in ("ref", "recent", "change", "trend")), self.word(r)])
+        self.table("species", "Days of heat stress by species, mean over the area", ["Animals", "Level from", "THI from", "Ref., days/year", "Recent, days/year", "Change, days", "Trend, days/decade", "Detected"], rows,
+                   "Reference {cfg:base}, recent {cfg:new}, trend {cfg:trend}. Each level includes the higher ones. Animals with the same limit have the same numbers. Limits after Thornton and others. Levels without a calculated index are left out.")
+        have = [k for k in ("THI79", "THI72", "THI84", "THI79L") if k in farm and k in self.b.maps][:2]
+        if have:
+            self.figure("farm", " and ".join(NAME[k] for k in have) + ", mean of {cfg:new}.", f"Maps of {self.where} with days of heat stress of livestock.", credit, kind="maps", panels=[[k, k, self.s["comparison"]] for k in have])
+        if self.many:
+            self.table("farm_p", "Days of high heat stress by region", ["Region", *(x for k in ("THI79", "THI82") if k in farm for x in (f"{'Dairy cattle, goats, pigs' if k == 'THI79' else 'Beef cattle'}, ref.", "Recent", "Change"))],
+                       [[self.p.names[q], *(("r", f"{k}.annual.{q}.{x}") for k in ("THI79", "THI82") if k in farm for x in ("ref", "recent", "change"))] for q in self.p.main], "Days a year, area means. Reference {cfg:base}, recent {cfg:new}.")
+        self.box("How to read these days", [
+            w.say("The limits are general ones for a species. Breed matters: native tropical breeds stand more heat than the temperate breeds behind most studies, so for them these days overstate the stress.", "limitation"),
+            w.say("Shade, water, housing, feeding times, coat and habituation also decide how much an animal suffers. They are not included.", "limitation"),
+            w.say("The daily mean temperature is estimated from the highest and lowest value. In humid places this is often warmer than the true mean, so the number of days is probably too high there. Use the days to compare places and periods, not as exact counts.", "limitation"),
+            w.say("The index has no wind and no sunshine, and the mean of a day hides the hottest hours and cool nights.", "limitation"),
+            w.say(f"No limits were found for {livestock.NOT_COVERED}. They are not assessed.", "limitation"),
+            w.say("These are days with a hazard, averaged over land. They are not numbers of animals, deaths or lost milk.", "limitation")], "note")
+
+    def drought_scales(self, credit):
+        """The same question for several timescales, because drought of one month and of two years are different things."""
+        w, ev, b = self.w, self.ev, self.b
+        ok = [(i, n) for i, n in b.scales if self.has(f"scales.{i}{n}.all.change", f"scales.{i}{n}.all.recent")]
+        if not ok:
+            return
+        self.head("Drought over several timescales", 2)
+        at = lambda q: f"scales.{q[0]}{q[1]}.all"
+        rain = [q for q in ok if q[0] == "SPI"]
+        self.para(w.say("Drought of one to three months dries the soil and hurts crops and pasture. Over six to twelve months it reaches rivers and reservoirs, and over two years groundwater and large lakes. One timescale can not stand for all ({tab:scales}).", "scope"))
+        if len(rain) > 1:
+            ups = sum(ev.v(f"{at(q)}.change") > 0 for q in rain)
+            hi = max(rain, key=lambda q: ev.v(f"{at(q)}.change"))
+            lo = min(rain, key=lambda q: ev.v(f"{at(q)}.change"))
+            months = {1: "one month", 3: "three months", 6: "six months", 12: "twelve months", 24: "twenty-four months"}
+            t = "By rainfall alone, the share of months in drought " + ("rose at every timescale" if ups == len(rain) else "did not rise at any timescale" if not ups else "rose at some timescales and not at others")
+            self.para(w.say(t + f": the change lies between {{a}} over {months[lo[1]]} and {{b}} over {months[hi[1]]}. The differences between the periods were not tested.", a=f"{at(lo)}.change", b=f"{at(hi)}.change"))
+        if ("SPI", 12) in ok and ("SPEI", 12) in ok:
+            self.para(w.say("With evaporation counted as well, the change over twelve months is {e}, compared with {r} by rainfall alone.", e="scales.SPEI12.all.change", r="scales.SPI12.all.change"))
+        self.table("scales", f"Months in drought by timescale, {self.where}", ["Index", "Months added up", "Ref., % of months", "Recent, % of months", "Change, points", "Severe, %", "Extreme, %", "Longest event, months"],
+                   [[i, str(n), *(("r", f"{at((i, n))}.{x}") for x in ("ref", "recent", "change", "severe", "extreme", "longest"))] for i, n in ok],
+                   "SPI: rainfall. SPEI: rainfall minus evapotranspiration (Hargreaves formula). In drought: index of {cfg:m1} or lower; severe {cfg:m15}, extreme {cfg:m2}. Severe, extreme and longest event: {cfg:new}. Reference {cfg:base}, recent {cfg:new}.")
+        if self.many:
+            self.table("scales_p", "Change of the months in drought by region and timescale", ["Region", *(f"{i}-{n}" for i, n in ok)], [[self.p.names[q], *(("r", f"scales.{i}{n}.{q}.change") for i, n in ok)] for q in self.p.main], "Percentage points, {cfg:new} minus {cfg:base}.")
+        two = [k for k in ("SPI3_drought", "SPI24_drought") if k in b.maps]
+        self.figure("scales", "Change of the share of months in drought from {cfg:base} to {cfg:new}, for rainfall of three months (left) and of two years (right). The differences were not tested.", f"Two maps of {self.where}: change of the months in drought for a short and a long timescale.", credit, kind="maps", panels=[[k, "change_pct_months_le_1", None] for k in two])
 
     def heat_figures(self, credit):
         have = [k for k in ("TX90p", "HWF", "TXge35", "TXx", "TN90p", "WSDI") if self.uses(k) and k in self.b.maps][:2]
@@ -889,6 +976,7 @@ class Story:
         add("Agriculture and livestock", ("rain", "contrast", "dry", "season", "drought", "spei", "cv"), "Rainfed crops and pasture depend on the amount and timing of rain", "Crop calendars, soils, yields, pasture data")
         add("Disaster risk management", ("extremes", "drought", "spei", "levels", "heat"), "Frequency of hazards guides monitoring and preparedness", "Exposure, vulnerability, loss records")
         add("Infrastructure", ("extremes", "levels"), "Heavy rain is a load on roads, drainage and dams", "Daily and sub-daily gauge data")
+        add("Livestock production", ("livestock",), "Heat lowers feed intake, milk, growth and fertility of animals", "Herd sizes and breeds, shade and water, milk and mortality records")
         add("Health", ("heat",), "Heat affects health and work outdoors", "Station temperature and humidity, health data")
         if rows:
             self.head("Sectoral implications")
@@ -911,6 +999,7 @@ class Story:
             "Keep drought preparedness in place: the lower share of drought months was not tested and may not last", "Drought and disaster risk management agencies", "Soil moisture, reservoir levels, vulnerability and exposure data")
         add("dry", "Include the length of the dry season in water storage planning", "Water utilities, livestock services", "Reservoir and groundwater records")
         add("cv", "Plan for the present range of year-to-year rainfall; a change in variability is not shown", "Planning and finance ministries, insurers", "Longer station records")
+        add("livestock", "Plan shade, water and working hours for animals first where days of high heat stress are frequent or rising, and test the limits with local breeds", "Livestock and veterinary services, producer organisations", "Breeds, housing, milk and mortality records, station humidity")
         add("heat", "Compare the warming with station records before setting heat thresholds", "Meteorological and health services", "Station temperature, health data")
         self.head("Evidence-based recommendations")
         self.para(w.say("These recommendations are options that follow from the findings; they were not tested for cost or effect. Climate data alone do not show losses, food insecurity or vulnerability.", "implication"))
@@ -935,6 +1024,12 @@ class Story:
         w = self.w
         if any(v["source"] == "CHIRPS" for v in self.b.inventory.values()):
             w.cite("chirps")
+        for source, key in (("AgERA5", "agera5"), ("ERA5", "era5")):        # a brief has no table of data, but its sources belong here too
+            if any(v["source"] == source for v in self.b.inventory.values()):
+                w.cite(key)
+        if self.s["template"] == "livestock":
+            w.cite("thom")
+            w.cite("thornton")
         if self.s["include_annex"] and not self.brief:
             for k in ("sen", "mann", "hamed", "bh", "wilks"):
                 w.cite(k)
@@ -980,7 +1075,7 @@ class Story:
 
     def unit_of(self, k) -> str:
         """Unit of an indicator. One without a known unit is an error, not a guess."""
-        fixed = {"rainfall": "mm", "dry_spells": "days", "onset": "dates; length in days", "return_levels": "unit of the index", "SPI12": "1", "SPEI12": "1", **dict.fromkeys(("tmax", "tmin", "tmean"), "degC")}
+        fixed = {"rainfall": "mm", "dry_spells": "days", "onset": "dates; length in days", "drought_scales": "% of months", "return_levels": "unit of the index", "SPI12": "1", "SPEI12": "1", **dict.fromkeys(("tmax", "tmin", "tmean"), "degC")}
         r = self.ev.results.get(f"{k}.annual.all.ref")
         return fixed[k] if k in fixed else r.unit if r else registry.get(k).units
 
