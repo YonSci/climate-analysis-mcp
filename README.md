@@ -3,14 +3,14 @@
 **Climate intelligence and scientific evidence for Africa, through your AI assistant.**
 
 [![Tests](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/YonSci/climate-analysis-mcp/actions/workflows/tests.yml)
-[![Version](https://img.shields.io/badge/version-1.16-1b5e8c)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.17-1b5e8c)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.13-1b5e8c)](requirements.txt)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3f8f8a)](LICENSE)
 [![Checks](https://img.shields.io/badge/checks-documented-3f8f8a)](docs/validation.md)
 
 An open-source server for the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It connects an assistant such as Claude to climate data, tested methods, maps and reports for all of Africa. You ask in plain language; the program calculates on your own computer and returns numbers, maps and documents with their sources.
 
-| 37 | 71 | 17 | 55 | 0.25° | 1981 to now |
+| 39 | 71 | 17 | 55 | 0.25° | 1981 to now |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 | tools | indicators in the registry | report templates | countries and territories | grid, about 28 km | climate record |
 
@@ -34,7 +34,7 @@ Every map was made by the program itself, from the full record.
 
 *Read the maps of rainfall and drought together with the last one: where the support is weak, as in the Congo Basin, the size of a change is not established (see [Limits](#limits)).*
 
-**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The thirty-seven tools](#the-thirty-seven-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
+**Contents:** [What it does](#what-it-does) · [Why use it](#why-use-it) · [How it works](#how-it-works) · [How it is built](#how-it-is-built) · [Install](#install) · [Connect](#connect-it-to-an-assistant) · [First questions](#first-questions) · [The thirty-nine tools](#the-thirty-nine-tools) · [Quality](#quality-and-checks) · [Limits](#limits) · [Data and terms](#data-and-terms)
 
 ## What it does
 
@@ -75,7 +75,7 @@ Every map was made by the program itself, from the full record.
 ```mermaid
 flowchart LR
     U[You ask a question] --> A[AI assistant]
-    A <-->|MCP over stdio| S[server.py<br/>37 tools]
+    A <-->|MCP over stdio| S[server.py<br/>39 tools]
     S --> J[Background job]
     D[(Yearly data files<br/>CHIRPS, AgERA5, ERA5)] --> Q[Data checks]
     Q --> C[Calculation<br/>indices, trends, drought]
@@ -102,7 +102,7 @@ The program is written in **Python 3.13**. It has no database and no web server:
 
 | Part | Technology | Used for |
 |---|---|---|
-| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport | The thirty-seven tools an assistant can call |
+| **AI connection** | Model Context Protocol (MCP) Python SDK 2.4, stdio transport, or HTTP on the same computer | The thirty-nine tools an assistant can call |
 | **Checked input** | Pydantic | Options of a report request; wrong values are refused |
 | **Gridded data** | xarray, NumPy, pandas, NetCDF-4 (netCDF4, h5netcdf) | Daily fields, yearly files and results |
 | **Data download** | Requests, Rasterio (CHIRPS GeoTIFF files), cdsapi (Copernicus Climate Data Store) | Resumable downloads |
@@ -122,7 +122,7 @@ The project has seven modules; see [docs/architecture.md](docs/architecture.md).
 
 | File | Purpose |
 |---|---|
-| `server.py` | MCP server: the thirty-seven tools and their descriptions |
+| `server.py` | MCP server: the thirty-nine tools and their descriptions |
 | `climate/download.py`, `boundaries.py` | Resumable downloads of climate data and UN boundaries |
 | `climate/quality.py` | File checks; calculations refuse data that did not pass |
 | `climate/indices.py`, `variability.py` | Indices, trends and tests; also usable from a notebook |
@@ -186,7 +186,7 @@ If `claude` is not recognized, only the VS Code extension is installed. Its own 
 
     {"mcpServers": {"climate": {"command": "C:\\path\\climate-analysis-mcp\\.venv\\Scripts\\python.exe", "args": ["C:\\path\\climate-analysis-mcp\\server.py"]}}}
 
-Other programs that start local MCP servers over stdio should work the same way; they have not been tried. `CLIMATE_MCP_DATA` and `CLIMATE_MCP_OUTPUTS` set other folders for data and results.
+Other programs that start local MCP servers over stdio should work the same way; they have not been tried. For a program on the same computer that connects over HTTP, run `python server.py --http` and use `http://127.0.0.1:8000/mcp`. There is no login, so no other computer can connect. `CLIMATE_MCP_DATA` and `CLIMATE_MCP_OUTPUTS` set other folders for data and results.
 
 The server runs on your own computer and has no login. Do not open it to the internet as it is.
 
@@ -206,7 +206,7 @@ Start a new conversation and begin with "Using the climate tools":
 
 The [user guide](USER_GUIDE.md) explains everything in plain steps, with more examples and how to read the maps.
 
-## The thirty-seven tools
+## The thirty-nine tools
 
 They are ordered by the seven modules of the project. [docs/architecture.md](docs/architecture.md) shows what each module covers, and what is only partly built or missing.
 
@@ -224,6 +224,7 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 |---|---|
 | `check_data` | Look for missing days, gaps, impossible values and wrong units |
 | `compare_datasets` | CHIRPS against GPCC rainfall, with a map of how well gauges and GPCC support each cell, or ERA5 against AgERA5 temperature |
+| `validate_with_stations` | Rainfall, temperature and season dates against weather stations of NOAA or your own file: bias, errors and correlation |
 | `assess_data_confidence` | How far the data can be trusted for a region and an indicator, with the reasons |
 
 ### 03 Climate analysis engine
@@ -241,6 +242,7 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 | `extract_timeseries` | Daily or monthly values of countries, areas or points as a table (CSV) |
 | `analyze_return_levels` | How strong events are that come once in 2 to 50 years |
 | `analyze_compound_events` | Months that are hot and dry, or hot and wet, at the same time |
+| `analyze_projection` | Change for 2041-2070 (SSP5-8.5) in one CMIP6 model, if its daily files are on the computer |
 
 ### 04 Drought and agroclimate intelligence
 
@@ -248,7 +250,7 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 |---|---|
 | `analyze_drought` | Frequency, length and severity of droughts; SPEI with the Hargreaves or the Penman-Monteith formula |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
-| `analyze_onset` | Start, end and length of the rainy season in every year, or the usual season of the average year |
+| `analyze_onset` | Start, end and length of the rainy season in every year, searched in fixed months or around the season of each place, or the usual season of the average year |
 | `analyze_vegetation` | Greenness of the growing season, its change and trend, and the condition of the vegetation in one year |
 
 ### 05 Spatial intelligence and cartography
@@ -291,11 +293,12 @@ They are ordered by the seven modules of the project. [docs/architecture.md](doc
 ## Limits
 
 - **No scientific peer review** has been made of the results or reports. Reports say so on their first page until a person records a review. An approved revision needs a second person; the program can not verify who they are.
-- **Not compared with weather stations.** Rainfall was compared with gridded gauge data only, temperature not at all.
+- **Compared with public weather stations only.** No national service has checked the results, and many of the rain gauges are part of CHIRPS, so that comparison is not independent.
 - **Congo Basin:** very few gauges report there now. Its drying in CHIRPS is not established.
 - **Early years:** CHIRPS uses ERA5 rainfall for all of 1981 and about half of 1982 and 1984. Repeat important rainfall trends from 1985.
 - **Daily rainfall is less certain than totals**, because CHIRPS splits five-day totals with ERA5. This affects dry spells and heavy rain.
 - **Rainy seasons have fixed months** for each region, so results can jump where the months change.
+- **Maximum temperature** of AgERA5 is about 1.6 °C lower than at 387 weather stations, so counts of days above a fixed limit are too low ([validation](docs/validation.md)).
 - **Mean temperature** comes from ERA5, maximum and minimum from AgERA5. ERA5 warms faster than the middle of the two: 0.33 against 0.28 °C per decade for Africa in 1981-2025, with the largest gap found in the Congo Basin (0.38 against 0.24). Name the source with every temperature trend.
 - **Greenness is not forage.** NDVI does not show the amount or quality of forage, does not tell grass from trees or crops, and the record used here ends in 2022.
 - **Small basins and provinces** that cover only a few grid cells show the climate of their surroundings.

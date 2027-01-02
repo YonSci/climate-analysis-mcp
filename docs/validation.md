@@ -56,7 +56,7 @@ GPCC fills cells without gauges with neighbouring values and the long-term mean,
 
 Both show drought in Gabon, DRC and Angola and a wet year in Mozambique, Malawi and South Africa. They disagree on Zambia and South Sudan, so neither result is established there. Congo has gauges on only 20 % of its area and is not compared.
 
-**Temperature and SPEI-12**, recalculated with separate code at 9 places (`tests/audit_temperature.py`): TXx, TXge35, seasonal means and trends are identical, SPEI-12 agrees within 0.01, and the mean number of warm-spell days within 1 day. AgERA5 has not been compared with station data. It shows cooling of Tmax on the coast around Luanda, against the surroundings; this is not verified and may be a fault of the reanalysis.
+**Temperature and SPEI-12**, recalculated with separate code at 9 places (`tests/audit_temperature.py`): TXx, TXge35, seasonal means and trends are identical, SPEI-12 agrees within 0.01, and the mean number of warm-spell days within 1 day. The comparison of AgERA5 with stations is at the end of this page. It shows cooling of Tmax on the coast around Luanda, against the surroundings; this is not verified and may be a fault of the reanalysis.
 
 **Mean temperature (ERA5 monthly means)**, all 45 years 1981-2025. Means, changes and trends for the year, June-September and December-February agree with separate code at 9 places (`tests/audit_tmean.py`). Means and changes for the year and all four seasons were also recalculated in all 41,777 land cells and are identical.
 
@@ -68,6 +68,20 @@ Against the middle of AgERA5 Tmax and Tmin, annual values, Africa:
 | Change, 2011-2025 minus 1981-2010 | +0.72 degC | +0.61 degC | 0.878 |
 | Trend 1981-2025, per decade | +0.33 degC | +0.28 degC | 0.900 |
 
-The trends are close in the Sahara (0.46 and 0.45), the Sahel (0.32 and 0.30) and southern Africa (0.21 and 0.19), and further apart in the Congo Basin (0.38 and 0.24) and East Africa (0.30 and 0.21); these are simple means of the cells in boxes. The two are different quantities, and AgERA5 is itself made from ERA5, so this is not an independent check. The cause of the gap has not been studied, and neither has been compared with station data.
+The trends are close in the Sahara (0.46 and 0.45), the Sahel (0.32 and 0.30) and southern Africa (0.21 and 0.19), and further apart in the Congo Basin (0.38 and 0.24) and East Africa (0.30 and 0.21); these are simple means of the cells in boxes. The two are different quantities, and AgERA5 is itself made from ERA5, so this is not an independent check. The cause of the gap has not been studied, and ERA5 has not been compared with station data.
 
 **SPI over 1 to 48 months**, recalculated with separate code (SciPy's gamma fit, plain loops) at 8 places for all seven lengths (`tests/audit_spi.py`): shares of months, number, length and severity of events, lowest, mean and latest values and the yearly values of one month agree. In 2011-2025 the share of months at -1 or lower is 15.7 % for SPI-1 and 22.1 % for SPI-48 (about 16 % is expected without a change); much of the increase at long lengths lies in the Congo Basin, where the CHIRPS drying is not established.
+
+**Weather stations of NOAA (GHCN-Daily), 1981-2025, 2 January 2027** (`validate_with_stations`). 429 stations, at most one in a box of 1.5 degrees; not all have enough values. Each number is the median over the stations, in brackets the middle 80 % of them. Bias is grid minus station.
+
+| | Stations | Bias | Mean absolute error | Correlation without the seasonal cycle |
+|---|---|---|---|---|
+| Rainfall, mm a month (CHIRPS) | 210 | +1.6 (-5.5 to +12.6), or +6.5 % | 13.0 | 0.75 (0.39 to 0.90) |
+| Daily Tmax, °C (AgERA5) | 387 | -1.57 (-3.2 to -0.7) | 1.78 | 0.83 (0.66 to 0.96) |
+| Daily Tmin, °C (AgERA5) | 391 | +0.62 (-0.8 to +2.0) | 1.39 | 0.77 (0.55 to 0.86) |
+
+- **Tmax of AgERA5 is too low.** 375 of the 387 stations are warmer than their grid cell. Height does not explain it: the 244 stations within 50 m of the height of their cell give -1.55 °C. Nor does a shifted day: shifting the grid by one day lowers the correlation from 0.86 to 0.55 or less. The gap is largest in the Ethiopian highlands (-3.6 °C, about -2.2 °C after height; 7 stations).
+- **What follows.** Counts of days above a fixed limit are too low. In a sample of 53 stations in 2012 the grid has 3,101 days of 35 °C or more, the stations 4,263. This concerns TXge35 and, through Tmax, the indices of heat stress. Percentile indices and changes between two periods depend less on a constant bias. Whether the bias changed over time was not examined. No value is corrected.
+- **Rainy days.** CHIRPS finds 66 % of the wet days of the stations, and 59 % of its own wet days are dry at the station. It has 66 wet days a year where the stations have 44. Monthly totals are much better than single days.
+- **Start and end of the rainy season**, 93 stations with a median of 11 seasons: the start is found 5.6 days too early, with a mean absolute error of 18.5 days, and lies within 10 days in 56 % of the seasons. The end differs by 5.9 days. Yearly dates of onset are therefore uncertain by two to three weeks; means of many years less.
+- **Limits.** CHIRPS uses rain gauges, many of these among them, so the rainfall comparison is not independent. Station records have errors of their own, such as rain that was not reported. Most stations with enough rainfall lie in southern and North Africa; Central Africa and the Guinea coast have too few for a result of their own.

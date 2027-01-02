@@ -2,6 +2,22 @@
 
 Newest first. Dates are those of the commits. Results of older versions stay readable; where a calculation changed, they are calculated again.
 
+## 1.17 (3 January 2027)
+
+**New**
+- Comparison with weather stations (`validate_with_stations`): monthly rainfall, wet days, daily Tmax and Tmin, and the dates of the rainy season, with stations of NOAA or your own file.
+- First results against 429 stations in [validation](docs/validation.md): the maximum temperature of AgERA5 is about 1.6 °C too low, and yearly onset dates are uncertain by two to three weeks.
+- Yearly onset and end of the rains around the usual season of each place (`analyze_onset`, `windows="usual"`), for countries with several rainfall regimes.
+- Projected change as a tool (`analyze_projection`), one CMIP6 model at a time.
+- HTTP for programs on the same computer: `python server.py --http`.
+- Reference years of the Vegetation Condition Index can be chosen (`vci_reference`) and stand in every result.
+
+**Corrected**
+- Projections no longer refuse every temperature above 56.7 °C. A value that fits its own month is kept and flagged; a fault far above the days around it is left out. All are listed with their original number. A cell in which every day is a fault no longer stops the calculation.
+- Months without a Vegetation Condition Index counted as months without stress. They now count as missing, and the share of months with a value is given.
+- Smaller copies in GIS files averaged classes, such as significance, and dates. Classes now take the most frequent one, and dates and p-values the nearest cell.
+- Stored results are recognised by the content of their input files, not by size and date, and by the versions of the libraries. Stored monthly evapotranspiration now notices another height of the land and another method version.
+
 ## 1.16 (2 January 2027)
 
 **New**

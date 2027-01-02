@@ -120,13 +120,16 @@ def extra(ds, da, variable) -> dict | None:
         rains = {"main": "main rainy season", "second": "second rainy season"}[ds.attrs["season"]]
         what = variable.split("_")[0]
         name = {"onset": "start", "cessation": "end", "length": "length"}.get(what)
-        x = dict(why=f"no {rains} in the fixed months, or too few seasons with a date", split=True, sig=None, up="", down="", dates=False, key="Duration (days)")
+        around = ds.attrs.get("search_windows") == "usual"
+        x = dict(why=f"no {rains} {'that stands out' if around else 'in the fixed months'}, or too few seasons with a date", split=True, sig=None, up="", down="", dates=False, key="Duration (days)")
         better = DRIER if what == "onset" else WET              # a later start is brown, a later end or a longer season green
         words = ("Longer", "Shorter") if what == "length" else ("Later", "Earlier")
         if name and variable.endswith("_change"):
             return x | dict(title=f"Change in the {name} of the {rains}", sub="Difference of two means", lev=DAYS_CHANGE, ramp=better, key="Change (days)", up=words[0], down=words[1])
         if name and variable.endswith("_slope_per_decade"):
             return x | dict(title=f"Trend in the {name} of the {rains}", sub="Sen's slope", lev=DAYS_TREND, ramp=better, key="Trend (days/decade)", up=words[0], down=words[1], sig=f"{what}_significant")
+        if around and name and what != "length":
+            return x | dict(title=f"Mean {name} of the {rains}", sub="Searched around the usual season of each place", lev=MONTH_STARTS, ramp=MONTH_RING, key="Month", labels=list(MONTHS), split=False, fixed=True)
         if what == "length":
             return x | dict(title=f"Mean length of the {rains}", sub="From onset to cessation", lev=[30, 60, 90, 120, 150, 180, 210, 240], ramp=BLUE)
         if name:

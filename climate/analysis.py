@@ -41,6 +41,8 @@ def with_reasons(ds, covered, **why):
     return ds.assign_coords(exclusion=(("latitude", "longitude"), code, {"long_name": "Why a cell has no value in some or all variables", "flag_values": ", ".join(map(str, range(len(REASONS)))), "flag_meanings": "; ".join(REASONS)}))
 # Raise a number when a calculation changes, so that results made before are calculated again. Indices have their own numbers in indices.VERSION.
 METHODS = {"variability": 1, "drought": 2, "dry spells in the rainy season": 1}
+# The same for the stored monthly values of the yearly files (data/africa/monthly_sum); those not named have 1.
+MONTHLY_METHODS = {"pet_pm": evaporation.METHOD}
 CALIBRATED = indices.CALIBRATED
 
 
@@ -216,14 +218,44 @@ def clean_months(wet_months):
     return months
 
 
-def signature(names, start, end, **settings) -> str:
-    """Identifies input files, method and settings, so that outdated result files are never reused."""
+LIBRARIES = ("xclim", "numpy", "scipy", "pymannkendall")              # a new minor version of them can change a number, so results are then calculated again
+
+
+@lru_cache(1)
+def _libraries() -> dict:
     from importlib.metadata import version
-    files = {f"{n}_{y}": quality.stamp(year_file(n, y)) for n in names for y in range(start, end + 1)}
+    return {p: ".".join(version(p).split(".")[:2]) for p in LIBRARIES}
+
+
+def fingerprint(files: dict, **settings) -> str:
+    """The one identity of a calculation: checksums of its input and ancillary files, borders, baseline, libraries, method versions and settings.
+    A stored result is used again only if its fingerprint is the same."""
+    x = dict(files=files, baseline=BASELINE, arid=ARID_MM, boundaries=boundaries_sha256(), libraries=_libraries(), **settings)
+    return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+class Signature(str):
+    """A fingerprint that also knows what the same request was called until version 1.16."""
+    before = None
+
+
+def _input_sha256(sums: dict) -> str:
+    return hashlib.sha256("\n".join(f"{k} {v}" for k, v in sorted(sums.items())).encode()).hexdigest()
+
+
+def signature(names, start, end, **settings) -> Signature:
+    """Identifies the content of the input files, method and settings, so that outdated result files are never reused."""
+    from importlib.metadata import version
     if (m := METHODS.get(settings.get("analysis"), 1)) > 1:
         settings = {**settings, "method": m}
-    x = dict(files=files, baseline=BASELINE, arid=ARID_MM, xclim=version("xclim"), **settings)
-    return hashlib.sha1(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    sums = quality.checksums(names, range(start, end + 1))
+    out = Signature(fingerprint(sums, **settings))
+    if "elevation" not in settings:                 # until 1.16: size and time of the files instead of their content
+        old = {k: v.before[0] if isinstance(v, Signature) and v.before else v for k, v in settings.items()}
+        files = {f"{n}_{y}": quality.stamp(year_file(n, y)) for n in names for y in range(start, end + 1)}
+        x = dict(files=files, baseline=BASELINE, arid=ARID_MM, xclim=version("xclim"), **old)
+        out.before = hashlib.sha1(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:16], _input_sha256(sums)
+    return out
 
 
 @lru_cache(1)
@@ -262,9 +294,9 @@ def provenance(names, start, end, sig=None, also=(), **settings) -> dict:
         settings["further_files"] = {f.name: quality.file_sha256(f) for f in also}
     return {"source": "; ".join(dict.fromkeys(SOURCES[n] for n in names)), "input_variables": ", ".join(names), "input_years": f"{start}-{end}",
             "input_files_written": f"{day(min(made))} to {day(max(made))}", "settings": json.dumps({"baseline": "-".join(b[:4] for b in BASELINE), **settings}),
-            "signature": sig or signature(names, start, end, **settings), "tool": f"Africa climate tools {__version__}",
+            "signature": str(sig or signature(names, start, end, **settings)), "tool": f"Africa climate tools {__version__}",
             "libraries": ", ".join(f"{p} {version(p)}" for p in ("xclim", "xarray", "numpy", "scipy", "pymannkendall", "pandas", "netCDF4", "geopandas", "shapely")),
-            "input_sha256": hashlib.sha256("\n".join(f"{k} {v}" for k, v in sorted((quality.checksums(names, range(start, end + 1)) | settings.get("further_files", {})).items())).encode()).hexdigest(),
+            "input_sha256": _input_sha256(quality.checksums(names, range(start, end + 1)) | settings.get("further_files", {})),
             "boundaries_sha256": boundaries_sha256(), "quality_checks": json.dumps({n: quality.VERSION[n] for n in names}), **code_version(),
             "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
@@ -279,10 +311,18 @@ def _origin(path) -> dict:
 REQUIRED = ("code_sha256", "input_sha256", "quality_checks")          # a result without these comes from version 1.10 or older, whose trend test was corrected later
 
 
+def _made_before(a: dict, sig) -> bool:
+    """A result of version 1.11 to 1.16 stays in use if its record proves the same: the same request, the same content of the input, the same libraries."""
+    if not getattr(sig, "before", None):
+        return False
+    had = dict(x.rsplit(" ", 1) for x in a.get("libraries", "").split(", ") if " " in x)
+    return (a.get("signature"), a.get("input_sha256")) == sig.before and all(".".join(had.get(p, "").split(".")[:2]) == v for p, v in _libraries().items())
+
+
 def _is_current(path, sig) -> bool:
     try:
         with open_data(path) as f:
-            return f.attrs.get("signature") == sig and f.attrs.get("boundaries_sha256") == boundaries_sha256() and all(k in f.attrs for k in REQUIRED)
+            return (f.attrs.get("signature") == sig or _made_before(f.attrs, sig)) and f.attrs.get("boundaries_sha256") == boundaries_sha256() and all(k in f.attrs for k in REQUIRED)
     except Exception:
         return False
 
@@ -297,7 +337,7 @@ def index_file(k, region_id, start, end, season_start, wet_months):
 
 
 def index_signature(k, iso, start, end, rainfall_year_start=1, wet_months=None) -> str:
-    height = {"elevation": quality.stamp(evaporation.need_elevation())} if registry.get(k).parameters.get("formula") == "penman_monteith" else {}
+    height = {"elevation": evaporation.elevation_sha256(), "formula": evaporation.METHOD} if registry.get(k).parameters.get("formula") == "penman_monteith" else {}
     return signature(sorted(indices.required_variables([k])), start, end, **height, index=k, method=indices.VERSION.get(k, 1), region=iso,
                      season_start=rainfall_year_start if k in indices.RAIN_KEYS else 1, wet_months=wet_months if k in ("CDD", "CDDcal") else None)
 
@@ -424,8 +464,20 @@ def _monthly(name: str, year: int) -> xr.DataArray:
     """Monthly rainfall and evapotranspiration totals, or monthly means x days, for one year (cached; small). Refuses a year that did not pass the checks."""
     used = tuple(inputs(name))
     _passed(used, year, (str(DATA), *(tuple(quality.stamp(year_file(n, year))) for n in used)))
-    stamp = tuple(q for n in inputs(name) for q in quality.stamp(year_file(n, year)))
-    return _monthly_file(name, year, DATA / "africa" / "monthly_sum" / f"{name}_{year}.nc", stamp).copy()
+    return _monthly_file(name, year, DATA / "africa" / "monthly_sum" / f"{name}_{year}.nc", monthly_fingerprint(name, year)).copy()
+
+
+@lru_cache(4096)
+def _year_sums(names, year, stamps) -> dict:
+    return quality.checksums(names, [year])
+
+
+def monthly_fingerprint(name: str, year: int) -> str:
+    """Identity of the stored monthly values of one year: content of its input, height of the land where the formula uses it, method version and libraries."""
+    used = tuple(inputs(name))
+    more = {"elevation": evaporation.elevation_sha256()} if name == "pet_pm" else {}
+    return hashlib.sha256(json.dumps(dict(variable=name, files=_year_sums(used, year, (str(DATA), *(tuple(quality.stamp(year_file(n, year))) for n in used))), method=MONTHLY_METHODS.get(name, 1),
+                                          **({"xclim": _libraries()["xclim"]} if name == "pet" else {}), **more), sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _monthly_sums(name, year) -> xr.DataArray:
@@ -459,10 +511,14 @@ def _monthly_sums(name, year) -> xr.DataArray:
 
 
 @lru_cache(50)                              # one variable, about 5 MB a year for all of Africa; a changed input file is read again
-def _monthly_file(name, year, f, stamp) -> xr.DataArray:
-    old = lambda: not f.exists() or f.stat().st_mtime_ns < max(year_file(n, year).stat().st_mtime_ns for n in inputs(name))
+def _monthly_file(name, year, f, mark) -> xr.DataArray:
+    def old():
+        if not f.exists():
+            return True
+        with open_data(f) as d:
+            return d.attrs.get("fingerprint") != mark
     if old():
-        x = _monthly_sums(name, year).to_dataset(name=name)
+        x = _monthly_sums(name, year).to_dataset(name=name).assign_attrs(fingerprint=mark)
         if old():                               # another job may have made it in the meantime
             save(x, f)
     with open_data(f, True) as d:
@@ -569,7 +625,7 @@ def analyze_drought(region="Africa", start_year=None, end_year=None, first_year=
         ds["latest_percentile"] = (100 * ds["latest"].copy(data=ndtr(ds["latest"].values))).assign_attrs(long_name=f"Soil moisture percentile for {drought.window(scale, 12)} {end_year}", units="percentile")
     lost = ~ds["mean"].notnull().values
     ds = with_reasons(ds, covered, **{"SOIL_BREAKS" if soil else "ARID": too_dry & lost}, DRY_SEASON=lost)
-    more = ({} if scale == 12 else {"scale": scale}) | ({} if spi_only else {"index": index}) | ({"soil_mm": SOIL_MM} if soil else {}) | ({"pet": pet, "elevation": quality.stamp(evaporation.elevation_file())} if fao else {})
+    more = ({} if scale == 12 else {"scale": scale}) | ({} if spi_only else {"index": index}) | ({"soil_mm": SOIL_MM} if soil else {}) | ({"pet": pet, "elevation": evaporation.elevation_sha256(), "formula": evaporation.METHOD} if fao else {})
     ds.attrs = {"region": label, "variable": var, "season": f"{start_year}-{end_year}", "baseline": f"{base[0]}-{base[1]}", **formula,
                 **provenance(names, first_year, end_year, analysis="drought", drought_years=f"{start_year}-{end_year}", region=rid, **more)}
     path = save(ds, OUTPUTS / "drought" / rid / f"{var}_monthly_{start_year}_{end_year}{tag}{BASE_TAG}.nc")
@@ -992,8 +1048,18 @@ def analyze_return_levels(index, region="Africa", start_year=1981, end_year=None
 ONSET = 1           # raise it when the rules of onset.py change
 
 
-def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None, progress=None) -> dict:
-    """Onset, cessation and length of the rainy season, false onsets and years without onset; change since the baseline and trends."""
+def _common(calendar, which, weight) -> str:
+    """The search months that hold the largest area, with their share of it."""
+    area = np.bincount(which, weight, len(calendar))
+    return f"{rainy_season.months_name(calendar[int(area.argmax())])} ({100 * area.max() / area.sum():.0f} % of the area)"
+
+
+def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None, windows="fixed", progress=None) -> dict:
+    """Onset, cessation and length of the rainy season, false onsets and years without onset; change since the baseline and trends.
+    windows: where the dates are searched: 'fixed' months of each region, or the 'usual' season that the mean year of the cell itself shows (usual.py)."""
+    if windows not in ("fixed", "usual"):
+        raise ValueError("windows must be 'fixed' or 'usual'.")
+    free = windows == "usual"
     base = BASE
     if season not in ("main", "second"):
         raise ValueError("season must be 'main' or 'second'.")
@@ -1008,16 +1074,26 @@ def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None
     m, sy, sx = _box(regions.region_weights(iso, clim), clim)
     clim, inside = clim.isel(latitude=sy, longitude=sx), m[sy, sx]
     zone = np.where(inside, rainy_season.zones(clim), -1)
-    rain, share, n = rainy_season.season_rain(clim, zone, second)
-    ok = rainy_season.usable(rain, share, n, second) & inside
+    search, calendar = zone, None
+    if free:
+        from . import usual
+        u = usual.fields(region)
+        k = "second_" if second else ""
+        search, calendar = onset.usual_windows(u[k + "onset"].values.ravel(), u[k + "length"].values.ravel())
+        search, rain = search.reshape(zone.shape), u[k + "share"].values / 100 * clim.sum("month").values
+        with np.errstate(invalid="ignore"):
+            ok = (search >= 0) & (rain >= rainy_season.MIN_SEASON_MM) & inside
+    else:
+        rain, share, n = rainy_season.season_rain(clim, zone, second)
+        ok = rainy_season.usable(rain, share, n, second) & inside
     if not ok.any():
-        raise ValueError(f"{label} has no {season} rainy season in this calendar." + (" Use season='main'." if second else ""))
+        raise ValueError(f"{label} has no {season} rainy season" + (" that stands out in its mean year." if free else " in this calendar.") + (" Use season='main'." if second else ""))
     at = np.nonzero(ok.ravel())[0]
 
     def load(y):
         with open_data(year_file("pr", y), True) as f:
             return f.isel(latitude=sy, longitude=sx).values.reshape(f.sizes["time"], -1)[:, at]
-    z = onset.every_year(load, zone.ravel()[at], start_year, end_year, second, progress)
+    z = onset.every_year(load, search.ravel()[at], start_year, end_year, second, progress, calendar)
     years = np.arange(start_year, end_year + 1)
     b, a = (years >= base[0]) & (years <= base[1]), years > base[1]
     dims, shape = ("latitude", "longitude"), ok.shape
@@ -1051,23 +1127,30 @@ def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None
         g = np.full(ok.size, -1, "int8")
         g[at] = np.where(tested, sig, -1)
         ds[f"{k}_significant"] = (dims, g.reshape(shape), {"p_limit": p_limits[k], "flag_values": "-1 not tested, 0 no, 1 yes"})
+    if free:                                         # a year is a circle here: cells with other seasons count their days from another January
+        for k in ("onset", "cessation", "onset_reference", "cessation_reference"):
+            ds[k] = (ds[k] % 365).assign_attrs(ds[k].attrs)
     for k in ("false_onset", "no_onset"):
         before, after = (100 * np.nansum(z[k][q], 0) / np.maximum(np.isfinite(z[k][q]).sum(0), 1) for q in (b, a))
         enough = np.isfinite(z[k][a]).sum(0) >= 5
         put(k, np.where(enough, after, np.nan), units="% of seasons", period=now)
         put(f"{k}_change", np.where(enough, after - before, np.nan), units="percentage points", period=vs)
+    if free:
+        put("window_first_month", np.array([calendar[q][0] for q in search.ravel()[at]], float), units="month", long_name="First month of the usual season of the cell; the search begins one month earlier")
+        put("window_last_month", np.array([calendar[q][-1] for q in search.ravel()[at]], float), units="month", long_name="Last month of the usual season of the cell")
     ds = with_reasons(ds, inside & clim.notnull().all("month").values, NO_RAINS=~ok, OTHER=~np.isfinite(ds["length"].values))
-    ds.attrs = {"region": label, "variable": "season_onset", "season": season, "baseline": f"{base[0]}-{base[1]}", "years": whole}
-    info = provenance(["pr"], start_year, end_year, analysis="onset and cessation", season=season, region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR, rules=ONSET, **onset.SETTINGS)
+    ds.attrs = {"region": label, "variable": "season_onset", "season": season, "search_windows": windows, "baseline": f"{base[0]}-{base[1]}", "years": whole}
+    info = provenance(["pr"], start_year, end_year, analysis="onset and cessation", season=season, region=rid, trend_method="hamed_rao", calendar=rainy_season.CALENDAR, rules=ONSET, **({"windows": windows, "usual": usual.METHOD} if free else {}), **onset.SETTINGS)
     ds.attrs |= info
     folder = OUTPUTS / "rainy_season" / rid
-    path = save(ds, folder / f"onset_{season}_{start_year}_{end_year}{BASE_TAG}.nc")
+    tag = "_usual-windows" if free else ""
+    path = save(ds, folder / f"onset_{season}_{start_year}_{end_year}{tag}{BASE_TAG}.nc")
     grid_ = {}
     for k, v in z.items():
         g = np.full((len(years), ok.size), np.nan, "float32")
         g[:, at] = v
         grid_[k] = (("year", *dims), g.reshape(len(years), *shape))
-    yearly_path = save(xr.Dataset(grid_, coords={"year": years, **{k: clim[k] for k in dims}}).assign_attrs(region=label, season=season, days="onset and cessation are days after 1 January of the year of the last fixed month", **info), folder / f"onset_{season}_{start_year}_{end_year}{BASE_TAG}_yearly.nc")
+    yearly_path = save(xr.Dataset(grid_, coords={"year": years, **{k: clim[k] for k in dims}}).assign_attrs(region=label, season=season, days=f"onset and cessation are days after 1 January of the year of the last {'' if free else 'fixed '}month of the season", **info), folder / f"onset_{season}_{start_year}_{end_year}{tag}{BASE_TAG}_yearly.nc")
     w, rows = regions.region_weights(iso, clim).reshape(shape), {}
     for i, zone_ in enumerate(rainy_season.ZONES):
         q = ok & (zone == i)
@@ -1080,13 +1163,21 @@ def analyze_onset(region="Africa", season="main", start_year=1981, end_year=None
             if (part := k.split("_")[0]) in ("onset", "cessation", "length"):       # the same cells for both periods, so that the change is their difference
                 g &= np.isfinite(ds[f"{part}_change"].values)
             return float((v[g] * w[g]).sum() / w[g].sum()) if w[g].sum() > 0.5 * w[q].sum() else np.nan
-        date_ = lambda k: onset.day_name(mean(k)) if np.isfinite(mean(k)) else None
+
+        def date_(k):
+            if not free:
+                return onset.day_name(mean(k)) if np.isfinite(mean(k)) else None
+            g = q & np.isfinite(ds[k].values) & np.isfinite(ds[f"{k.split('_')[0]}_change"].values)            # dates of cells with other seasons: mean on the circle of the year
+            if not w[g].sum() > 0.5 * w[q].sum():
+                return None
+            day, close = onset.middle_day(ds[k].values[g], w[g])
+            return onset.day_name(day) if close >= usual.CLOSE else "differs too much inside the zone"
         shares = lambda k: {s: r(100 * w[q & (ds[f"{k}_significant"].values == 1) & (g * ds[f"{k}_slope_per_decade"].values > 0)].sum() / max(w[q & (ds[f"{k}_significant"].values >= 0)].sum(), 1e-9), 1) for s, g in (("later" if k != "length" else "longer", 1), ("earlier" if k != "length" else "shorter", -1))}
-        rows[zone_[0]] = {"fixed_months": rainy_season.months_name(zone_[1 + second]), f"onset_{base[0]}-{base[1]}": date_("onset_reference"), f"onset_{now}": date_("onset"), f"cessation_{base[0]}-{base[1]}": date_("cessation_reference"), f"cessation_{now}": date_("cessation"),
+        rows[zone_[0]] = {**({"most_common_months": _common(calendar, search[q], w[q])} if free else {"fixed_months": rainy_season.months_name(zone_[1 + second])}), f"onset_{base[0]}-{base[1]}": date_("onset_reference"), f"onset_{now}": date_("onset"), f"cessation_{base[0]}-{base[1]}": date_("cessation_reference"), f"cessation_{now}": date_("cessation"),
                           f"length_days_{now}": r(mean("length"), 0), "onset_change_days": r(mean("onset_change"), 1), "cessation_change_days": r(mean("cessation_change"), 1), "length_change_days": r(mean("length_change"), 1),
                           "false_onset_pct_of_seasons": r(mean("false_onset"), 1), "no_onset_pct_of_seasons": r(mean("no_onset"), 1),
                           "area_significant_pct_of_tested": {k: shares(k) for k in ("onset", "cessation", "length")}, "area_with_length_pct_of_zone": r(100 * w[q & np.isfinite(ds["length"].values)].sum() / w[q].sum(), 1)}
     return {"region": label, "season": season, "zones": rows, "area_included_pct_of_region": coverage(w, ok, iso), "grid_file": path, "yearly_file": yearly_path, "provenance": _origin(path), "map_variables": [k for k in ds.data_vars if k not in NOT_MAPPED],
-            "note": f"Onset: first wet day from which 3 days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row follow within {onset.LOOK} days, searched from one month before the fixed season. Cessation: a soil store of at most {onset.STORE:.0f} mm that loses {onset.LOSS:.0f} mm a day is empty, from the first day of the last fixed month on. "
+            "note": f"Onset: first wet day from which 3 days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row follow within {onset.LOOK} days, searched from one month before the {'usual season of the cell, which its mean year shows' if free else 'fixed season'}. Cessation: a soil store of at most {onset.STORE:.0f} mm that loses {onset.LOSS:.0f} mm a day is empty, from the first day of the last {'' if free else 'fixed '}month of the season on. "
                     "A mean needs a date in two thirds of the seasons; trends need one in all seasons, so they cover less area. Where two rainy seasons run into each other the store does not empty and there is no cessation.",
             "caution": "The thresholds are the same everywhere and are not those of a crop or of a national service. Daily CHIRPS amounts are 5-day totals split with ERA5 timing, so dates are uncertain by several days."}

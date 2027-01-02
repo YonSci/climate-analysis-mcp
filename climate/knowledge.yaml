@@ -14,7 +14,7 @@ datasets:
       - The number of rain gauges falls strongly. In the Congo Basin it was 147 a month in 1981, 30 in 2010 and 7 in 2024.
       - Heavy rain is smoothed in space, so daily extremes are lower than at a rain gauge.
       - The length of single dry spells and daily intensities are less certain than monthly and yearly totals.
-    checked: "Monthly totals equal the monthly files of the producer in five test months. Yearly totals correlate with the gauge-only GPCC data at 0.97 in the Sahel and 0.50 in the Congo Basin (1981-2024)."
+    checked: "Monthly totals equal the monthly files of the producer in five test months. Yearly totals correlate with the gauge-only GPCC data at 0.97 in the Sahel and 0.50 in the Congo Basin (1981-2024). Against 210 stations of NOAA monthly totals are 6.5 % higher and correlate at 0.75 without the seasonal cycle, but many of these gauges are part of CHIRPS. Yearly onset dates differ from the stations by 18.5 days in the mean."
     not_suited_for: Design rainfall, flash floods and single local storms.
   agera5:
     title: AgERA5 v2.0, daily maximum and minimum temperature
@@ -28,7 +28,8 @@ datasets:
       - A reanalysis is a weather model fed with observations. Where few stations report, as in parts of Central Africa, it rests mostly on the model.
       - A cell of about 28 km smooths mountains, coasts and cities.
       - On a few days the minimum lies slightly above the maximum in single cells.
-    checked: "Not compared with station records. On the coast around Luanda it shows cooling of the maximum temperature against its surroundings, which may be a fault of the reanalysis."
+      - The maximum is too low against weather stations, by 1.6 °C in the median of 387 stations, and the minimum 0.6 °C too high. Days above a fixed limit, such as 35 °C, are therefore undercounted. No value is corrected.
+    checked: "Compared with daily stations of NOAA, 1981-2025 (docs/validation.md): correlation without the seasonal cycle 0.83 for the maximum and 0.77 for the minimum. On the coast around Luanda it shows cooling of the maximum temperature against its surroundings, which may be a fault of the reanalysis."
     not_suited_for: Temperatures of single stations, cities or mountain slopes.
   era5_monthly:
     title: ERA5 monthly mean temperature
@@ -97,6 +98,6 @@ formulas:
   dry_spells: {definition: "Longest dry spell and number of spells of at least 7, 10 and 15 days with less than 1 mm, inside months that are fixed for each region.", formula: runs of P_d < 1 mm inside the season}
   season_onset: {definition: "Start: first wet day from which 3 days bring 20 mm and no 10 dry days in a row follow within 30 days. End: a soil store of at most 100 mm that loses 5 mm a day is empty.", formula: "start: sum(P, 3 days) ≥ 20 mm; store_d = min(100, store_d-1 + P_d − 5)"}
   NDVI: {definition: "Mean NDVI of the growing season of each cell: the months in which its mean NDVI has passed half of the way from the least green to the greenest month. Land with a mean below 0.1 is left out.", formula: "NDVI = (NIR − red) / (NIR + red); mean over the growing months"}
-  VCI: {definition: "Place of a month between the least green (0) and the greenest (100) value of the same calendar month in 1982-2022, averaged over the growing season. Below 35 is called poor.", formula: "100 × (NDVI − NDVI_min) / (NDVI_max − NDVI_min), for each calendar month"}
+  VCI: {definition: "Place of a month between the least green (0) and the greenest (100) value of the same calendar month in a fixed reference period (1982-2022, or other years on request), averaged over the growing season. Below 35 is called poor.", formula: "100 × (NDVI − NDVI_min) / (NDVI_max − NDVI_min), for each calendar month"}
   UTCI: {definition: Not built., formula: ""}
   return_levels: {definition: Value that is reached or passed on average once in T years., formula: "x_T = u + (a / k) · (1 − (−ln(1 − 1/T))^k), generalised extreme value distribution fitted by L-moments"}

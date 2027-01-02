@@ -13,6 +13,21 @@ UNITS = {"onset": "day of the year", "cessation": "day of the year", "length": "
 r = analysis.r
 
 
+def fields(region) -> xr.Dataset:
+    """The stored result for these years and this method, or a new one."""
+    rid, _, _ = regions.resolve(region)
+    a, b = BASE
+    path, sig = OUTPUTS / "rainy_season" / rid / f"usual_seasons{BASE_TAG}.nc", analysis.signature(["pr"], a, b, **_settings(rid))
+    if not (path.exists() and analysis._is_current(path, sig)):
+        path = usual_seasons(region)["grid_file"]
+    with open_data(path) as f:
+        return f.load()
+
+
+def _settings(rid) -> dict:
+    return dict(analysis="usual rainy seasons", region=rid, smoothing_days=onset.SMOOTH, method=METHOD)
+
+
 def usual_seasons(region="Africa", progress=None) -> dict:
     a, b = BASE
     analysis.need(["pr"], a, b)
@@ -41,7 +56,7 @@ def usual_seasons(region="Africa", progress=None) -> dict:
         ds[k] = (("latitude", "longitude"), g.reshape(ok.shape), {"units": UNITS.get(k.removeprefix("second_"), "1"), "period": f"{a}-{b}"})
     ds = analysis.with_reasons(ds, land, ARID=~ok)
     ds.attrs = {"region": label, "variable": "usual_season", "season": "annual", "baseline": f"{a}-{b}", "days": "counted from 1 January = 0 in a year of 365 days",
-                **analysis.provenance(["pr"], a, b, analysis="usual rainy seasons", region=rid, smoothing_days=onset.SMOOTH, method=METHOD)}
+                **analysis.provenance(["pr"], a, b, **_settings(rid))}
     path = analysis.save(ds, OUTPUTS / "rainy_season" / rid / f"usual_seasons{BASE_TAG}.nc")
     w, zone, rows = regions.region_weights(iso, clim).reshape(ok.shape), np.where(ok, rainy_season.zones(clim), -1), {}
 

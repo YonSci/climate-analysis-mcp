@@ -9,6 +9,7 @@ import numpy as np, pandas as pd, psutil, pytest, xarray as xr
 from scipy import stats
 sys.path.insert(0, str(Path(__file__).resolve().parent)); sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from climate import analysis, compare, config, download, drought, fields, indices, jobs, maps, onset, panels, publication, quality, rainy_season, registry, returns, variability, vegetation
+from climate import evaporation, projections, stations, usual
 from test_areas import LAT, LON, world
 HALF = "bbox:-29.75,28,-29.25,29"                # four cells from west to east; world(gap=True) has no rainfall in two of them
 PRINTS = Path(__file__).with_name("method_fingerprints.json")
@@ -171,8 +172,10 @@ def fingerprints() -> dict:
     rules = json.dumps({k: [i.method, i.parameters, i.required_variables] for k in sorted(registry.from_registry()) for i in [registry.get(k)]}, sort_keys=True, default=str)
     everything = {**{k: v for k, v in sorted(indices.VERSION.items())}, **A.METHODS}
     parts = {"indices": ([indices, indices.methods], rules, dict(sorted(indices.VERSION.items()))), "reading and adding up of the input": ([A._load, A._monthly, A._monthly_sums, A.yearly], "", everything)}
-    for k, q in {"variability": [variability, A.analyze], "drought": [drought, A.analyze_drought], "dry spells in the rainy season": [rainy_season, A.analyze_rainy_season], "onset and cessation": [onset, A.analyze_onset], "return levels": [returns, A.analyze_return_levels], "vegetation": [getattr(vegetation, q) for q in ("_bits", "_coarse", "read_half", "read_zip", "growing_months", "condition", "by_season", "_mean", "_poor", "_trend", "analyze")]}.items():
-        parts[k] = q, "", vegetation.METHOD if k == "vegetation" else A.METHODS.get(k, 1)
+    own = {"vegetation": vegetation, "evapotranspiration": evaporation, "usual rainy seasons": usual, "projections": projections, "weather stations": stations}
+    for k, q in {"variability": [variability, A.analyze], "drought": [drought, A.analyze_drought], "dry spells in the rainy season": [rainy_season, A.analyze_rainy_season], "onset and cessation": [onset, A.analyze_onset], "return levels": [returns, A.analyze_return_levels], "vegetation": [getattr(vegetation, q) for q in ("_bits", "_coarse", "read_half", "read_zip", "growing_months", "condition", "by_season", "_mean", "_poor", "_trend", "analyze", "_share", "_known")],
+                 "evapotranspiration": [evaporation], "usual rainy seasons": [onset.usual_seasons, onset._pairs, onset.middle_day, usual], "projections": [projections], "weather stations": [getattr(stations, q) for q in ("read", "possible", "scores", "_season", "rain_scores", "heat_scores", "onset_scores", "cells", "validate")]}.items():
+        parts[k] = q, "", own[k].METHOD if k in own else A.METHODS.get(k, 1)
     return {k: {"version": v, "code": hashlib.sha256(("\n".join(map(text, q)) + more).encode()).hexdigest()[:16]} for k, (q, more, v) in parts.items()}
 
 

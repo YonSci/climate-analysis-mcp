@@ -56,8 +56,9 @@ def one_season(p, last_onset: int, first_end: int) -> dict:
     return {"onset": first, "cessation": end, "length": end - first, "false_onset": np.where(has, false, np.nan), "no_onset": (~has).astype(float)}
 
 
-def every_year(load, zone, start: int, end: int, second: bool = False, progress=None) -> dict:
+def every_year(load, zone, start: int, end: int, second: bool = False, progress=None, calendar=None) -> dict:
     """Yearly results of all seasons with complete data. load(year) gives daily rain (day, cell) or None; zone: zone of each cell (-1 = none).
+    calendar: the months of each zone; without it the fixed season of rainy_season.ZONES.
     Onset and cessation are days counted from 1 January of the label year (0), so a day in the year before is negative."""
     years = np.arange(start, end + 1)
     out = {k: np.full((len(years), len(zone)), np.nan, "float32") for k in NAMES}
@@ -70,8 +71,8 @@ def every_year(load, zone, start: int, end: int, second: bool = False, progress=
     for i, y in enumerate(years):
         for old in [q for q in kept if q < y - 1]:
             del kept[old]
-        for z, (_, *season) in enumerate(rainy_season.ZONES):
-            months, cells = season[second], np.nonzero(zone == z)[0]
+        for z, months in enumerate(calendar or [q[1 + second] for q in rainy_season.ZONES]):
+            cells = np.nonzero(zone == z)[0]
             if months is None or not len(cells):
                 continue
             a, last, first_end, b = window(months, y)
@@ -88,6 +89,23 @@ def every_year(load, zone, start: int, end: int, second: bool = False, progress=
         if progress:
             progress(i + 1, len(years))
     return out
+
+
+LONGEST = 9                     # months: a longer usual season is no season to search in
+
+
+def usual_windows(first, length) -> tuple[np.ndarray, list]:
+    """Search months of each cell from the usual start (day of the year, 0 = 1 January) and length (days) of its season: the month of its start to the month of its end, at least three.
+    Gives the number of the window of each cell (-1 = no season, or one of more than nine months) and the months of every window."""
+    first, length = np.asarray(first, float), np.asarray(length, float)
+    known, out, windows = np.isfinite(first) & np.isfinite(length), np.full(len(first), -1), {}
+    month = pd.date_range("2001-01-01", periods=365).month.values
+    for i in np.flatnonzero(known):
+        a, last = int(first[i]) % 365, int(first[i]) % 365 + int(length[i]) - 1
+        n = max((month[last % 365] - month[a]) % 12 + 1 + 12 * (length[i] > 330), 3)
+        if n <= LONGEST:
+            out[i] = windows.setdefault(tuple(int((month[a] + k - 1) % 12 + 1) for k in range(n)), len(windows))
+    return out, list(windows)
 
 
 def day_name(x) -> str:

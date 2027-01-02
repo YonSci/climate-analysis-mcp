@@ -30,10 +30,15 @@ for k in PLACES:
     get = lambda n, s, y: day[s, n, y][k]
     wet = np.concatenate([get("pr", "historical", y) for y in PERIODS["historical"]]); wet = wet[wet >= 1]; p95 = np.quantile(wet, .95) if len(wet) >= 100 else np.nan
     mean = {}
+    def faulty(s, y):                                      # above the record and more than 6 degC above the median of the 15 days on each side, also across New Year
+        q = PERIODS[s]; now = get("tasmax", s, y)
+        if not (now > 56.7).any(): return False
+        a = get("tasmax", s, y - 1)[-15:] if y > q[0] else now[:0]; b = get("tasmax", s, y + 1)[:15] if y < q[-1] else now[:0]; row = np.r_[a, now, b]
+        return any(row[t] > 56.7 and not (np.median(np.r_[row[max(t - 15, 0):t], row[t + 1:t + 16]]) <= 56.7 and row[t] - np.median(np.r_[row[max(t - 15, 0):t], row[t + 1:t + 16]]) <= 6) for t in range(len(a), len(a) + len(now)))
     for s, q in PERIODS.items():
         v = {i: [] for i in ("rainfall", "tmax", "tmin", "Rx5day", "R20mm", "CDD", "R95pTOT", "TXx", "TXge35", "TR20")}; carry = np.nan
         for y in q:
-            p, x, m = (get(n, s, y) for n in ("pr", "tasmax", "tasmin")); lost = (x > 56.7).any()
+            p, x, m = (get(n, s, y) for n in ("pr", "tasmax", "tasmin")); lost = faulty(s, y)
             v["rainfall"].append(p.mean() * 365.25); v["R20mm"].append((p >= 20).sum())
             before = get("pr", s, y - 1)[-4:] if y > q[0] else np.full(4, -1e9)                        # the first four days have no 5-day total in the first year
             v["Rx5day"].append(np.convolve(np.r_[before, p], np.ones(5), "valid").max())

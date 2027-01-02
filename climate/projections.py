@@ -2,8 +2,9 @@
 
     python -m climate.projections MRI-ESM2-0
 
-A model is only compared with its own past. Daily temperatures above the highest one ever measured (56.7 degC, Death Valley 1913, WMO) are faults
-of the data set. They count as missing here and the files stay as they are. A year in which a cell has such a day has no value there in indices
+A model is only compared with its own past. A daily temperature above the highest one ever measured (56.7 degC, Death Valley 1913, WMO) is suspicious, but a
+warmer future may pass that record. It is therefore compared with its own month: where it fits, it is kept and flagged; where it lies far above the days around it,
+it is a fault of the data set and counts as missing. The files stay as they are, and every suspicious value is listed with its original number. A year in which a cell has such a day has no value there in indices
 that use this temperature, because one absent day can hide the hottest day or break a heat wave. The number removed stands in every result.
 """
 from __future__ import annotations
@@ -18,8 +19,10 @@ import xarray as xr
 from . import analysis, cmip6, compare, indices, regions
 from .config import ARID_MM, OUTPUTS, UNITS, open_data
 
-METHOD = 1                      # raise it when a calculation here changes
-HIGHEST = 56.7                  # degC
+METHOD = 2                      # raise it when a calculation here changes
+HIGHEST = 56.7                  # degC; values above it are examined
+RISE = 6.0                      # degC above the median of the 15 days before and after: 99 % of the days above 49 degC in AgERA5 (15 years of 1981-2023) stay below 5.9
+AROUND = 15                     # days
 FEW = 0.8                       # share of the 30 years that must have a value
 PAST, FUTURE = cmip6.PERIODS["historical"], cmip6.PERIODS["ssp585"]
 SHIFT = 28                      # 2041 is calculated as 2013: the same leap years, so one unbroken record can be given to the usual index code
@@ -50,12 +53,13 @@ def origin(year: int) -> tuple[str, int]:
 
 
 def load(model, names, sy, sx) -> tuple[xr.Dataset, dict]:
-    """Daily values of one block, 1981-2010 and then 2041-2070, and for each temperature the removed days: (years, latitude, longitude)."""
+    """Daily values of one block, 1981-2010 and then 2041-2070, and for each temperature the removed days: (years, latitude, longitude).
+    attrs["flags"] lists every value above HIGHEST: variable, year, day of the year, row, column, original value, median of the days around it, kept or not."""
     short = cmip6.MODELS[model][2] == "noleap"              # the calculation then runs in the 365-day calendar of the model; no day is invented
     time = xr.date_range(f"{PAST[0]}-01-01", f"{LAST}-12-31", calendar="noleap", use_cftime=True) if short else pd.date_range(f"{PAST[0]}-01-01", f"{LAST}-12-31")
-    out, removed, coords = {}, {}, {}
+    out, removed, coords, flags = {}, {}, {}, []
     for n in names:
-        v, k, gone = None, 0, []
+        v, k, starts = None, 0, []
         for y in range(PAST[0], LAST + 1):
             with open_data(cmip6.file(model, *_at(origin(y), n)), True) as f:
                 x = f.isel(latitude=sy, longitude=sx).load()
@@ -64,26 +68,48 @@ def load(model, names, sy, sx) -> tuple[xr.Dataset, dict]:
             coords = coords or {"latitude": x.latitude, "longitude": x.longitude}
             v = np.empty((len(time), *x.shape[1:]), "float32") if v is None else v
             v[k:k + len(x)] = x.values
+            starts.append(k)
             k += len(x)
-            gone.append((x.values > HIGHEST).sum(0) if n != "pr" else np.zeros(x.shape[1:], int))
         if n != "pr":
-            bridge(v)
-            removed[n] = np.array(gone)
+            bad, found = faults(v)
+            bridge(v, bad)
+            removed[n] = np.add.reduceat(bad, starts, 0, dtype=int)
+            for t, i, j, value, middle, keep in found:
+                q = int(np.searchsorted(starts, t, "right")) - 1
+                if PAST[0] + q not in FILLER:
+                    flags.append((n, origin(PAST[0] + q)[1], t - starts[q] + 1, i, j, value, middle, keep))
         out[n] = (("time", "latitude", "longitude"), v, {"units": UNITS[n]})
-    return xr.Dataset(out, coords={"time": time, **coords}), removed
+    return xr.Dataset(out, coords={"time": time, **coords}, attrs={"flags": flags}), removed
 
 
 def _at(where, name):
     return where[0], name, where[1]
 
 
-def bridge(v):
-    """Puts the mean of the nearest good days in the place of impossible ones, so that the index code can run. Results of these years are discarded."""
-    for i, j in np.argwhere((v > HIGHEST).any(0)):
+def faults(v) -> tuple[np.ndarray, list]:
+    """Which values of (day, row, column) are faults, and all values above HIGHEST: (day, row, column, value, median around it, kept)."""
+    bad, found = np.zeros(v.shape, bool), []
+    for t, i, j in np.argwhere(v > HIGHEST):
+        a = max(t - AROUND, 0)
+        near = np.delete(v[a:t + AROUND + 1, i, j], t - a)
+        near = near[np.isfinite(near)]
+        middle = float(np.median(near)) if len(near) else np.nan
+        keep = bool(middle <= HIGHEST and v[t, i, j] - middle <= RISE)
+        bad[t, i, j] = not keep
+        found.append((int(t), int(i), int(j), float(v[t, i, j]), middle, keep))
+    return bad, found
+
+
+def bridge(v, bad):
+    """Puts the mean of the nearest good days in the place of faults, so that the index code can run. Results of these years are discarded.
+    A cell without any good day becomes empty."""
+    for i, j in np.argwhere(bad.any(0)):
         x = v[:, i, j]
-        bad = x > HIGHEST
-        good = np.flatnonzero(~bad)
-        at = np.flatnonzero(bad)
+        good = np.flatnonzero(~bad[:, i, j])
+        if not len(good):
+            x[:] = np.nan
+            continue
+        at = np.flatnonzero(bad[:, i, j])
         p = np.searchsorted(good, at)
         x[at] = (x[good[np.maximum(p - 1, 0)]] + x[good[np.minimum(p, len(good) - 1)]]) / 2
 
@@ -135,17 +161,18 @@ def missing(model, names) -> list[str]:
     return [f"{n} {y}" for n in names for s, (a, b) in cmip6.PERIODS.items() for y in range(a, b + 1) if not cmip6.file(model, s, n, y).exists()]
 
 
-def rule(counts: dict) -> str:
-    """The sentence about removed values that goes with every temperature result."""
+def rule(counts: dict, kept: int = 0) -> str:
+    """The sentence about removed and kept values that goes with every temperature result."""
     n = sum(counts.values())
+    stay = f"{kept:,} daily temperatures above {HIGHEST} °C, the highest ever measured, were kept, because they are at most {RISE:.0f} °C above the middle of the 30 days around them."
     if not n:
-        return f"No daily temperature used here is above {HIGHEST} °C, the highest ever measured."
+        return stay if kept else f"No daily temperature used here is above {HIGHEST} °C, the highest ever measured."
     each = "; ".join(f"{k}: {v:,}" for k, v in counts.items())
-    return (f"{n:,} daily temperatures above {HIGHEST} °C, the highest ever measured, were treated as missing ({each}). "
-            "A year with such a day has no value in that cell. Faulty values below this limit can not be recognised and remain.")
+    return (f"{n:,} daily temperatures above {HIGHEST} °C, the highest ever measured, were treated as missing ({each}), because they are more than {RISE:.0f} °C above the middle of the 30 days around them. "
+            "A year with such a day has no value in that cell. Faulty values below this limit can not be recognised and remain." + (" " + stay if kept else ""))
 
 
-def result(k, x, model, removed, region="Africa", land=None) -> xr.Dataset:
+def result(k, x, model, removed, region="Africa", land=None, kept=None) -> xr.Dataset:
     """The file of one index: mean of both periods, change, and the removed days of each cell."""
     then, now = _mean(x, *PAST), _mean(x, *FUTURE)
     a, b = "-".join(map(str, PAST)), "-".join(map(str, FUTURE))
@@ -163,14 +190,14 @@ def result(k, x, model, removed, region="Africa", land=None) -> xr.Dataset:
         cut = {p: sum(removed[n].sel(year=slice(*q)).sum("year") for n in mine) for p, q in (("historical", PAST), ("future", FUTURE))}
         counts = {a: int(cut["historical"].sum()), b: int(cut["future"].sum())}
         for p, q in cut.items():
-            ds[f"days_removed_{p}"] = q.astype("int32").assign_attrs(units="1", long_name=f"Daily temperatures above {HIGHEST} degC treated as missing")
+            ds[f"days_removed_{p}"] = q.astype("int32").assign_attrs(units="1", long_name=f"Daily temperatures above {HIGHEST} degC that do not fit their month, treated as missing")
         if (faults := seen & ~np.isfinite(ds.change.values) & (sum(cut.values()).values > 0)).any():
             why["OTHER"], text = faults, f"more than {(1 - FEW) * 30:.0f} of 30 years with a temperature above {HIGHEST} °C"
     ds = analysis.with_reasons(ds, seen, **why)
     member = cmip6.MODELS[model][0]
     ds.attrs = {"region": region, "variable": "projection", "index": k, "season": "annual", "baseline": a, "model": model, "scenario": "SSP5-8.5",
                 "source": f"NASA NEX-GDDP-CMIP6 v2.0, {model} {member}, historical and SSP5-8.5, daily, bias-adjusted, 0.25 degree", "doi": "10.7917/OFSG3345", "licence": "CC-BY 4.0",
-                "input_variables": ", ".join(needs(k)), "input_years": f"{a} and {b}", "settings": json.dumps({"baseline": a, "highest_temperature": HIGHEST, "method": METHOD}),
+                "input_variables": ", ".join(needs(k)), "input_years": f"{a} and {b}", "settings": json.dumps({"baseline": a, "highest_temperature": HIGHEST, "largest_rise_above_month": RISE, "method": METHOD}),
                 "tool": f"Africa climate tools {analysis.__version__}", "created": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "years_with_values": f"at least {FEW:.0%} of the years of each period", **analysis.code_version()}
     if cmip6.MODELS[model][2] == "noleap":
@@ -180,7 +207,7 @@ def result(k, x, model, removed, region="Africa", land=None) -> xr.Dataset:
     if text:
         ds.attrs["excluded_text"] = text
     if counts:
-        ds.attrs |= {"values_removed": sum(counts.values()), "values_removed_text": rule(counts)}
+        ds.attrs |= {"values_removed": sum(counts.values()), "values_above_record_kept": (stay := sum((kept or {}).get(n, 0) for n in mine)), "values_removed_text": rule(counts, stay)}
     return ds
 
 
@@ -188,8 +215,8 @@ def output(model, k):
     return OUTPUTS / "projections" / "africa" / f"{k}_{model}_ssp585_{FUTURE[0]}-{FUTURE[1]}_vs_{PAST[0]}-{PAST[1]}.nc"
 
 
-def compute_projection(model: str, indicators=None, progress=None) -> dict:
-    """Change of yearly indices for all of Africa from the daily files of one model."""
+def plan(model: str, indicators=None) -> tuple[list[str], list[str]]:
+    """Refuses a wrong request before a job starts; else the indicators and the variables they need."""
     if model not in cmip6.MODELS:
         raise ValueError(f"Unknown model {model!r}. Use one of {', '.join(cmip6.MODELS)}.")
     which = list(dict.fromkeys(indicators or USUAL))
@@ -197,7 +224,13 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
         raise ValueError(f"{', '.join(bad)} can not be calculated from rainfall, Tmax and Tmin of a model.")
     names = sorted({n for k in which for n in needs(k)})
     if gone := missing(model, names):
-        raise ValueError(f"{len(gone)} daily files of {model} are missing ({', '.join(gone[:4])}{' ...' if len(gone) > 4 else ''}). Download them first.")
+        raise ValueError(f"{len(gone)} daily files of {model} are missing ({', '.join(gone[:4])}{' ...' if len(gone) > 4 else ''}). Download them first: python -m climate.cmip6 {model}")
+    return which, names
+
+
+def compute_projection(model: str, indicators=None, progress=None) -> dict:
+    """Change of yearly indices for all of Africa from the daily files of one model."""
+    which, names = plan(model, indicators)
     before = _stamp(model, names)
     with open_data(cmip6.file(model, "historical", names[0], PAST[0])) as f:
         full = f[["latitude", "longitude"]].load()
@@ -206,10 +239,12 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
     true = [y for p in (PAST, FUTURE) for y in range(p[0], p[1] + 1)]
     empty = lambda t, fill: xr.DataArray(np.full((len(true), ny, nx), fill, t), dims=("year", "latitude", "longitude"), coords={"year": true, "latitude": full.latitude, "longitude": full.longitude})
     out, removed = {k: empty("float32", np.nan) for k in which}, {n: empty("int32", 0) for n in names if n != "pr"}
+    flags = []
     cuts = lambda n, step: [slice(i, min(i + step, n)) for i in range(0, n, step)]
     blocks = [(a, b) for a in cuts(ny, BLOCK[0]) for b in cuts(nx, BLOCK[1]) if land[a, b].any()]
     for i, (a, b) in enumerate(blocks):
         d, lost = load(model, names, a, b)
+        flags += [(model, n, y, t, float(d.latitude[p]), float(d.longitude[q]), value, middle, "kept" if keep else "removed") for n, y, t, p, q, value, middle, keep in d.attrs.pop("flags") if land[a, b][p, q]]
         for n in d.data_vars:
             d[n] = d[n].where(xr.DataArray(land[a, b], dims=("latitude", "longitude")))
         for k, x in block(d, which, lost).items():
@@ -225,9 +260,14 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
             covered[n] = np.isfinite(f.isel(time=0).values)
     if _stamp(model, names) != before:
         raise RuntimeError("The daily files changed during the calculation. Start it again.")
+    listed = output(model, "x").parent / f"temperatures_above_{HIGHEST}_{model}.csv"
+    listed.parent.mkdir(parents=True, exist_ok=True)
+    table = pd.DataFrame(flags, columns=["model", "variable", "year", "day_of_year", "latitude", "longitude", "value_degC", "median_of_days_around_degC", "decision"])
+    table.sort_values(["variable", "year", "day_of_year", "latitude", "longitude"]).round(2).to_csv(listed, index=False)
+    kept = table[table.decision == "kept"].variable.value_counts().to_dict()
     rows, files, notes = [], {}, {}
     for k in which:
-        ds = result(k, out[k], model, removed, land=land & covered[needs(k)[0]])
+        ds = result(k, out[k], model, removed, land=land & covered[needs(k)[0]], kept=kept)
         files[k] = analysis.save(ds, output(model, k))
         years = out[k].assign_attrs(units=unit(k)).to_dataset(name=k)                   # kept after the daily files are gone, to join the models later
         years.attrs = {q: v for q, v in ds.attrs.items() if q != "variable"} | {"content": "value of every year"}
@@ -241,7 +281,7 @@ def compute_projection(model: str, indicators=None, progress=None) -> dict:
             notes[k] = ds.attrs["values_removed_text"]
     return {"region": "Africa", "model": model, "scenario": "SSP5-8.5", "periods": f"{FUTURE[0]}-{FUTURE[1]} against {PAST[0]}-{PAST[1]} of the same model",
             "columns": ["indicator", "unit", "mean_historical", "mean_future", "change", "change_pct", "area_with_values_pct", "daily_values_removed"], "rows": rows, "grid_files": files,
-            "map_variables": ["change", "change_pct (rainfall)", "mean_historical", "mean_future"], "values_removed": notes,
+            "map_variables": ["change", "change_pct (rainfall)", "mean_historical", "mean_future"], "values_removed": notes, "suspicious_temperatures": {"above_record": len(table), "kept": sum(kept.values()), "list": str(listed)},
             **({"model_note": KNOWN[model]} if model in KNOWN else {}),
             "reading": "One model and one run: the size and even the sign of a change, above all of rainfall, can differ in other models. The change was not tested. SSP5-8.5 is a scenario with very high emissions, not a forecast."}
 

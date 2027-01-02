@@ -7,7 +7,7 @@ authors:
     given-names: Yonas
     alias: YonSci
     website: https://github.com/YonSci
-version: "1.16"
+version: "1.17"
 license: MIT
 repository-code: https://github.com/YonSci/climate-analysis-mcp
 url: https://github.com/YonSci/climate-analysis-mcp

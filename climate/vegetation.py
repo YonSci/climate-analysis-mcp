@@ -26,7 +26,7 @@ import xarray as xr
 from . import analysis, config, regions, variability
 from .config import AFRICA, BASE, BASE_TAG, OUTPUTS, open_data, replace
 
-METHOD = 1                                       # raise it when a calculation in this file changes
+METHOD = 2                                       # raise it when a calculation in this file changes
 FIRST, LAST = 1982, 2022
 RECORD = "https://zenodo.org/api/records/8253971"
 WANTED = "PKU_GIMMS_NDVI_AVHRR_MODIS_consolidated_"
@@ -37,6 +37,8 @@ LEAST_CELLS = 5                                  # of the nine small cells
 BARE = 0.1                                       # mean NDVI of the year: below it the land is bare or nearly so
 FLAT = 0.1                                       # difference of the greenest and the least green month: below it every month is growing season
 HALF = 0.5                                       # a month belongs to the growing season from this share of the way from the least green to the greenest month (White and others 1997)
+COVER = 0.75                                     # share of the growing-season months that must have a VCI
+LEAST_REFERENCE = 20                             # years of a VCI reference period
 POOR = 35.0                                      # VCI below which vegetation is under stress (Kogan 1995)
 r = analysis.r
 
@@ -183,11 +185,12 @@ def growing_months(clim: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return grows, np.where(high - low < FLAT, 0, (clim.argmin(0) + 1) % 12)
 
 
-def condition(x: np.ndarray) -> np.ndarray:
-    """VCI in % (Kogan 1995) of (year, month, cell): 0 = the least green, 100 = the greenest value of the same month in all years."""
-    low, high = x.min(0), x.max(0)
+def condition(x: np.ndarray, reference=slice(None)) -> np.ndarray:
+    """VCI in % (Kogan 1995) of (year, month, cell): 0 = the least green, 100 = the greenest value of the same month in the reference years.
+    Values beyond that range, possible in other years, become 0 or 100. Where a month never changes there is no VCI."""
+    low, high = x[reference].min(0), x[reference].max(0)
     with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(high > low, 100 * (x - low) / (high - low), np.nan)
+        return np.where(high > low, np.clip(100 * (x - low) / (high - low), 0, 100), np.nan)
 
 
 def by_season(x: np.ndarray, grows: np.ndarray, begins: np.ndarray, how) -> np.ndarray:
@@ -205,12 +208,24 @@ def by_season(x: np.ndarray, grows: np.ndarray, begins: np.ndarray, how) -> np.n
     return out
 
 
+def _share(q, v, use):
+    """Sum of q over the growing months with a value, divided by their number; missing if fewer than COVER of the growing months have one."""
+    has = use & np.isfinite(v)
+    n = has.sum(0)
+    return np.where(n >= COVER * use.sum(0), np.where(has, q, 0).sum(0) / np.maximum(n, 1), np.nan)
+
+
 def _mean(v, use):
-    return np.where(use, v, 0).sum(0) / use.sum(0)
+    return _share(v, v, use)
 
 
 def _poor(v, use):
-    return 100 * (use & (v < POOR)).sum(0) / use.sum(0)
+    """A month without a VCI is neither poor nor good: it does not count."""
+    return 100 * _share(v < POOR, v, use)
+
+
+def _known(v, use):
+    return 100 * (use & np.isfinite(v)).sum(0) / use.sum(0)
 
 
 def _trend(y: np.ndarray, years: np.ndarray):
@@ -224,8 +239,8 @@ def _trend(y: np.ndarray, years: np.ndarray):
     return out
 
 
-def plan(region, start_year, end_year, year):
-    """Refuses a wrong request before a job starts; else the baseline years, the single year and the region."""
+def plan(region, start_year, end_year, year, vci_reference=None):
+    """Refuses a wrong request before a job starts; else the baseline years, the single year, the region and the reference years of the VCI."""
     if not file().exists():
         raise ValueError("The vegetation data are not on this computer. Run download_data with dataset='ndvi' (2.7 GB once).")
     a, b = max(BASE[0], FIRST), BASE[1]
@@ -234,12 +249,19 @@ def plan(region, start_year, end_year, year):
         raise ValueError(f"start_year and end_year must lie after the baseline {a}-{b}, end by {LAST}, the last year of the vegetation data, and hold at least 5 years.")
     if not FIRST <= year <= LAST:
         raise ValueError(f"year must lie in {FIRST}-{LAST}.")
-    return a, b, year, regions.resolve(region)
+    try:
+        c, d = (int(y) for y in vci_reference or (FIRST, LAST))
+    except (TypeError, ValueError):
+        raise ValueError("vci_reference must be two years, for example [1982, 2010].") from None
+    if not (FIRST <= c and d <= LAST and d - c + 1 >= LEAST_REFERENCE):
+        raise ValueError(f"vci_reference must lie in {FIRST}-{LAST} and hold at least {LEAST_REFERENCE} years.")
+    return a, b, year, regions.resolve(region), (c, d)
 
 
-def analyze(region="Africa", start_year=2011, end_year=LAST, year=None, progress=None) -> dict:
-    """NDVI of the growing season and vegetation condition of start_year..end_year against the baseline, the trend of 1982-2022, and one year."""
-    a, b, year, (rid, label, iso) = plan(region, start_year, end_year, year)
+def analyze(region="Africa", start_year=2011, end_year=LAST, year=None, vci_reference=None, progress=None) -> dict:
+    """NDVI of the growing season and vegetation condition of start_year..end_year against the baseline, the trend of 1982-2022, and one year.
+    vci_reference: the years whose lowest and highest values are 0 and 100 of the VCI (default: the whole record)."""
+    a, b, year, (rid, label, iso), scale = plan(region, start_year, end_year, year, vci_reference)
     with open_data(file()) as f:
         W = regions.region_weights(iso, f)
         m, sy, sx = analysis._box(W, f)
@@ -258,27 +280,29 @@ def analyze(region="Africa", start_year=2011, end_year=LAST, year=None, progress
     at = np.nonzero(ok)[0]
     x, clim = x[:, :, at], clim[:, at]
     grows, begins = growing_months(clim)
-    vci = condition(x)
+    vci = condition(x, (years >= scale[0]) & (years <= scale[1]))
     green = by_season(x, grows, begins, _mean)
     state, poor = by_season(vci, grows, begins, _mean), by_season(vci, grows, begins, _poor)
+    known = by_season(vci, grows, begins, _known)
     filled = by_season(d.filled.values.reshape(len(years), 12, -1)[:, :, at].astype("float64"), grows, begins, _mean)
     if progress:
         progress(2, 4)
     old, new = (years >= a) & (years <= b), (years >= start_year) & (years <= end_year)
     with _quiet():
         ref, now, p0, p1 = (np.nanmean(v[q], 0) for v, q in ((green, old), (green, new), (poor, old), (poor, new)))
-        cloud = np.nanmean(filled, 0)
+        cloud, known = np.nanmean(filled, 0), np.nanmean(known, 0)
     slope, p, low, high = _trend(green, years)
     one = list(years).index(year)
     span, both = f"{start_year}-{end_year}", f"{start_year}-{end_year}_vs_{a}-{b}"
-    full = f"{FIRST}-{LAST}"
+    full, scaled = f"{FIRST}-{LAST}", "-".join(map(str, scale))
     values = {"mean": (ref, "1", f"{a}-{b}", "Mean NDVI of the growing season"), "mean_recent": (now, "1", span, "Mean NDVI of the growing season"),
               "change": (now - ref, "1", both, "Difference of two means of the growing-season NDVI"), "change_pct": (100 * (now / ref - 1), "%", both, "Difference of two means in percent"),
               "slope_per_decade": (slope, "1/decade", full, "Sen's slope of the growing-season NDVI"), "slope_pct_per_decade": (100 * slope / ref, "%/decade", full, "Sen's slope in percent of the baseline mean"),
               "slope_low": (low, "1/decade", full, "Lower 95 % limit"), "slope_high": (high, "1/decade", full, "Upper 95 % limit"), "p_value": (p, "1", full, "Hamed-Rao p-value"),
               "poor_months": (p0, "%", f"{a}-{b}", f"Growing-season months with VCI below {POOR:.0f}"), "poor_months_recent": (p1, "%", span, f"Growing-season months with VCI below {POOR:.0f}"),
               "poor_months_change": (p1 - p0, "percentage points", both, "Difference of two shares"), "vci": (state[one], "%", str(year), "Mean VCI of the growing season"),
-              "growing_months": (grows.sum(0).astype(float), "months", f"{a}-{b}", "Length of the growing season"), "filled": (cloud, "%", full, "Values of the growing season that were interpolated, cloudy or estimated")}
+              "growing_months": (grows.sum(0).astype(float), "months", f"{a}-{b}", "Length of the growing season"), "filled": (cloud, "%", full, "Values of the growing season that were interpolated, cloudy or estimated"),
+              "vci_coverage": (known, "%", full, "Growing-season months that have a VCI")}
     ds = xr.Dataset(coords={k: d[k] for k in ("latitude", "longitude")})
     for k, (v, unit, when, name) in values.items():
         g = np.full(ok.size, np.nan, "float32")
@@ -288,10 +312,10 @@ def analyze(region="Africa", start_year=2011, end_year=LAST, year=None, progress
     tested[at] = np.isfinite(p)
     sig, limit = variability.fdr(ds.p_value.values, tested.reshape(shape))
     ds["significant"] = (("latitude", "longitude"), np.where(tested.reshape(shape), sig, -1).astype("int8"), {"long_name": "Significant trend after false discovery rate correction (10 %)", "p_limit": limit, "flag_values": "-1 not tested, 0 no, 1 yes", "period": full})
-    ds = analysis.with_reasons(ds, whole.reshape(shape), BARE_LAND=(whole & ~ok).reshape(shape))
-    ds.attrs = {"region": label, "variable": "vegetation", "season": "growing season", "baseline": f"{a}-{b}",
-                **(analysis.provenance([], FIRST, LAST, also=[file()], analysis="vegetation", region=rid, method=METHOD, recent=span, year=year) | {"source": SOURCE, "input_variables": "ndvi"})}
-    path = analysis.save(ds, OUTPUTS / "vegetation" / rid / f"vegetation_{start_year}_{end_year}_{year}{BASE_TAG}.nc")
+    ds = analysis.with_reasons(ds, whole.reshape(shape), BARE_LAND=(whole & ~ok).reshape(shape), OTHER=~np.isfinite(ds.poor_months.values))
+    ds.attrs = {"region": label, "variable": "vegetation", "season": "growing season", "baseline": f"{a}-{b}", "vci_reference": scaled,
+                **(analysis.provenance([], FIRST, LAST, also=[file()], analysis="vegetation", region=rid, method=METHOD, recent=span, year=year, vci_reference=scaled) | {"source": SOURCE, "input_variables": "ndvi"})}
+    path = analysis.save(ds, OUTPUTS / "vegetation" / rid / f"vegetation_{start_year}_{end_year}_{year}{'' if scale == (FIRST, LAST) else f'_vci{scaled}'}{BASE_TAG}.nc")
     if progress:
         progress(3, 4)
 
@@ -310,7 +334,7 @@ def analyze(region="Africa", start_year=2011, end_year=LAST, year=None, progress
         progress(4, 4)
     worst = table.dropna().nsmallest(3, "vci_pct")
     return {"region": label, "baseline": f"{a}-{b}", "recent": span, "growing_season_ndvi": {"baseline": r(mean(ref), 3), "recent": r(mean(now), 3), "change_pct": r(100 * (mean(now) / mean(ref) - 1), 1)},
-            "poor_vegetation_months_pct": {"baseline": r(mean(p0), 1), "recent": r(mean(p1), 1)}, "vci_of_year": {"year": year, "mean_pct": r(mean(state[one]), 1), "area_below_35_pct": share(state[one] < POOR)},
+            "poor_vegetation_months_pct": {"baseline": r(mean(p0), 1), "recent": r(mean(p1), 1)}, "vci_of_year": {"year": year, "mean_pct": r(mean(state[one]), 1), "area_below_35_pct": r(100 * w[state[one] < POOR].sum() / w[q].sum(), 1) if (q := np.isfinite(state[one])).any() else None}, "vci_reference": scaled, "vci_months_with_value_pct": r(mean(known), 1),
             "years_with_lowest_vci": {int(q.year): r(q.vci_pct, 1) for q in worst.itertuples()},
             "trend": {"years": full, "area_greening_significant_pct": share(s & up), "area_browning_significant_pct": share(s & ~up), "area_not_significant_pct": share(~s), "median_pct_per_decade": r(np.nanmedian(100 * slope / ref), 2)},
             "filled_or_cloudy_values_pct": r(mean(cloud), 1), "area_with_values_pct_of_region": analysis.coverage(W.reshape(m.shape)[sy, sx], ok.reshape(shape), iso), "grid_file": path, "series_file": str(csv),

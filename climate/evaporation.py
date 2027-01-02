@@ -14,6 +14,7 @@ import xarray as xr
 from . import config
 from .config import open_data
 
+METHOD = 1                              # raise it when the formula or the height of the land is used in another way
 INLAND, WIND = 0.16, 2.0                # factor of equation 50; m/s at 2 m height
 SOLAR, STEFAN, ALBEDO = 0.0820, 4.903e-9, 0.23
 FORMULAS = {"hargreaves": "Hargreaves formula", "penman_monteith": "FAO-56 Penman-Monteith formula with estimated radiation and a wind of 2 m/s"}
@@ -34,6 +35,19 @@ def need_elevation():
     if not f.exists():
         raise ValueError("The Penman-Monteith formula needs the height of the land, which is not on this computer. Run download_data with dataset='agera5_humidity' again: it skips the years on disk and fetches this small file.")
     return f
+
+
+@lru_cache(4)
+def _sha(path, stamp) -> str:
+    from .quality import file_sha256
+    return file_sha256(path)
+
+
+def elevation_sha256() -> str:
+    """Checksum of the heights, which are an input of every Penman-Monteith result."""
+    f = need_elevation()
+    s = f.stat()
+    return _sha(f, (s.st_size, s.st_mtime_ns))
 
 
 def elevation(lat, lon) -> np.ndarray:

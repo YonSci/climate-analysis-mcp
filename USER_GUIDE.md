@@ -2,7 +2,7 @@
 
 You ask Claude a question in plain language. Claude calls this server, which does the calculation on your computer, saves the result files and gives Claude a short summary. You do not write code or call the tools yourself.
 
-**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-thirty-seven-tools)
+**Contents:** [Start](#1-start-using-it) · [What to ask](#2-what-to-ask) · [Regions, seasons and years](#3-regions-seasons-and-years) · [Results](#4-where-the-results-are) · [Reading a map](#5-reading-a-map) · [New data](#6-downloading-new-data) · [Cautions](#7-before-you-use-a-result) · [Problems](#8-if-something-goes-wrong) · [Reports](#9-making-a-report) · [Tool list](#10-the-thirty-nine-tools)
 
 ## 1. Start using it
 
@@ -168,8 +168,9 @@ A calculation runs in the background. A country usually takes from seconds to a 
 - **Congo Basin:** CHIRPS has very few rain gauges there now. Do not present its drying as established.
 - **Early years:** CHIRPS uses ERA5 rainfall for all of 1981 and about half of 1982 and 1984. Repeat important rainfall trends from 1985.
 - **Dry spells and heavy rain:** daily CHIRPS amounts are estimates, so these are less certain than monthly and annual totals.
+- **Hot days are undercounted.** The maximum temperature of AgERA5 is about 1.6 °C lower than at weather stations, so counts of days above 35 °C are too low.
 - **Cooling on the coast around Luanda** may be a fault in AgERA5.
-- **Temperature** has not been compared with station records.
+- **Temperature** was compared with public weather stations; no national service has checked it.
 - **Mean temperature** is the mean of all hours (ERA5), not the middle of maximum and minimum (AgERA5). It shows faster warming, mostly in the Congo Basin and East Africa, so do not mix the two sources in one comparison.
 
 More detail: [docs/validation.md](docs/validation.md) and [docs/methods.md](docs/methods.md).
@@ -234,7 +235,7 @@ The program records these names but can not check who typed them.
 
 There are seventeen kinds of report: climatology, trend, climate change assessment, rainfall variability, temperature, drought (with several timescales), agricultural, livestock, hydroclimate, extremes, country profile, risk evidence, monthly bulletin, climate normals, recent conditions, comparison of two periods, and one event. The last four only describe; they test no trend, and say so. Examples: "Report the recent conditions of Kenya, 2021-2025 against 1991-2020." "Compare 2016-2025 with 1991-2010 for Ethiopia." "Make an event report for Kenya, 20 April to 10 May 2024." For risk evidence you can add your own table of exposure; see [docs/reports.md](docs/reports.md).
 
-## 10. The thirty-seven tools
+## 10. The thirty-nine tools
 
 Claude chooses these for you. The names help if you want to be exact.
 
@@ -249,6 +250,7 @@ Claude chooses these for you. The names help if you want to be exact.
 | `extract_timeseries` | Values of a place as a table for Excel |
 | `compare_datasets` | Two data sets side by side; for rainfall also a map of how well gauges and GPCC support each cell |
 | `analyze_compound_events` | Heat and drought, or heat and heavy rain months, together |
+| `validate_with_stations` | The data against weather stations of NOAA, or against your own stations in a CSV file |
 | `assess_data_confidence` | How far the data can be trusted for your region |
 | `get_indicator_definition`, `get_dataset_metadata` | What an indicator or a data set is |
 | `query_results` | Find earlier results |
@@ -259,7 +261,8 @@ Claude chooses these for you. The names help if you want to be exact.
 | `compute_index` | Yearly indices |
 | `analyze_drought` | Drought events and area in drought from monthly SPI over 1 to 48 months |
 | `analyze_rainy_season` | Dry spells inside the rainy season |
-| `analyze_onset` | Start, end and length of the rainy season in every year, or the usual season of the average year |
+| `analyze_onset` | Start, end and length of the rainy season in every year, searched in fixed months or around the season of each place, or the usual season of the average year |
+| `analyze_projection` | Change for 2041-2070 in one climate model |
 | `analyze_return_levels` | Events that come once in 2 to 50 years |
 | `analyze_month` | One month compared with normal |
 | `make_map`, `make_map_panels` | One map, or several on a sheet |

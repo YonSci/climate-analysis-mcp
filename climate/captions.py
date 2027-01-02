@@ -76,10 +76,11 @@ def _method(ds, variable, p) -> list[str]:
             return out + [f"The index is {k}. {i.definition}"] + ([SPLIT] if i.required_variables == ["pr"] else [])
         subject = k                                                     # the notes on rainfall and temperature below hold as well
     if subject == "season_onset":
-        out += [f"Onset is the first day with rain from which {onset.START_DAYS} days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row (less than 1 mm) follow within {onset.LOOK} days; the search begins one month before the fixed months of each region (" + (_months2() if season == "second" else _months()) + ").",
-                f"The season ends when a soil store of at most {onset.STORE:.0f} mm, which gains the rain and loses {onset.LOSS:.0f} mm a day from the onset on, is empty, not before the first day of the last fixed month.",
+        around = ds.attrs.get("search_windows") == "usual"
+        out += [f"Onset is the first day with rain from which {onset.START_DAYS} days bring at least {onset.START_MM:.0f} mm and no {onset.DRY_RUN} dry days in a row (less than 1 mm) follow within {onset.LOOK} days; the search begins one month before " + ("the usual season of each cell, which its mean year " + f"{BASE} shows without fixed months." if around else "the fixed months of each region (" + (_months2() if season == "second" else _months()) + ")."),
+                f"The season ends when a soil store of at most {onset.STORE:.0f} mm, which gains the rain and loses {onset.LOSS:.0f} mm a day from the onset on, is empty, not before the first day of the last {'month of the usual season' if around else 'fixed month'}.",
                 "A false start is an earlier day with enough rain that is followed by a dry spell of 10 days or more. Means need a date in two thirds of the seasons, trends a date in every season.",
-                "The thresholds are the same everywhere and are not those of a crop or a national service. Results can jump at the borders of the regions.", SPLIT]
+                "The thresholds are the same everywhere and are not those of a crop or a national service. Results can jump " + ("where the usual season of neighbouring cells differs; the main season is the one with more rain, which is not the same one everywhere." if around else "at the borders of the regions."), SPLIT]
         if variable.endswith("_change"):
             out += ["The map shows a difference of two means; it is descriptive and was not tested."]
     elif subject == "usual_season":
@@ -94,7 +95,7 @@ def _method(ds, variable, p) -> list[str]:
         if variable != "growing_months":
             out += [f"Values are for the growing season of each cell: the months in which its mean NDVI of {st.typeset(ds.attrs['baseline'])} has passed half of the way from the least green to the greenest month."]
         if variable == "vci" or variable.startswith("poor"):
-            out += [f"The Vegetation Condition Index places each month between the least green (0) and the greenest (100) value of the same month in {vegetation.FIRST}–{vegetation.LAST}; below {vegetation.POOR:.0f} is called poor."]
+            out += [f"The Vegetation Condition Index places each month between the least green (0) and the greenest (100) value of the same month in {st.typeset(ds.attrs.get('vci_reference', f'{vegetation.FIRST}-{vegetation.LAST}'))}; below {vegetation.POOR:.0f} is called poor."]
         if "change" in variable:
             out += ["The map shows a difference of two periods; it is descriptive and was not tested."]
         if variable.startswith(("slope", "change")):
@@ -172,7 +173,7 @@ def _method(ds, variable, p) -> list[str]:
         if rain and variable in ("slope_per_decade", "slope_pct_per_decade", "change", "change_pct"):
             out += ["In the Congo Basin the number of gauges in CHIRPS has fallen sharply since 1990, and gauge-only GPCC data show about half of the annual drying there; do not take its size as established."]
         if subject in ("tmax", "tmin"):
-            out += ["AgERA5 has not been compared with station records here." + (" The cooling on the coast around Luanda is unverified and may be a fault of the reanalysis." if subject == "tmax" and variable.startswith(("slope", "change")) else "")]
+            out += ["Against weather stations of NOAA, maximum temperatures of AgERA5 are about 1.6 °C too low and minimum temperatures about 0.6 °C too high (median for 1981–2025); they are not corrected here." + (" The cooling on the coast around Luanda is unverified and may be a fault of the reanalysis." if subject == "tmax" and variable.startswith(("slope", "change")) else "")]
     return out
 
 
