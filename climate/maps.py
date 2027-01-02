@@ -625,6 +625,8 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
     for kind, ls in (("international", "-"), ("undetermined", (0, (2, 2))), ("special", (0, (4, 2, 1, 2)))):
         for g in lines[lines.boundary_type == kind].geometry.explode():
             ax.plot(*g.coords.xy, color="#525252", lw=0.6 if kind == "international" else 1.0, ls=ls, zorder=4, path_effects=halo)
+    if p.parent.name.startswith(("basin_", "province_", "area_")):                      # the pieces in each country as one outline
+        gpd.GeoSeries([gpd.GeoSeries(regions.shapes(iso).geometry, crs=4326).to_crs(ALBERS).buffer(1).union_all()], crs=ALBERS).boundary.plot(ax=ax, color="#1a1a19", lw=0.9, zorder=4.5, path_effects=halo)
     if africa:
         _islands(ax, X, Y, v, cmap, norm, coast, to_xy)
     gap = 20 if africa else (5 if (y1 - y0) > 1.2e6 else 2)
@@ -709,7 +711,7 @@ def make_map(path: str, variable: str | None = None, start_year: int | None = No
         if source.startswith("Rainfall") and da.attrs.get("period", "1981") < "1983":
             source += " CHIRPS uses ERA5 rainfall where satellite data are missing: all of 1981, about half of 1982 and 1984."
         source += f" Mann-Kendall test with {'Hamed-Rao correction (never narrower than without it)' if 'hamed_rao' in p.stem or ds.attrs.get('variable') in ('dry_spells', 'season_onset', 'vegetation') else 'no autocorrelation correction'}" + ", Benjamini-Hochberg false discovery rate for this map."
-    note = [*textwrap.wrap(source + f" Projection: Africa Albers Equal Area. Lakes: Natural Earth. Map made {date.today()}, Africa climate tools {__version__}.", 125), *textwrap.wrap(DISCLAIMER, 125)]
+    note = [*textwrap.wrap(source + regions.credit(p.parent.name) + f" Projection: Africa Albers Equal Area. Lakes: Natural Earth. Map made {date.today()}, Africa climate tools {__version__}.", 125), *textwrap.wrap(DISCLAIMER, 125)]
     fig.supxlabel("\n".join(note), fontsize=7.5, color="#5f5f5b", x=0.02, ha="left")
     region = region_of(ds, da, p)
     out = OUTPUTS / "maps" / naming.work_folder(work, region) / (naming.map_name(p.stem, ds.attrs, region, variable, years, da.attrs.get("period")) + ".png")

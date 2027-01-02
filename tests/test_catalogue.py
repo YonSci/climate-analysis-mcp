@@ -38,6 +38,10 @@ def test_provinces_stay_inside_their_country(made):
     names = set(gpd.read_file(catalogue.file("provinces")).part); assert names == {"Maseru", "Central", "Turkana"}
 
 
+def test_maps_name_the_source_of_the_outline(made):
+    assert "FAO, Hydrological basins" in regions.credit("basin_Orange_Senqu") and "GAUL" in regions.credit("province_KEN_Turkana") and not any(map(regions.credit, ("africa", "east_africa", "KEN", "area_x")))
+
+
 def test_wrong_and_double_names_are_explained(made):
     with pytest.raises(ValueError, match="several areas.*province:Kenya/Central"): regions.resolve("province:Central")
     with pytest.raises(ValueError, match="Did you mean province:Kenya/Turkana"): regions.resolve("province:Turkanna")

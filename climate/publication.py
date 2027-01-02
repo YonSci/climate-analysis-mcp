@@ -543,7 +543,7 @@ def figure(L: Layers):
     views = _islands(fig, pg, L, edges) if whole else _locator(fig, L)
     x, y, w, h = st.FOOTER
     pg.rule(x, x + w, y + 2.4)
-    t = wrap(captions.source_line(L.ds) + ".", st.SIZE["credit"], w) + "\nProjection: Africa Albers Equal Area Conic. Boundaries: UN Geospatial. Lakes: Natural Earth."
+    t = wrap(captions.source_line(L.ds) + ".", st.SIZE["credit"], w) + "\nProjection: Africa Albers Equal Area Conic. Boundaries: UN Geospatial. Lakes: Natural Earth." + regions.credit(L.region_id)
     pg.text(x, y + 5.8, t, st.SIZE["credit"], st.QUIET, room=w)
     pg.text(x, y + 5.8 + 3.0 * (t.count("\n") + 1) + 1.0, wrap(DISCLAIMER, st.SIZE["credit"], w), st.SIZE["credit"], st.QUIET, room=w)
     if 5.8 + 3.0 * (t.count("\n") + 1) + 1.0 + 3.0 * wrap(DISCLAIMER, st.SIZE["credit"], w).count("\n") > h:

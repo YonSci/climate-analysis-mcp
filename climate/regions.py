@@ -59,6 +59,11 @@ def area_file(name: str):
     return DATA / "areas" / f"{name}.geojson"
 
 
+def credit(rid: str) -> str:
+    """The source of an outline of the catalogue, which its licence asks for on every map; empty for other regions."""
+    return {"basin": " Basin outline: FAO, Hydrological basins in Africa, CC BY 4.0.", "province": " Province outline: FAO 2024, GAUL, CC BY 4.0, cut to the UN boundaries."}.get(rid.partition("_")[0], "") if "_" in rid else ""
+
+
 def _area_names() -> list[str]:
     return sorted(f.stem for f in area_file("x").parent.glob("*.geojson")) if area_file("x").parent.exists() else []
 

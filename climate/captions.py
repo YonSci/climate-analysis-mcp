@@ -215,7 +215,7 @@ def caption(L) -> str:
     lines += ["The grid is 0.25° and values are not smoothed or interpolated; cells are clipped to the outline of the region for display only. Pale grey land lies outside the region."] if L.region_id != "africa" else []
     lines += [] if L.region_id != "africa" else ["The grid is 0.25° and values are not smoothed or interpolated; cells are clipped to the coastline for display only. In the enlarged island views the scales differ, and the coastlines add no climate detail."
               + " The Seychelles view shows the inner islands and the Mauritius view the main island only." + (f" {'; '.join(notes)}." if notes else "")]
-    lines += [source_line(ds) + f". Projection: Africa Albers Equal Area Conic ({maps.ALBERS}). Boundaries: UN Geospatial (simplified). Lakes: Natural Earth. {DISCLAIMER}"]
+    lines += [source_line(ds) + f". Projection: Africa Albers Equal Area Conic ({maps.ALBERS}). Boundaries: UN Geospatial (simplified). Lakes: Natural Earth.{regions.credit(L.region_id)} {DISCLAIMER}"]
     return " ".join(lines)
 
 
