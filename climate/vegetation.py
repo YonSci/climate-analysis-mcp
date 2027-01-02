@@ -143,7 +143,7 @@ def download(progress=None) -> dict:
                 check_disk()
                 z = d / f["key"]
                 say = lambda a, b, base=0, size=60: progress(100 * i + base + round(size * a / b), step) if progress else None
-                _fetch(f["links"]["self"], z, say)
+                _fetch(f["links"]["self"], z, say, f["size"])
                 with open(z, "rb") as q:
                     right = hashlib.file_digest(q, "md5").hexdigest() == want
                 if not right:

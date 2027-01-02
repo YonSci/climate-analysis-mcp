@@ -33,7 +33,7 @@ Observations, reanalysis, forecasts and projections on one grid.
 
 **Tools:** `list_available`, `download_data`, `get_dataset_metadata`
 
-**Files:** `climate/download.py`, `climate/gpcc.py`, `climate/cmip6.py`, `climate/boundaries.py`
+**Files:** `climate/download.py`, `climate/gpcc.py`, `climate/cmip6.py`, `climate/boundaries.py`, `climate/demo.py`
 
 ## 02 Data quality and scientific validation
 

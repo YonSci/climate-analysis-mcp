@@ -45,25 +45,26 @@ def file(layer: str) -> Path:
     return folder() / f"{layer}.gpkg"
 
 
-def _fetch(url: str, to: Path, progress=None):
-    """A large file, which goes on where it stopped."""
+def _fetch(url: str, to: Path, progress=None, want: int | None = None):
+    """A large file, which goes on where it stopped. want: its size, if known; some servers do not say it, and then a broken transfer looks like the end."""
     import requests
     n, before, why = 0, -1, "it stayed incomplete"
     while n < TRIES:
         try:
             have = to.stat().st_size if to.exists() else 0
             with requests.get(url, headers={"User-Agent": "python-client"} | ({"Range": f"bytes={have}-"} if have else {}), stream=True, timeout=(30, 120)) as r:
-                if r.status_code == 416:
+                if r.status_code == 416 and have and have == (want or have):
                     return
                 r.raise_for_status()
                 more = r.status_code == 206
-                size = int(r.headers.get("Content-Length", 0)) + (have if more else 0)
+                total = r.headers.get("Content-Range", "").rpartition("/")[2] if more else r.headers.get("Content-Length", "")
+                size = want or (int(total) if total.isdigit() else None)
                 with open(to, "ab" if more else "wb") as out:
                     for block in r.iter_content(1 << 16):
                         out.write(block)
                         if progress and size:
                             progress(out.tell(), size)
-            if to.stat().st_size >= size:
+            if size is None or to.stat().st_size >= size:
                 return
         except requests.RequestException as e:
             why = type(e).__name__

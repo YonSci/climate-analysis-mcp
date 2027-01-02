@@ -68,7 +68,7 @@ def test_a_broken_download_goes_on_where_it_stopped(tmp_path, monkeypatch):
 
     class Answer:                                                # each connection brings 500 bytes and breaks; the third brings none
         def __init__(self, url, headers, **k):
-            self.a = int(headers.get("Range", "bytes=0-")[6:-1]); asked.append(self.a); self.status_code = 206 if self.a else 200; self.headers = {"Content-Length": len(whole) - self.a}
+            self.a = int(headers.get("Range", "bytes=0-")[6:-1]); asked.append(self.a); self.status_code = 206 if self.a else 200; self.headers = {"Content-Range": f"bytes {self.a}-/{len(whole)}"} if self.a else {"Content-Length": str(len(whole))}
         def __enter__(self): return self
         def __exit__(self, *e): pass
         def raise_for_status(self): pass
@@ -77,7 +77,10 @@ def test_a_broken_download_goes_on_where_it_stopped(tmp_path, monkeypatch):
             if self.a + 500 < len(whole): raise requests.ConnectionError("gone")
     monkeypatch.setattr(requests, "get", Answer); monkeypatch.setattr(catalogue.time, "sleep", lambda s: None); monkeypatch.setattr(catalogue, "TRIES", 3)
     catalogue._fetch("https://example.org/a.zip", tmp_path / "a"); assert (tmp_path / "a").read_bytes() == whole and asked[:4] == [0, 500, 1000, 1000] and len(asked) > 3 * catalogue.TRIES
-    monkeypatch.setattr(Answer, "iter_content", lambda self, n: iter(())); (tmp_path / "b").write_bytes(b"12")
+    # a server that does not say the size and ends quietly in the middle, as Zenodo does
+    quiet = type("Quiet", (Answer,), {"__init__": lambda self, *a, **k: (Answer.__init__(self, *a, **k), setattr(self, "headers", {}))[0], "iter_content": lambda self, n: iter([whole[self.a:self.a + 700]])})
+    monkeypatch.setattr(requests, "get", quiet); catalogue._fetch("https://example.org/c.zip", tmp_path / "c", want=len(whole)); assert (tmp_path / "c").read_bytes() == whole
+    monkeypatch.setattr(requests, "get", Answer); monkeypatch.setattr(Answer, "iter_content", lambda self, n: iter(())); (tmp_path / "b").write_bytes(b"12")
     with pytest.raises(RuntimeError, match="b could not be fetched from example.org .it stayed incomplete"): catalogue._fetch("https://example.org/b.zip", tmp_path / "b")
 
 

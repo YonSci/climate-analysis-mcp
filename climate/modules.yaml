@@ -7,7 +7,7 @@ modules:
   name: Data integration and management
   purpose: Observations, reanalysis, forecasts and projections on one grid
   tools: [list_available, download_data, get_dataset_metadata]
-  files: [download, gpcc, cmip6, boundaries]
+  files: [download, gpcc, cmip6, boundaries, demo]
   parts:
     Observations: [built, "Daily rainfall of CHIRPS v3 (satellite and rain gauges) and monthly rain-gauge analysis of GPCC, both from 1981; monthly greenness of the vegetation from satellites (PKU GIMMS NDVI), 1982 to 2022"]
     Reanalysis: [built, "AgERA5 daily temperature and humidity; ERA5 monthly temperature, humidity and soil moisture"]

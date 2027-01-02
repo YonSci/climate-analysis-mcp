@@ -30,3 +30,20 @@ def test_the_website_is_complete(tmp_path, monkeypatch):
     made = {f.relative_to(b.PAGES).as_posix() for f in b.PAGES.rglob("*.md")}; nav = set(re.findall(r"(\S+\.md)", (ROOT / "website/mkdocs.yml").read_text(encoding="utf-8").split("nav:")[1].replace("}", " ")))
     assert made == nav and "### list_areas" in (b.PAGES / "tools.md").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="leads nowhere"): b.convert("[a](docs/not-there.md)", ".")
+
+
+def test_the_demo_data_get_a_folder_of_their_own(tmp_path, monkeypatch):
+    import hashlib, shutil, zipfile
+    import numpy as np, xarray as xr
+    from climate import catalogue, config, demo
+    monkeypatch.setattr(config, "DATA", tmp_path / "full"); monkeypatch.setattr(config, "HOME", tmp_path / "home"); monkeypatch.setattr(demo, "YEARS", range(2001, 2002))
+    lat, lon = np.arange(-32.125, -27, .25), np.arange(25.125, 31, .25)
+    for v in demo.VARIABLES:
+        f = config.year_file(v, 2001); f.parent.mkdir(parents=True, exist_ok=True); t = config.times(v, 2001)
+        xr.DataArray(np.random.default_rng(1).random((len(t), len(lat), len(lon)), "float32"), coords={"time": t, "latitude": lat, "longitude": lon}, dims=("time", "latitude", "longitude"), name=v, attrs={"units": config.UNITS[v]}).to_netcdf(f)
+    monkeypatch.setattr(demo, "SHA256", demo.make(tmp_path / "a.zip")); monkeypatch.setattr(catalogue, "_fetch", lambda url, to, *a: shutil.copy(tmp_path / "a.zip", to))
+    d = Path(demo.download()["folder"]); assert d == tmp_path / "home/demo" and not (d / "demo.part.zip").exists() and "Copernicus" in (d / "README.txt").read_text(encoding="utf-8")
+    with xr.open_dataarray(d / "africa/pr/pr_2001.nc") as a, xr.open_dataarray(config.year_file("pr", 2001)) as b:
+        assert a.attrs["units"] == "mm/day" or a.attrs == b.attrs; assert a.latitude[0] == -31.125 and a.longitude[-1] == 29.875 and a.equals(b.sel(latitude=a.latitude, longitude=a.longitude))
+    shutil.rmtree(d); monkeypatch.setattr(demo, "SHA256", "0")
+    with pytest.raises(RuntimeError, match="damaged"): demo.download()
